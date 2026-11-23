@@ -1,3 +1,4 @@
+```mermaid
 erDiagram
   PROVIDER_PROFILE ||--o{ BRANCH : "operates"
   PROVIDER_PROFILE ||--o{ DISCOUNT_POLICY : "defines"
