@@ -1,12 +1,13 @@
 ```mermaid
 erDiagram
   ROOM ||--o{ RESERVATION : "reserved by"
-  RESERVATION ||--o{ RESERVATION_PAYMENT : "settled by"
-  RESERVATION_PAYMENT ||--o{ RESERVATION_PAYMENT_STEP : "records"
+  RESERVATION o|--o| RESERVATION_PAYMENT : "matched to"
+  RESERVATION_PAYMENT ||--o{ PAYMENT_DECISION : "has"
 
   RESERVATION {
     varchar booking_id PK
-    uuid cp_order_id UK "external CP BOOKING_ORDER.order_id"
+    varchar origin_squad_id
+    varchar cp_order_id "unique with origin_squad_id"
     uuid customer_id "external CP CUSTOMER_ACCOUNT.customer_id"
     varchar provider_id "indexed"
     varchar branch_id "indexed"
@@ -31,22 +32,25 @@ erDiagram
   }
   RESERVATION_PAYMENT {
     uuid payment_id PK
-    varchar booking_id FK
-    varchar flow_type "SIMULATED, DIRECT_SANDBOX, ESCROW"
-    varchar incoming_payment_ref "CP capture/payment reference"
-    varchar return_payout_ref "nullable, separate provider-to-customer payout ref"
-    varchar status "HELD, RELEASED, REFUNDED, PAYOUT_PENDING, PAYOUT_SUCCEEDED, PAYOUT_FAILED"
-    int amount_cents
-    int refunded_cents
-    varchar failure_code "nullable gateway error"
-    timestamptz updated_at
+    varchar booking_id FK "nullable before reservation creation"
+    varchar origin_squad_id
+    varchar cp_order_id "unique with origin_squad_id"
+    varchar capture_ref "CP capture reference"
+    bigint captured_amount_minor
+    char currency
   }
-  RESERVATION_PAYMENT_STEP {
-    uuid step_id PK
+  PAYMENT_DECISION {
+    uuid payment_action_id PK "stable PP decision identifier"
     uuid payment_id FK
-    varchar step "CAPTURE_RECEIVED, HOLD, RELEASE, RETURN_PAYOUT, REFUND"
-    varchar result "SUCCEEDED, FAILED"
-    varchar gateway_reference
-    varchar failure_code
-    timestamptz occurred_at
+    varchar action "RELEASE, REFUND"
+    bigint amount_minor
+    bigint settlement_revision "last CP snapshot applied to this action"
+    varchar release_status "PENDING, SUCCEEDED, FAILED"
+    varchar customer_refund_status "PENDING, SUCCEEDED, FAILED"
+    varchar provider_recovery_status "NOT_REQUIRED, PENDING, SUCCEEDED, FAILED"
   }
+```
+
+In the selected escrow flow, PP decides whether to release or refund and records the decision once under a stable action ID. CP executes the action with the payment provider. CP also reverses eligible hotel transfers and follows up on unresolved or failed recovery. PP accepts newer settlement snapshots per action and displays the reported status read-only to receptionists.
+
+A captured order can be terminally rejected before PP assigns a booking ID. PP keeps the decision and the terminal result under the origin squad and CP order ID so replays and status requests return the same refund authorization. PP keeps the reservation lifecycle separate from payment settlement.
