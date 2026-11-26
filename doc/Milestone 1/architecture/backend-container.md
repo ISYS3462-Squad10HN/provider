@@ -1,6 +1,6 @@
 # Provider Portal backend: container diagram
 
-The Provider Portal (PP) backend uses Ultimo microservices. Five Spring Boot services each own their data and communicate through Kafka. An API gateway is the single entry point for REST traffic, and a service registry tracks running instances. The diagram also shows the partner Customer Portal (CP) and the external systems PP uses directly.
+The Provider Portal (PP) backend is a group of containers built as Ultimo microservices. Five Spring Boot services each own their data and communicate through Kafka. An API gateway is the single entry point for REST traffic, and a service registry tracks running instances. The diagram also shows the PP frontend as a single container group, the partner Customer Portal (CP), and the external systems PP uses directly.
 
 ![Provider Portal backend container diagram](backend-container.drawio.svg)
 
