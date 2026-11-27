@@ -1,0 +1,93 @@
+erDiagram
+  %% Database: PostgreSQL / MongoDB / MySQL
+  COUNTRY ||--o{ CITY : contains
+  CITY ||--o{ BRANCH : locates
+  PROVIDER_ACCOUNT ||--o{ BRANCH : operates
+  BRANCH ||--o{ ROOM_IDENTITY : owns
+  ROOM_IDENTITY ||--o| ROOM : active_record
+  ROOM_IDENTITY ||--o| ROOM_ARCHIVE : archived_record
+  ROOM_IDENTITY ||--o{ ROOM_IMAGE : has
+  ROOM_IDENTITY ||--o{ ROOM_AMENITY : classified_by
+  AMENITY ||--o{ ROOM_AMENITY : assigned_through
+  PROVIDER_ACCOUNT ||--o{ DISCOUNT_PACKAGE : defines
+  DISCOUNT_PACKAGE o|--o{ ROOM : selected_for
+
+  COUNTRY {
+    varchar country_code PK
+  }
+  PROVIDER_ACCOUNT {
+    varchar provider_id PK
+  }
+  CITY {
+    uuid city_id PK
+    varchar country_code FK
+    varchar name
+    varchar region_name
+    varchar timezone
+  }
+  BRANCH {
+    varchar branch_id PK
+    varchar provider_id FK
+    uuid city_id FK
+    varchar name
+    varchar address
+    varchar status
+  }
+  ROOM_IDENTITY {
+    varchar room_id PK
+    varchar branch_id FK
+    timestamptz created_at
+  }
+  ROOM {
+    varchar room_id PK, FK
+    varchar name
+    text description
+    varchar room_type "BUNK_BED, SINGLE_TWIN_BED, DOUBLE_BED"
+    int total_quantity
+    int max_guests_per_unit
+    int nightly_price_cents
+    varchar currency
+    varchar discount_package_id FK "nullable"
+    varchar status
+    timestamptz updated_at
+  }
+  ROOM_ARCHIVE {
+    varchar room_id PK, FK
+    varchar name
+    text description
+    varchar room_type
+    int total_quantity
+    int max_guests_per_unit
+    int nightly_price_cents
+    varchar currency
+    varchar discount_package_id "preserved reference"
+    varchar status
+    timestamptz listing_updated_at
+    timestamptz archived_at
+    varchar archived_by_provider_id
+    text archive_reason
+  }
+  ROOM_IMAGE {
+    uuid image_id PK
+    varchar room_id FK
+    varchar object_key
+    varchar alt_text
+    int sort_order
+  }
+  AMENITY {
+    varchar amenity_code PK
+    varchar name
+  }
+  ROOM_AMENITY {
+    varchar room_id PK, FK
+    varchar amenity_code PK, FK
+  }
+  DISCOUNT_PACKAGE {
+    varchar package_id PK
+    varchar provider_id FK
+    varchar name
+    decimal percentage_off
+    varchar status
+    timestamptz created_at
+    timestamptz cancelled_at
+  }
