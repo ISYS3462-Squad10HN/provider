@@ -34,10 +34,10 @@ Deployment stage is exempt for Milestone 1 (Common Requirements §4.1).
 
 | Full name | GitHub username | Primary role |
 |---|---|---|
-| Luong Gia Bao | [`ncpz`](https://github.com/ncpz) | Product Owner and Back-end Developer |
-| Nguyen Khong Cong Minh | [`Vinhle1710`](https://github.com/Vinhle1710) | Tester and UI Developer |
-| Nguyen Phu Minh Quang | [`khoile4058565`](https://github.com/khoile4058565) | Sprint Master and Back-end Developer |
-| Le Quang Thao | [`mpe1903`](https://github.com/mpe1903) | Reviewer and UI Developer |
+| Luong Gia Bao | [`giaobaoo042`](https://github.com/giaobaoo042) | Product Owner and Back-end Developer |
+| Nguyen Khong Cong Minh | [`minhngu82`](https://github.com/minhngu82) | Tester and UI Developer |
+| Nguyen Phu Minh Quang | [`Quang6574`](https://github.com/Quang6574) | Sprint Master and Back-end Developer |
+| Le Quang Thao | [`Handsomeboy88888`](https://github.com/Handsomeboy88888) | Reviewer and UI Developer |
 
 
 ## Workflow
