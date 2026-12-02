@@ -4,8 +4,6 @@
 
 PP chịu trách nhiệm về catalogue, tồn phòng theo ngày, giá và discount theo phòng, booking chính thức, quyền duyệt của lễ tân và quyết định release/refund. CP chịu trách nhiệm về dữ liệu khách và Premium, order và giao dịch phía khách, review và số liệu tính từ review, sự kiện và người nhận thông báo. Mỗi bên đọc dữ liệu của bên kia qua contract theo phạm vi đã thống nhất.
 
-Mục 1–10 mô tả luồng CP–PP nội bộ Squad 10. Đề xuất PMS liên squad v0.5 ở mục 11 dùng contract riêng và đang chờ xác nhận. Các quy tắc lookup, retry, quote TTL và escrow của luồng nội bộ chỉ áp dụng cho luồng đó.
-
 ## 1. Chốt trước để hai team triển khai được
 
 | Mục | Nhờ CP nhận hoặc xác nhận | PP cung cấp và cách kiểm tra |
@@ -30,7 +28,7 @@ Mục 1–10 mô tả luồng CP–PP nội bộ Squad 10. Đề xuất PMS liê
 
 | Mục | Nhờ CP nhận | Điều cần chốt |
 |---|---|---|
-| **11. Adapter PMS và điều phối liên squad** | CP Discovery/Commerce gọi Shared PMS qua broker Squad 10, giữ nguyên squad và ID do bên sở hữu cấp. CP giữ order, charge/refund và cutoff hủy phía khách. Kiểm tra fixture tìm phòng, mở link mới, quote, book/cancel, mất phản hồi và rating snapshot. | PP sở hữu entitlement, listing, tồn, quote và reservation. PP review adapter phía owner, gồm cutoff gói, deadline, replay và cancel-before-create. Chưa chốt đội triển khai module Listing Publication dùng chung, người phụ trách broker và kết nối Machine 5. Các fixture chỉ là bằng chứng thiết kế M1 khi được ghi kết quả. [Thiết kế PP](architecture/shared-pms-integration.md) · [Tracker PMS](https://github.com/ISYS3462-Squad10HN/customer/issues/31) |
+| **11. Adapter PMS phía CP và điều phối liên squad** | CP nhận client discovery/checkout phía khách, chọn owner theo market và giữ nguyên ID gốc. CP chủ trì fixture cho search, mở room từ link, quote/booking/cancel, rating sharing và xử lý timeout liên squad. Nhờ CP xác nhận có thể nhận thêm phần mapping và vận hành adapter dùng chung. | PP vẫn chịu trách nhiệm publish listing được phép chia sẻ và xác nhận quyền truy cập của provider. Hai squad duyệt wire, quy tắc tenant/entitlement, tối thiểu dữ liệu khách/order, rating snapshot và trách nhiệm booking/settlement trước khi dùng thật. Mapping/fixture M1 và `pms.ratings.*` trong contract local là đầu vào review. [Tracker PMS](https://github.com/ISYS3462-Group10HN/customer/issues/31) |
 | **12. Tái sử dụng phần thanh toán PMS** | Nếu phù hợp, CP cung cấp wrapper/cấu hình sandbox, xử lý webhook hoặc fixtures thanh toán có thể tái sử dụng cho gói PMS USD 200/năm. | PP giữ subscription, trạng thái trên profile và kiểm tra quyền truy cập PMS. Xác nhận service nào nhận tiền và xuất trạng thái. Gói này có entitlement riêng với Premium USD 100/năm của CP. |
 
 ## Nhờ Vinh và Nam phản hồi

@@ -8,7 +8,7 @@ RoomScanner **Provider Portal (PP)** helps accommodation providers manage accoun
 
 - **Sub-region:** East Asia — **Japan and South Korea**.
 - **Target:** **Ultimo** architecture and applicable functional/integration requirements.
-- **PMS:** Cross-squad browse, booking and rating summaries are in scope for design review with Squad 9. See the [Shared PMS Provider design](../architecture/shared-pms-integration.md).
+- **PMS:** Detailed integration rules remain under discussion.
 
 ## 2. Team and Roles
 
@@ -32,7 +32,7 @@ RoomScanner **Provider Portal (PP)** helps accommodation providers manage accoun
 - **PP architecture and stack:** **Ultimo microservices** with service-owned data, API Gateway, service discovery, rate limiting, circuit breakers, booking-service redundancy, Redis and Kafka where required. Based on the latest team chat, **Spring Boot (backend)**, **React (frontend)** and **Kafka (messaging)** are the current PP implementation direction. **PP database, Java version, React build tooling and frontend architecture tier are still to be confirmed**; CP's choices should not be assumed automatically.
 - **CP–PP integration:** **Kafka request/response with correlation IDs** for Ultimo workflows, following the agreed API contract. Shared identifiers use **UUIDv7**. Current Kafka parameters: **SCRAM-SHA-512 over TLS**, **3 partitions**, **7-day retention**; implementation and topic-level details remain subject to the shared contract.
 - **Escrow workflow (agreed direction):** PP calculates room pricing/discounts and returns a **15-minute quote**. CP initiates payment through a **third-party gateway, which holds the funds**; PP holds the room and the receptionist decides. On approval, CP executes the gateway release/transfer; on rejection/cancellation, **PP requests the return and CP executes the gateway refund/reversal**, reporting the actual outcome. CP does **not** hold customer funds itself.
-- **Shared PMS:** The working proposal places modular PMS and PostgreSQL on shared Machine 5, connected to both squads' Kafka brokers. The owning PP controls entitlement, listings, live quotes, inventory and reservations. The requesting CP collects and refunds its own charge. Team 20 reviews the PP adapter interface. Shared Listing Publication implementation ownership, broker connectivity and joint sign-off remain open. This is a separate flow from local CP–PP escrow.
+- **PMS:** Detailed integration rules remain under discussion.
 
 ## 5. Milestones and Deliverables
 
@@ -58,5 +58,5 @@ The design report will give **2 advantages and 2 limitations** for each quality:
 | Duplicate bookings / stale availability | Define hold and reservation state transitions, inventory checks and failure handling. |
 | Kafka/CP–PP contract mismatch | Agree schemas and correlation/retry behavior; review PRs and run contract tests. |
 | Escrow approval, release or refund inconsistency | Separate booking and payment states; preserve gateway references and expose actual outcomes. |
-| Shared PMS ownership and connectivity open | Assign shared module and broker owners, agree the owner-facing rules with Squad 9, and verify Machine 5 connectivity to both brokers before implementation sign-off. |
+| PMS deferred and integration decisions open | Keep PMS requirements visible in the design; confirm outstanding integration rules before implementation. |
 | Missing contribution evidence or late design updates | Update issues, PRs, review records and stand-up minutes regularly. |

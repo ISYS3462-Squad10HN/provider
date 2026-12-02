@@ -12,7 +12,7 @@ Course: EEET2582/ISYS3461 — System Architecture and Design.
 - **Shared API contract:** [`ISYS3462-Group10HN/api-contract`](https://github.com/ISYS3462-Group10HN/api-contract) — separate squad repo.
 - **Backend architecture target:** Ultimo microservices (BE-U01…U09) with Kafka, database per service, account and review sharding, Redis, API Gateway, service discovery, rate limiting.
 - **Frontend architecture target:** Ultimo — headless components on React.
-- **Integration target:** Kafka request/reply and retry for applicable Ultimo exchanges. For cross-squad scope, see the [Shared PMS Provider design](doc/Milestone%201/architecture/shared-pms-integration.md). The proposal with Squad 9 is under review, and ownership of the shared Listing Publication module is open.
+- **Integration target:** Kafka request/reply and retry for applicable Ultimo exchanges. Each team is assessed separately and selects its own stack and effort level. Moreover, Squad is aiming for advanced requirement of shared PMS intergration between 2 Squad.
 
 Squad 10 selected **Japan and South Korea** for Milestone 2. The payment design targets the escrow bonus. The team also plans to attempt two-month favourite notification timing and full-text search.
 
