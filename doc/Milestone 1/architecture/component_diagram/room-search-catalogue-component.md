@@ -1,6 +1,6 @@
 # PP Room Search and Catalogue — backend components
 
-Logical design updated 2 December 2026 against squad10-proposal2.md revision 0.5, treated as the approved design baseline per the team instruction, plus the supplied CP review comment. This is design evidence, not proof of deployed integration or completion of unresolved implementation ownership.
+Logical design updated 2 December 2026 using squad10-proposal2.md revision 0.5 as Team 20's internal modeling reference, with the supplied CP review corrections. Revision 0.5 remains a working draft for Squad 10 review; cross-squad agreement and shared-contract acceptance are still open. Internal modeling adoption is not cross-squad approval, implementation ownership, or evidence of deployed integration.
 
 Stack: Spring Boot, Kafka, React. PP database: PostgreSQL / MongoDB / MySQL — TBD. Types are logical; FK marks across service boundaries are references, not cross-database constraints. IDs received from another system remain opaque strings. Datetime values are UTC instants; stay dates and cutoffs use the branch IANA timezone.
 
@@ -12,7 +12,7 @@ flowchart TB
   gateway["API gateway | Spring Cloud | authenticates and routes"]
   cp["Customer Portal | Partner subsystem | local search, direct PMS discovery, canonical local reviews"]
   broker["Own squad Kafka broker | Apache Kafka | routes local and PMS messages"]
-  pms["Shared PMS | External system, Machine 5 | catalogue, booking relay and aggregate ratings"]
+  pms["Shared PMS | External system, Machine 5 | catalogue, booking relay; proposed aggregate ratings"]
   booking["PP Booking service | Spring Boot | dated availability, inventory and authoritative quotes"]
   subscription["PP Account and Subscription service | Spring Boot | live entitlement"]
   db["Catalogue datastore | PostgreSQL / MongoDB / MySQL TBD | catalogue and projections"]
@@ -20,13 +20,13 @@ flowchart TB
     controller["Search Controller | Spring MVC | validates provider REST requests"]
     consumer["Local Search Consumer | Spring Kafka | validates CP requests"]
     service["Search Service | Java | filters local rooms and composes public results"]
-    dependencies["Dependency Client | Java | local availability and authorised CP review projections"]
-    response["Response Mapper | Java | CP public fields; provider view adds permitted ratings"]
+    dependencies["Dependency Client | Java | local availability; pending local rating-statistics integration"]
+    response["Response Mapper | Java | CP public fields; provider ratings and comments required; integration pending"]
     repo["Catalogue Repository | Java persistence adapter | catalogue and rating reads"]
     publication["Publication Service | Java | entitlement, stable listing ID and increasing version"]
     outbox["Publication Outbox | Java persistence adapter | durable listing changes"]
     publisher["Kafka Publisher | Spring Kafka | search replies and listing publication or withdrawal"]
-    snapshot["Partner Rating Consumer | Spring Kafka | applies newer asOf aggregate only"]
+    snapshot["Partner Rating Consumer | Proposed Spring Kafka component | pending feed; newer asOf only"]
   end
   frontend -->|"REST / HTTPS request"| gateway
   gateway -->|"REST / HTTPS"| controller
@@ -38,7 +38,10 @@ flowchart TB
   repo -->|"Database driver"| db
   service -->|"Java call"| dependencies
   dependencies <-->|"REST / HTTPS: local dated availability"| booking
-  dependencies <-->|"REST / HTTPS: authorised local ratings and comments"| cp
+  dependencies -.->|"PENDING: local rating-statistics request; contract transport to confirm"| cp
+  cp -.->|"PENDING: local rating-statistics reply; aggregate only, no comments"| dependencies
+  commentsRequirement["Provider comments requirement | PENDING separate authorised route and contract; no REST endpoint assumed"]
+  commentsRequirement -.->|"Unresolved requirement; not a communication route"| response
   service -->|"Java call"| response
   response -->|"Result to REST caller"| controller
   controller -->|"REST response via gateway"| frontend
@@ -56,8 +59,8 @@ flowchart TB
   outbox -->|"Durable pending records"| publisher
   publisher -->|"Kafka: owner listing publication or withdrawal"| broker
   broker -->|"Kafka: owner listing publication or withdrawal"| pms
-  pms -->|"Kafka: pms.rating.snapshot"| broker
-  broker -->|"Kafka: pms.rating.snapshot"| snapshot
+  pms -.->|"PENDING proposed Kafka feed: pms.rating.snapshot"| broker
+  broker -.->|"PENDING proposed Kafka feed: pms.rating.snapshot"| snapshot
   snapshot -->|"Java call: ordered aggregate upsert"| repo
 ```
 
@@ -67,7 +70,7 @@ One stable room identity survives active/archive transitions. Exactly one active
 
 PP owns local catalogue and dated inventory. CP cross-squad search goes directly through its own Kafka broker to Shared PMS; local PP does not proxy or merge that search. Shared catalogue price/quantity is indicative; the owning PP quote is authoritative. Keep original owner squad/provider/room IDs in deep links. Local search must distinguish an unavailable dependency from a genuine empty result.
 
-CP local search returns applicable quantity, provider icon, services and room types without unrelated private account information. Provider-facing search additionally shows authorised local CP ratings/comments. Local rating cache is only a projection; CP owns review records. PMS partner snapshots contain only provider/partner average, count and asOf, never comment text or customer/payment details. Latest asOf wins, older snapshots cannot undo an archive; verified zero count has null average, missing data is not zero. Keep local and partner summaries separate unless an agreed aggregation prevents double counting.
+CP local search returns applicable quantity, provider icon, services and room types without unrelated private account information. Provider-facing search must satisfy the ratings/comments requirement, but its integration is pending. The local `rating-statistics` reply is aggregate-only; it does not establish a REST comments endpoint. Comment retrieval requires a separately agreed authorised route and fields; the optional comments cache field is reserved and must remain unpopulated until that agreement. CP retains canonical reviews. The shared `pms.rating.snapshot` feed and PARTNER_RATING_SNAPSHOT projection are proposed, pending route/contract agreement; their intended payload is provider/partner average, count and asOf, never comment text or customer/payment details. Latest asOf wins, older snapshots cannot undo an archive; verified zero count has null average, missing data is not zero. Keep local and partner summaries separate unless an agreed aggregation prevents double counting.
 
 Publication preserves `pmsListingId` across withdrawal/renewal and increases listingVersion. Send authorised full listing snapshots, not private profile fields. Convert `subscriptionValidTo` to midnight of the next calendar day in the branch IANA timezone; the resulting UTC instant must equal subscriptionExpiresAt. Do not add a fixed 24 hours or guess a timezone. For providers with multiple branch timezones, derive each branch's published date/cutoff consistently with authoritative entitlement. Withdrawal/stale catalogue never grants new quote/create access.
 
@@ -77,6 +80,6 @@ Listing publication adapter and outbox belong to this PP design. Ownership of th
 
 Only the selected PP Catalogue microservice is expanded; other services, CP, broker and PMS remain abstract containers. Java calls are in-process; REST and Kafka mark container boundaries. Database traffic uses the chosen database driver, not REST/Kafka. Publication Service is invoked by authorised catalogue/subscription changes within the catalogue workflow; its durable outbox supplies the publisher. This view expands the catalogue's search and publication responsibilities, not the shared PMS internals.
 
-The local availability and local review REST connectors are proposed internal adapter choices; exact routes/DTOs must match the existing local contracts. No new shared synchronous availability API or shared review-text endpoint is introduced. Listing operation labels deliberately do not invent unprovided topic names. Broker security follows the project's TLS/SCRAM baseline; deployed connectivity and ACLs still require verification.
+Dashed ratings paths are pending integration, not settled communication routes. The local rating-statistics reply is aggregate-only and does not define a REST comments endpoint. Its integration transport and mapping must be checked against the local contract. The shared pms.rating.snapshot route is a proposed Kafka aggregate feed, pending agreement. The comments requirement remains visible as an unresolved requirement, without an invented endpoint. The local availability REST connector is a proposed internal adapter choice; its exact route and DTO must match the local contract. No new shared synchronous availability API or shared review-text endpoint is introduced. Listing operation labels deliberately do not invent unprovided topic names. Broker security follows the project's TLS/SCRAM baseline; deployed connectivity and ACLs still require verification.
 
-The CP-to-PMS arrows provide routing context: they do not pass through this PP service. Authoritative owner quotes/create/cancel belong to Booking and its separate component diagram. Provider views may show local authorised comments and separately labelled partner aggregates; PMS supplies no partner comments.
+The CP-to-PMS arrows provide routing context: they do not pass through this PP service. Authoritative owner quotes/create/cancel belong to Booking and its separate component diagram. Provider views require ratings and comments, but comments retrieval remains unresolved. If agreed, the shared feed supplies only separately labelled partner aggregates, never partner comments.

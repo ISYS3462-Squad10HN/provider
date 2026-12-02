@@ -3,7 +3,7 @@ flowchart TB
   gateway["API gateway | Spring Cloud | authenticates and routes"]
   cp["Customer Portal | Partner subsystem | local search, direct PMS discovery, canonical local reviews"]
   broker["Own squad Kafka broker | Apache Kafka | routes local and PMS messages"]
-  pms["Shared PMS | External system, Machine 5 | catalogue, booking relay and aggregate ratings"]
+  pms["Shared PMS | External system, Machine 5 | catalogue, booking relay; proposed aggregate ratings"]
   booking["PP Booking service | Spring Boot | dated availability, inventory and authoritative quotes"]
   subscription["PP Account and Subscription service | Spring Boot | live entitlement"]
   db["Catalogue datastore | PostgreSQL / MongoDB / MySQL TBD | catalogue and projections"]
@@ -11,13 +11,13 @@ flowchart TB
     controller["Search Controller | Spring MVC | validates provider REST requests"]
     consumer["Local Search Consumer | Spring Kafka | validates CP requests"]
     service["Search Service | Java | filters local rooms and composes public results"]
-    dependencies["Dependency Client | Java | local availability and authorised CP review projections"]
-    response["Response Mapper | Java | CP public fields; provider view adds permitted ratings"]
+    dependencies["Dependency Client | Java | local availability; pending local rating-statistics integration"]
+    response["Response Mapper | Java | CP public fields; provider ratings and comments required; integration pending"]
     repo["Catalogue Repository | Java persistence adapter | catalogue and rating reads"]
     publication["Publication Service | Java | entitlement, stable listing ID and increasing version"]
     outbox["Publication Outbox | Java persistence adapter | durable listing changes"]
     publisher["Kafka Publisher | Spring Kafka | search replies and listing publication or withdrawal"]
-    snapshot["Partner Rating Consumer | Spring Kafka | applies newer asOf aggregate only"]
+    snapshot["Partner Rating Consumer | Proposed Spring Kafka component | pending feed; newer asOf only"]
   end
   frontend -->|"REST / HTTPS request"| gateway
   gateway -->|"REST / HTTPS"| controller
@@ -29,7 +29,10 @@ flowchart TB
   repo -->|"Database driver"| db
   service -->|"Java call"| dependencies
   dependencies <-->|"REST / HTTPS: local dated availability"| booking
-  dependencies <-->|"REST / HTTPS: authorised local ratings and comments"| cp
+  dependencies -.->|"PENDING: local rating-statistics request; contract transport to confirm"| cp
+  cp -.->|"PENDING: local rating-statistics reply; aggregate only, no comments"| dependencies
+  commentsRequirement["Provider comments requirement | PENDING separate authorised route and contract; no REST endpoint assumed"]
+  commentsRequirement -.->|"Unresolved requirement; not a communication route"| response
   service -->|"Java call"| response
   response -->|"Result to REST caller"| controller
   controller -->|"REST response via gateway"| frontend
@@ -47,6 +50,6 @@ flowchart TB
   outbox -->|"Durable pending records"| publisher
   publisher -->|"Kafka: owner listing publication or withdrawal"| broker
   broker -->|"Kafka: owner listing publication or withdrawal"| pms
-  pms -->|"Kafka: pms.rating.snapshot"| broker
-  broker -->|"Kafka: pms.rating.snapshot"| snapshot
+  pms -.->|"PENDING proposed Kafka feed: pms.rating.snapshot"| broker
+  broker -.->|"PENDING proposed Kafka feed: pms.rating.snapshot"| snapshot
   snapshot -->|"Java call: ordered aggregate upsert"| repo

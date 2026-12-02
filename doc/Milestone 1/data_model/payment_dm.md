@@ -1,6 +1,6 @@
 # Provider Portal — quotes, reservations and payments
 
-Logical design updated 2 December 2026 against squad10-proposal2.md revision 0.5, treated as the approved design baseline per the team instruction, plus the supplied CP review comment. This is design evidence, not proof of deployed integration or completion of unresolved implementation ownership.
+Logical design updated 2 December 2026 using squad10-proposal2.md revision 0.5 as Team 20's internal modeling reference, with the supplied CP review corrections. Revision 0.5 remains a working draft for Squad 10 review; cross-squad agreement and shared-contract acceptance are still open. Internal modeling adoption is not cross-squad approval, implementation ownership, or evidence of deployed integration.
 
 Stack: Spring Boot, Kafka, React. PP database: PostgreSQL / MongoDB / MySQL — TBD. Types are logical; FK marks across service boundaries are references, not cross-database constraints. IDs received from another system remain opaque strings. Datetime values are UTC instants; stay dates and cutoffs use the branch IANA timezone.
 
