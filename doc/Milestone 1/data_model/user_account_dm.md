@@ -1,15 +1,16 @@
-# Provider accounts, identity and PMS subscriptions
+# Provider Portal — accounts and subscriptions
 
-Updated 1 December 2026. Part of the Provider Portal logical data model, aligned with the complete PP ERD.
+Logical design updated 2 December 2026 against squad10-proposal2.md revision 0.5, treated as the approved design baseline per the team instruction, plus the supplied CP review comment. This is design evidence, not proof of deployed integration or completion of unresolved implementation ownership.
 
-**Stack:** Spring Boot, Kafka and React. **Database:** PostgreSQL / MongoDB / MySQL — not yet confirmed. Types are logical. Datetime values use UTC; stay dates use the hotel's timezone. Cross-service FK markers are validated references, not shared-database foreign keys.
+Stack: Spring Boot, Kafka, React. PP database: PostgreSQL / MongoDB / MySQL — TBD. Types are logical; FK marks across service boundaries are references, not cross-database constraints. IDs received from another system remain opaque strings. Datetime values are UTC instants; stay dates and cutoffs use the branch IANA timezone.
+
+Money uses integer `*_minor` fields and a stored currency exponent. These are internal model names, not changes to existing API payloads. Local USD cents map to minor units with exponent 2. Shared quotes retain the owning PP currency, amount and returned `expiresAt`; never assume two decimal places or a shared ten-minute lifetime.
 
 ## ERD
 
 ```mermaid
 erDiagram
-  %% Logical model; PostgreSQL / MongoDB / MySQL - TBD
-  %% UTC datetime fields; cross-service FK markers are logical references
+  %% Logical PP model; database TBD
   COUNTRY ||--o{ PROVIDER_ACCOUNT : residence
   PROVIDER_ACCOUNT ||--o| PROVIDER_PROFILE : has
   PROVIDER_ACCOUNT ||--o{ PMS_SUBSCRIPTION : purchases
@@ -25,19 +26,6 @@ erDiagram
     varchar name
     varchar subregion_code
     boolean is_supported_destination
-  }
-
-  PROVIDER_ACCOUNT_ROUTE {
-    varchar provider_id PK
-    varchar shard_id
-    int routing_version
-    datetime moved_at
-  }
-
-  PROVIDER_LOGIN_IDENTIFIER {
-    varchar identifier_type PK "EMAIL, PHONE or SSO"
-    varchar normalized_value PK "canonical email, full phone or issuer-subject"
-    varchar provider_id FK
   }
 
   PROVIDER_ACCOUNT {
@@ -61,6 +49,45 @@ erDiagram
     varchar address
     varchar logo_url "resized display image"
     datetime updated_at
+  }
+
+  PMS_SUBSCRIPTION {
+    uuid subscription_id PK
+    varchar provider_id FK
+    varchar status
+    datetime started_at
+    datetime valid_until
+    bigint annual_fee_minor "20000 minor units; USD 200 per annual period"
+    int currency_exponent "snapshot; USD 2, KRW 0"
+    varchar currency
+    datetime created_at
+    varchar cutoff_policy "branch-local next midnight; see publication snapshot"
+  }
+
+  PMS_SUBSCRIPTION_PAYMENT {
+    uuid subscription_payment_id PK
+    uuid subscription_id FK
+    varchar payment_provider
+    varchar external_payment_reference UK
+    varchar status
+    bigint amount_minor
+    int currency_exponent "snapshot; USD 2, KRW 0"
+    varchar currency
+    text failure_message
+    datetime paid_at
+  }
+
+  PROVIDER_ACCOUNT_ROUTE {
+    varchar provider_id PK
+    varchar shard_id
+    int routing_version
+    datetime moved_at
+  }
+
+  PROVIDER_LOGIN_IDENTIFIER {
+    varchar identifier_type PK "EMAIL, PHONE or SSO"
+    varchar normalized_value PK "canonical email, full phone or issuer-subject"
+    varchar provider_id FK
   }
 
   PROVIDER_SSO_IDENTITY {
@@ -87,47 +114,10 @@ erDiagram
     datetime revoked_at
   }
 
-  PMS_SUBSCRIPTION {
-    uuid subscription_id PK
-    varchar provider_id FK
-    varchar status
-    datetime started_at
-    datetime valid_until
-    int annual_fee_cents "20000 USD per annual period"
-    varchar currency
-    datetime created_at
-  }
-
-  PMS_SUBSCRIPTION_PAYMENT {
-    uuid subscription_payment_id PK
-    uuid subscription_id FK
-    varchar payment_provider
-    varchar external_payment_reference UK
-    varchar status
-    int amount_cents
-    varchar currency
-    text failure_message
-    datetime paid_at
-  }
 ```
 
-## Rules and constraints
+## Identity and entitlement rules
 
-- PROVIDER_PROFILE.provider_id is the same provider identity as PROVIDER_ACCOUNT.provider_id. Branches and discount policies reference that identity; profile creation does not create another owner.
+Retain the existing country-of-residence account routing design. The login directory enforces canonical email/full-phone/SSO uniqueness across shards; country migration updates routing consistently. Hash passwords and one-time/refresh tokens, keep account secrets out of search responses, and preserve account ownership checks at every provider operation.
 
-- The durable login directory enforces unique (identifier_type, normalized_value) across all account shards. Email is normalized consistently. Phone uniqueness applies to the full dial-code-plus-number value, not the national number alone. SSO issuer/subject pairs must be encoded unambiguously. Local shard indexes alone cannot enforce global uniqueness.
-
-- country_of_residence remains your chosen mutable shard key. An allowed country change that changes shard placement must copy the complete account/profile/authentication state, update route/version consistently and preserve all provider references. During migration, coordinate or reject competing changes; both email and phone login must keep locating the correct account without scanning unrelated shards. Redis is a cache of the durable directory, not the source of identity truth.
-
-- Choose one SSO provider. Enforce unique (issuer, subject) and one SSO identity per provider under this design. SSO accounts have no local-password access. Activation/password-reset tokens and refresh tokens are stored only as hashes. Redis failed-attempt counters, revocation and routing caches remain runtime data stores outside the relational ERD.
-
-- Each provider can have multiple historical PMS_SUBSCRIPTION periods but at most one active entitlement at a time. Activation requires successful payment and started_at <= now < valid_until. Subscription payments are separate attempts; failed payments grant no entitlement. The supplied PMS proposal assigns provider annual-fee collection to PP; this is distinct from CP's customer booking payments.
-
-## Related models
-
-- [business_rule_dm.md](business_rule_dm.md)
-- [payment_dm.md](payment_dm.md)
-
-## Open decisions
-
-Confirm the database and applicable feature tiers with the team. Cross-squad payment mode, permitted guest fields, partner review routing, dated availability operations, recovery of requests that never reach PP, and existing-order access after PMS expiry remain subject to the shared contract. These diagrams do not finalize those decisions.
+Subscription history is one-to-many per provider; retain payment history rather than replacing it on renewal. The local annual fee is USD 200 (`annual_fee_minor=20000`, exponent 2). Successful verified subscription payment grants entitlement according to the subscription policy; a pending/failed payment does not. Publication records retain branch-specific cutoff snapshots. Check live entitlement on new shared quotes and first creates, independent of catalogue caches. Existing reservations follow their own lifecycle; unresolved lecturer interpretation of post-expiry access is not claimed resolved by these files.
