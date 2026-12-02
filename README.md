@@ -1,15 +1,15 @@
 # RoomScanner — Provider Portal (PP)
 
-[![Project Board](https://img.shields.io/badge/Task_Board-CP_Board-181717?logo=github&style=flat)]([https://github.com/orgs/ISYS3462-Group10HN/projects/4](https://github.com/orgs/ISYS3462-Group10HN/projects/1))
-[![API Contract](https://img.shields.io/badge/Squad_Contract-api--contract-181717?logo=github&style=flat)](https://github.com/ISYS3462-Group10HN/api-contract)
-[![Milestone 1](https://img.shields.io/badge/Milestone_1-2026--12--04-critical?style=flat)]([https://github.com/ISYS3462-Group10HN/customer/milestone/1](https://github.com/ISYS3462-Group10HN/provider/tree/main/doc/Milestone%201))
-[![Milestone 2](https://img.shields.io/badge/Milestone_2-2027--01--13-informational?style=flat)]([https://github.com/ISYS3462-Group10HN/customer/milestone/2](https://github.com/ISYS3462-Group10HN/provider/tree/main))
+[![Project Board](https://img.shields.io/badge/Task_Board-Project_Board-181717?logo=github&style=flat)](https://github.com/orgs/ISYS3462-Squad10HN/projects/1)
+[![API Contract](https://img.shields.io/badge/Squad_Contract-api--contract-181717?logo=github&style=flat)](https://github.com/ISYS3462-Squad10HN/api-contract)
+[![Milestone 1](https://img.shields.io/badge/Milestone_1-2026--12--04-critical?style=flat)](https://github.com/ISYS3462-Squad10HN/provider/tree/main/doc/Milestone%201)
+[![Milestone 2](https://img.shields.io/badge/Milestone_2-2027--01--13-informational?style=flat)](https://github.com/ISYS3462-Squad10HN/provider/tree/main)
 
-Provider Portal subsystem of the **RoomScanner** accommodation booking platform (Squad 10). The GitHub organization is `ISYS3462-Group10HN`.
+Provider Portal subsystem of the **RoomScanner** accommodation booking platform (Squad 10). The GitHub organization is `ISYS3462-Squad10HN`.
 Course: EEET2582/ISYS3461 — System Architecture and Design.
 
-- **Partner subsystem:** [`ISYS3462-Group10HN/provider`](https://github.com/ISYS3462-Group10HN/customer) (Customer Portal team)
-- **Shared API contract:** [`ISYS3462-Group10HN/api-contract`](https://github.com/ISYS3462-Group10HN/api-contract) — separate squad repo.
+- **Partner subsystem:** [`ISYS3462-Squad10HN/customer`](https://github.com/ISYS3462-Squad10HN/customer) (Customer Portal team)
+- **Shared API contract:** [`ISYS3462-Squad10HN/api-contract`](https://github.com/ISYS3462-Squad10HN/api-contract) — separate squad repo.
 - **Backend architecture target:** Ultimo microservices (BE-U01…U09) with Kafka, database per service, account and review sharding, Redis, API Gateway, service discovery, rate limiting.
 - **Frontend architecture target:** Ultimo — headless components on React.
 - **Integration target:** Kafka request/reply and retry for applicable Ultimo exchanges. Each team is assessed separately and selects its own stack and effort level. Moreover, Squad is aiming for advanced requirement of shared PMS intergration between 2 Squad.
@@ -34,8 +34,8 @@ Deployment stage is exempt for Milestone 1 (Common Requirements §4.1).
 
 | Full name | GitHub username | Primary role |
 |---|---|---|
-| Luong Gia Bao | [`giaobaoo042`](https://github.com/giaobaoo042) | Product Owner and Back-end Developer |
-| Nguyen Khong Cong Minh | [`minhngu82`](https://github.com/minhngu82) | Tester and UI Developer |
+| Luong Gia Bao | [`giabaoo420`](https://github.com/giabaoo420) | Product Owner and Back-end Developer |
+| Nguyen Khuong Cong Minh | [`minhngu82`](https://github.com/minhngu82) | Tester and UI Developer |
 | Nguyen Phu Minh Quang | [`Quang6574`](https://github.com/Quang6574) | Sprint Master and Back-end Developer |
 | Le Quang Thao | [`Handsomeboy88888`](https://github.com/Handsomeboy88888) | Reviewer and UI Developer |
 
