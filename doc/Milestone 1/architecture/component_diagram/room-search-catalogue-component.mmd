@@ -1,0 +1,52 @@
+flowchart TB
+  frontend["Provider Portal frontend | React | provider room search"]
+  gateway["API gateway | Spring Cloud | authenticates and routes"]
+  cp["Customer Portal | Partner subsystem | local search, direct PMS discovery, canonical local reviews"]
+  broker["Own squad Kafka broker | Apache Kafka | routes local and PMS messages"]
+  pms["Shared PMS | External system, Machine 5 | catalogue, booking relay and aggregate ratings"]
+  booking["PP Booking service | Spring Boot | dated availability, inventory and authoritative quotes"]
+  subscription["PP Account and Subscription service | Spring Boot | live entitlement"]
+  db["Catalogue datastore | PostgreSQL / MongoDB / MySQL TBD | catalogue and projections"]
+  subgraph catalogue["PP Room Search and Catalogue microservice | Spring Boot"]
+    controller["Search Controller | Spring MVC | validates provider REST requests"]
+    consumer["Local Search Consumer | Spring Kafka | validates CP requests"]
+    service["Search Service | Java | filters local rooms and composes public results"]
+    dependencies["Dependency Client | Java | local availability and authorised CP review projections"]
+    response["Response Mapper | Java | CP public fields; provider view adds permitted ratings"]
+    repo["Catalogue Repository | Java persistence adapter | catalogue and rating reads"]
+    publication["Publication Service | Java | entitlement, stable listing ID and increasing version"]
+    outbox["Publication Outbox | Java persistence adapter | durable listing changes"]
+    publisher["Kafka Publisher | Spring Kafka | search replies and listing publication or withdrawal"]
+    snapshot["Partner Rating Consumer | Spring Kafka | applies newer asOf aggregate only"]
+  end
+  frontend -->|"REST / HTTPS request"| gateway
+  gateway -->|"REST / HTTPS"| controller
+  controller -->|"Java call"| service
+  cp -->|"Kafka: local search request"| broker
+  broker -->|"Kafka: local search request"| consumer
+  consumer -->|"Java call"| service
+  service -->|"Java call"| repo
+  repo -->|"Database driver"| db
+  service -->|"Java call"| dependencies
+  dependencies <-->|"REST / HTTPS: local dated availability"| booking
+  dependencies <-->|"REST / HTTPS: authorised local ratings and comments"| cp
+  service -->|"Java call"| response
+  response -->|"Result to REST caller"| controller
+  controller -->|"REST response via gateway"| frontend
+  response -->|"Java call: CP reply"| publisher
+  publisher -->|"Kafka: local search reply"| broker
+  broker -->|"Kafka: local search reply"| cp
+  cp -->|"Kafka: pms.search requests directly"| broker
+  broker -->|"Kafka: pms.search requests"| pms
+  pms -->|"Kafka: pms.search replies"| broker
+  broker -->|"Kafka: pms.search replies"| cp
+  publication <-->|"REST / HTTPS: live subscription"| subscription
+  publication -->|"Java call: read authorised listing"| repo
+  publication -->|"Java call: persist publication change"| outbox
+  outbox -->|"Database driver: atomic publication state and outbox"| db
+  outbox -->|"Durable pending records"| publisher
+  publisher -->|"Kafka: owner listing publication or withdrawal"| broker
+  broker -->|"Kafka: owner listing publication or withdrawal"| pms
+  pms -->|"Kafka: pms.rating.snapshot"| broker
+  broker -->|"Kafka: pms.rating.snapshot"| snapshot
+  snapshot -->|"Java call: ordered aggregate upsert"| repo
