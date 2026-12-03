@@ -1,82 +1,123 @@
-# Provider Portal — Draft Data Model
+# Provider Portal — accounts and subscriptions
 
-Proposed data model for the **Provider Portal (PP)** subsystem, aligning with the Provider Portal requirements. 
-References to the Customer Portal (CP) are stored as plain IDs with no cross-database foreign keys. This may change when CP and PP workout toghether.
-Money is stored as integer cents in USD.
+Logical design updated 2 December 2026 using squad10-proposal2.md revision 0.5 as Team 20's internal modeling reference, with the supplied CP review corrections. Revision 0.5 remains a working draft for Squad 10 review; cross-squad agreement and shared-contract acceptance are still open. Internal modeling adoption is not cross-squad approval, implementation ownership, or evidence of deployed integration.
 
-## 1. Identity, Account & Profile
+Stack: Spring Boot, Kafka, React. PP database: PostgreSQL / MongoDB / MySQL — TBD. Types are logical; FK marks across service boundaries are references, not cross-database constraints. IDs received from another system remain opaque strings. Datetime values are UTC instants; stay dates and cutoffs use the branch IANA timezone.
 
-Accounts are sharded by `country_of_residence` across shards with a small routing directory and Redis email-to-shard cache (matching the Ultimo sharding and migration design).
+Money uses integer `*_minor` fields and a stored currency exponent. These are internal model names, not changes to existing API payloads. Local USD cents map to minor units with exponent 2. Shared quotes retain the owning PP currency, amount and returned `expiresAt`; never assume two decimal places or a shared ten-minute lifetime.
+
+## ERD
 
 ```mermaid
 erDiagram
-  PROVIDER_ACCOUNT_ROUTE ||--|| PROVIDER_ACCOUNT : "points to"
-  PROVIDER_LOGIN_IDENTIFIER }o--|| PROVIDER_ACCOUNT_ROUTE : "resolves to"
-  PROVIDER_ACCOUNT ||--o| PROVIDER_PROFILE : "has"
-  PROVIDER_ACCOUNT ||--o| PROVIDER_SSO_IDENTITY : "linked by"
-  PROVIDER_ACCOUNT ||--o{ PROVIDER_ONE_TIME_TOKEN : "receives"
-  PROVIDER_ACCOUNT ||--o{ PROVIDER_REFRESH_SESSION : "holds"
-  PROVIDER_ACCOUNT ||--o| PMS_SUBSCRIPTION : "subscribes to"
+  %% Logical PP model; database TBD
+  COUNTRY ||--o{ PROVIDER_ACCOUNT : residence
+  PROVIDER_ACCOUNT ||--o| PROVIDER_PROFILE : has
+  PROVIDER_ACCOUNT ||--o{ PMS_SUBSCRIPTION : purchases
+  PMS_SUBSCRIPTION ||--o{ PMS_SUBSCRIPTION_PAYMENT : paid_by
+  PROVIDER_ACCOUNT_ROUTE ||--|| PROVIDER_ACCOUNT : locates
+  PROVIDER_ACCOUNT_ROUTE ||--o{ PROVIDER_LOGIN_IDENTIFIER : resolved_by
+  PROVIDER_ACCOUNT ||--o| PROVIDER_SSO_IDENTITY : linked_by
+  PROVIDER_ACCOUNT ||--o{ PROVIDER_ONE_TIME_TOKEN : receives
+  PROVIDER_ACCOUNT ||--o{ PROVIDER_REFRESH_SESSION : holds
 
-  PROVIDER_ACCOUNT_ROUTE {
-    varchar provider_id PK
-    varchar shard_id "A or B"
-    int routing_version
-    timestamptz moved_at
+  COUNTRY {
+    varchar country_code PK
+    varchar name
+    varchar subregion_code
+    boolean is_supported_destination
   }
-  PROVIDER_LOGIN_IDENTIFIER {
-    varchar identifier_type PK "EMAIL, PHONE, SSO"
-    varchar normalized_value PK "lowercase email, dial code + number, or issuer:subject"
-    varchar provider_id FK
-  }
+
   PROVIDER_ACCOUNT {
     varchar provider_id PK
-    varchar email UK "254 max"
+    varchar email "unique through login directory"
     varchar dial_code
-    varchar phone_number UK "with dial_code"
-    char2 country_of_residence "shard key"
-    varchar password_hash "nullable, Argon2id, null for SSO"
-    varchar auth_method "LOCAL, GOOGLE, MICROSOFT, FACEBOOK"
+    varchar phone_number "unique as dial_code plus phone_number"
+    varchar country_of_residence FK "mutable shard key"
+    varchar password_hash "nullable; Argon2id; null for SSO"
+    varchar auth_method "LOCAL or the one selected SSO provider"
     varchar role "PROVIDER_RECEPTIONIST"
     varchar status "PENDING_ACTIVATION, ACTIVE"
-    timestamptz created_at
+    datetime created_at
     int version "optimistic lock"
   }
+
   PROVIDER_PROFILE {
-    varchar provider_id PK
+    varchar provider_id PK, FK
     varchar provider_name "companyName"
     varchar category "RESORT, HOTEL, MOTEL_HOSTEL, HOMESTAY"
     varchar address
-    varchar logo_url "resized standard display image"
-    timestamptz updated_at
+    varchar logo_url "resized display image"
+    datetime updated_at
   }
+
+  PMS_SUBSCRIPTION {
+    uuid subscription_id PK
+    varchar provider_id FK
+    varchar status
+    datetime started_at
+    datetime valid_until
+    bigint annual_fee_minor "20000 minor units; USD 200 per annual period"
+    int currency_exponent "snapshot; USD 2, KRW 0"
+    varchar currency
+    datetime created_at
+    varchar cutoff_policy "branch-local next midnight; see publication snapshot"
+  }
+
+  PMS_SUBSCRIPTION_PAYMENT {
+    uuid subscription_payment_id PK
+    uuid subscription_id FK
+    varchar payment_provider
+    varchar external_payment_reference UK
+    varchar status
+    bigint amount_minor
+    int currency_exponent "snapshot; USD 2, KRW 0"
+    varchar currency
+    text failure_message
+    datetime paid_at
+  }
+
+  PROVIDER_ACCOUNT_ROUTE {
+    varchar provider_id PK
+    varchar shard_id
+    int routing_version
+    datetime moved_at
+  }
+
+  PROVIDER_LOGIN_IDENTIFIER {
+    varchar identifier_type PK "EMAIL, PHONE or SSO"
+    varchar normalized_value PK "canonical email, full phone or issuer-subject"
+    varchar provider_id FK
+  }
+
   PROVIDER_SSO_IDENTITY {
     varchar issuer PK
     varchar subject PK
-    varchar provider_id FK
+    varchar provider_id FK, UK
     varchar email_at_provider
   }
+
   PROVIDER_ONE_TIME_TOKEN {
     varchar token_hash PK
     varchar provider_id FK
-    varchar purpose "ACTIVATION, PASSWORD_RESET"
-    timestamptz expires_at
-    timestamptz used_at
+    varchar purpose "ACTIVATION; PASSWORD_RESET if implemented"
+    datetime expires_at
+    datetime used_at
   }
+
   PROVIDER_REFRESH_SESSION {
     uuid session_id PK
     varchar provider_id FK
-    varchar token_hash
-    uuid family_id "reuse detection"
-    timestamptz expires_at
-    timestamptz revoked_at
+    varchar token_hash UK
+    uuid family_id "refresh-token reuse detection"
+    datetime expires_at
+    datetime revoked_at
   }
-  PMS_SUBSCRIPTION {
-    varchar subscription_id PK
-    varchar provider_id FK
-    int annual_fee_cents "20000 ($200 USD)"
-    varchar payment_reference
-    varchar status "ACTIVE, EXPIRED, INACTIVE"
-    timestamptz started_at
-    timestamptz valid_until "started_at + 1 year"
-  }
+
+```
+
+## Identity and entitlement rules
+
+Retain the existing country-of-residence account routing design. The login directory enforces canonical email/full-phone/SSO uniqueness across shards; country migration updates routing consistently. Hash passwords and one-time/refresh tokens, keep account secrets out of search responses, and preserve account ownership checks at every provider operation.
+
+Subscription history is one-to-many per provider; retain payment history rather than replacing it on renewal. The local annual fee is USD 200 (`annual_fee_minor=20000`, exponent 2). Successful verified subscription payment grants entitlement according to the subscription policy; a pending/failed payment does not. Publication records retain branch-specific cutoff snapshots. Check live entitlement on new shared quotes and first creates, independent of catalogue caches. Existing reservations follow their own lifecycle; unresolved lecturer interpretation of post-expiry access is not claimed resolved by these files.
