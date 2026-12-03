@@ -44,44 +44,35 @@ Deployment stage is exempt for Milestone 1 (Common Requirements §4.1).
 
 Project Board stages: `Product Backlog → Sprint Backlog → In-Progress → Review → Staging → Deployment → Done`, plus `Documentation` as a records column.
 
-- From Sprint Backlog onward, every task carries an **assignee, deadline, and a Definition-of-Done checklist**. Invalid Done tasks must stay < 10%.
-- Review tasks get a **reviewer assigned alongside the owner**; feedback resolution is documented.
-- **≥ 1 stand-ups per week**; each member's did / do / blocks; minutes on the board **within 48 h**.
-- Use GitHub continuously for all deliverable versions — up to 10 pts penalty otherwise.
+- From Sprint Backlog onward, every task carries an **assignee, deadline, effort estimate and a Definition-of-Done checklist** (TW-S03, TW-U01). Invalid Done tasks must stay < 10% (TW-U02).
+- Review tasks get a **reviewer assigned alongside the owner**; feedback resolution is documented (TW-M03).
+- **≥ 2 stand-ups per week**; each member's did / do / blocks; minutes on the board **within 24 h** (TW-S03).
+- Use GitHub continuously for all deliverable versions — up to 10 pts penalty otherwise (P1).
 
 ## Repository strategy
 
 In Milestone 2, the team will use a monorepo for independently deployable services, the web application and deployment infrastructure. 
 
-## Planned Milestone 2 repository layout
-
-The Milestone 1 design and evidence live under `docs/`. Milestone 2 shall introduces the application and infrastructure layout below.
+## Milestone 1 repository layout
 
 ```
-customer/
-├── README.md                          ← subsystem overview, milestones, name mapping
-├── CONTRIBUTING.md                    ← branch, commit, PR, task-lifecycle conventions
-├── docs/
-│   ├── charter/                       ← Project Charter (due with M1, TW-E04/P4)
-│   ├── design/                        ← design report, data model, C4 diagrams (M1)
-│   ├── decisions/                     ← architecture decision records (ADR)
-│   └── standups/                      ← stand-up minute records (TW-S04)
-├── architecture/                      ← C4-to-code map: which folder implements each container
-├── apps/web/                          ← React SPA (FE-L01…L05, FE-U01/U02)
-├── services/                          ← business services (BE-U01…U03), one per ADR-002 boundary
-│   ├── identity-service/              ← Identity and Profile: accounts, SSO, sessions, sharding
-│   ├── discovery-service/             ← Discovery: search through PP and PMS
-│   ├── commerce-service/              ← Commerce: checkout, payments, Premium
-│   ├── event-service/                 ← Regional Engagement: events, favourites, notifications
-│   └── review-service/                ← Reviews: reviews, archive, statistics
-├── infra/                             ← gateway, Eureka, Compose, data stores (DEP-U01…U06)
-│   ├── api-gateway/                   ← controlled entry point (BE-U04…U08)
-│   └── service-registry/              ← Eureka with credentials (BE-U06/U07)
-├── scripts/                           ← CI routing and release
-├── performance/                       ← k6 profiles
-└── verification/                      ← evidence rules
+doc/Milestone 1/
+├── architecture/
+│   ├── container_diagram/             ← one frontend and one backend container diagram (ARCH-D01)
+│   │   ├── backend-container.drawio.svg
+│   │   └── frontend-container.drawio.svg
+│   ├── component_diagram/             ← two frontend and two backend component diagrams (ARCH-D02, D03)
+│   │   ├── backend-booking-component.png
+│   │   ├── frontend-bookings-component.drawio.svg
+│   │   ├── frontend-pagedtable-component.drawio.svg
+│   │   └── (backend Room Search and Catalogue component: PR #54)
+│   └── ERD/                           ← Provider Portal ERD (complete data model)
+├── charter/                           ← Project Charter (M1-P04, P4)
+└── data_model/                        ← data model notes per domain
 ```
 
-## Design deliverables for M1 (see docs/design/)
+Diagram files are named `<frontend|backend>-<subject>-<container|component>`; folders use `snake_case`. Stand-up minutes are recorded as issues in the **Documentation** column of the [Project Board](https://github.com/orgs/ISYS3462-Squad10HN/projects/1).
+
+## Design deliverables for M1
 
 One backend container diagram, one frontend container diagram, **two backend component diagrams**, **two frontend component diagrams** (ARCH-D01…D06) + complete data model + six-quality-attribute justification (maintainability, extensibility, resilience, scalability, security, performance — 2 advantages and 2 limitations each, M1-P03).
