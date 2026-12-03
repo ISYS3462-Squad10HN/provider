@@ -64,7 +64,7 @@ doc/Milestone 1/
 │   ├── component_diagram/             ← two frontend and two backend component diagrams (ARCH-D02, D03)
 │   │   ├── backend-booking-component.png
 │   │   ├── frontend-bookings-component.drawio.svg
-│   │   ├── frontend-pagedtable-component.drawio.svg
+│   │   ├── frontend-catalogue-component.drawio.svg
 │   │   └── (backend Room Search and Catalogue component: PR #54)
 │   └── ERD/                           ← Provider Portal ERD (complete data model)
 ├── charter/                           ← Project Charter (M1-P04, P4)
