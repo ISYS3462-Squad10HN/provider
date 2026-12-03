@@ -11,9 +11,10 @@ flowchart TB
     controller["Search Controller | Spring MVC | validates provider REST requests"]
     consumer["Local Search Consumer | Spring Kafka | validates CP requests"]
     service["Search Service | Java | filters local rooms and composes public results"]
-    dependencies["Dependency Client | Java | local availability; pending local rating-statistics integration"]
+    dependencies["Dependency Adapter | Spring Kafka | correlates availability replies; pending local statistics integration"]
     response["Response Mapper | Java | CP public fields; provider ratings and comments required; integration pending"]
     repo["Catalogue Repository | Java persistence adapter | catalogue and rating reads"]
+    entitlement["Entitlement Adapter | Spring Kafka | requests live subscription and correlates replies"]
     publication["Publication Service | Java | entitlement, stable listing ID and increasing version"]
     outbox["Publication Outbox | Java persistence adapter | durable listing changes"]
     publisher["Kafka Publisher | Spring Kafka | search replies and listing publication or withdrawal"]
@@ -28,9 +29,15 @@ flowchart TB
   service -->|"Java call"| repo
   repo -->|"Database driver"| db
   service -->|"Java call"| dependencies
-  dependencies <-->|"REST / HTTPS: local dated availability"| booking
-  dependencies -.->|"PENDING: local rating-statistics request; contract transport to confirm"| cp
-  cp -.->|"PENDING: local rating-statistics reply; aggregate only, no comments"| dependencies
+  dependencies -->|"Kafka: availability request; proposed topic"| broker
+  broker -->|"Kafka: availability request; proposed topic"| booking
+  booking -->|"Kafka: availability reply; proposed topic"| broker
+  broker -->|"Kafka: correlated availability reply; proposed topic"| dependencies
+  dependencies -->|"Java result: availability or unavailable"| service
+  dependencies -.->|"PENDING Kafka: local rating-statistics request; mapping to confirm"| broker
+  broker -.->|"PENDING Kafka: local rating-statistics request"| cp
+  cp -.->|"PENDING Kafka: aggregate-only local statistics reply"| broker
+  broker -.->|"PENDING Kafka: local statistics reply; no comments"| dependencies
   commentsRequirement["Provider comments requirement | PENDING separate authorised route and contract; no REST endpoint assumed"]
   commentsRequirement -.->|"Unresolved requirement; not a communication route"| response
   service -->|"Java call"| response
@@ -43,9 +50,14 @@ flowchart TB
   broker -->|"Kafka: pms.search requests"| pms
   pms -->|"Kafka: pms.search replies"| broker
   broker -->|"Kafka: pms.search replies"| cp
-  publication <-->|"REST / HTTPS: live subscription"| subscription
+  publication -->|"Java call: request live entitlement"| entitlement
+  entitlement -->|"Kafka: subscription check request; proposed topic"| broker
+  broker -->|"Kafka: subscription check request; proposed topic"| subscription
+  subscription -->|"Kafka: live entitlement reply; proposed topic"| broker
+  broker -->|"Kafka: correlated entitlement reply; proposed topic"| entitlement
+  entitlement -->|"Java result: eligible, ineligible or unavailable"| publication
   publication -->|"Java call: read authorised listing"| repo
-  publication -->|"Java call: persist publication change"| outbox
+  publication -->|"Java call: publish only after live entitlement succeeds; withdrawal separate"| outbox
   outbox -->|"Database driver: atomic publication state and outbox"| db
   outbox -->|"Durable pending records"| publisher
   publisher -->|"Kafka: owner listing publication or withdrawal"| broker
