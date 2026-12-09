@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: template
+
+  docker:
+    compose:
+      file: services/template/compose.yaml
+      lifecycle-management: start-and-stop
+
+  kafka:
+    consumer:
+      auto-offset-reset: earliest
