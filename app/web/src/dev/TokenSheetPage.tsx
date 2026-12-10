@@ -1,8 +1,10 @@
 import {
   Alert,
+  BrandLockup,
   Button,
   Card,
   InlineNote,
+  Lattice,
   Seal,
   StatusPill,
   TextField,
@@ -47,7 +49,8 @@ const SWATCH_GROUPS: { title: string; swatches: Swatch[] }[] = [
   {
     title: 'Persimmon (the one accent)',
     swatches: [
-      { token: '--persimmon', on: '--card', need: 3, textOnChip: '--persimmon-fg' },
+      { token: '--persimmon', textOnChip: '--persimmon-fg' },
+      { token: '--seal', textOnChip: '--persimmon-paper' },
       { token: '--persimmon-hover', textOnChip: '--persimmon-fg' },
       { token: '--persimmon-text', on: '--card', need: 4.5, textOnChip: '--card' },
       { token: '--persimmon-soft', textOnChip: '--sumi' },
@@ -103,6 +106,7 @@ interface Pair {
 const PAIRS: Pair[] = [
   { fg: '--persimmon-fg', bg: '--persimmon', need: 4.5, use: 'Label on the persimmon button' },
   { fg: '--card', bg: '--persimmon', need: 4.5, use: 'White on persimmon', never: true },
+  { fg: '--persimmon-paper', bg: '--seal', need: 3, use: 'Seal letters (large, logo)' },
   { fg: '--side-on-fg', bg: '--side-on-bg', need: 4.5, use: 'Selected item in the sidebar' },
   { fg: '--sumi', bg: '--muted', need: 4.5, use: 'Text on a hovered row' },
   { fg: '--card', bg: '--info-mark', need: 3, use: 'Icon on a message (info)' },
@@ -181,10 +185,7 @@ export function TokenSheetPage() {
     <div className={styles.page}>
       <aside className={styles.side}>
         <div className={styles.brand}>
-          <Seal size={36} label="RoomScanner Provider Portal" />
-          <div>
-            Provider Portal<small>RoomScanner</small>
-          </div>
+          <BrandLockup />
         </div>
         <ul className={styles.nav}>
           <li>
@@ -441,6 +442,39 @@ export function TokenSheetPage() {
               <div className={styles.dialogActions}>
                 <Button variant="secondary">Not now</Button>
                 <Button variant="accent">Approve booking</Button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Paper-window lattice</h2>
+            <span>
+              Shoji / changhoji hairlines with identical panes. Page header: rows end on the tab
+              underline. Sidebar: the same rows, resting on the account divider.
+            </span>
+          </div>
+          <div className={styles.latticeDemo}>
+            <div className={styles.latticeSide}>
+              <Lattice placement="sidebar" columns={8} rows={5} rowHeight={39} offset={98} />
+              <div className={styles.latticeFoot}>
+                <span className={styles.initials} aria-hidden="true">
+                  SS
+                </span>
+                <div>
+                  Sakura Stay Co.<small>reception@sakurastay.jp</small>
+                </div>
+              </div>
+            </div>
+            <div className={styles.latticeHeader}>
+              <Lattice placement="header" columns={20} rows={3} rowHeight={39} />
+              <h1>Bookings</h1>
+              <div className={styles.latticeTabs}>
+                <span>Pending 3</span>
+                <span>Confirmed 12</span>
+                <span>Cancelled 2</span>
+                <span>Archived</span>
               </div>
             </div>
           </div>

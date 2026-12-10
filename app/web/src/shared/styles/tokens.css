@@ -24,10 +24,11 @@
   --side-border: #34322e;
 
   /* Persimmon: the one accent (main action, seals) */
-  --persimmon: #ee6a1f; /* 3.1:1 on white as a mark */
-  --persimmon-fg: #151514; /* text on persimmon: 5.8:1 (white fails) */
-  --persimmon-hover: #f2823f;
-  --persimmon-pressed: #d95c14;
+  --persimmon: #f5873a; /* fill for the accent button */
+  --seal: #e9661b; /* the seals: a shade deeper than the button so the cut-out letters read (3.1:1) */
+  --persimmon-fg: #151514; /* text on persimmon: 7.3:1 (white fails at 2.5:1) */
+  --persimmon-hover: #f8984f;
+  --persimmon-pressed: #ee6a1f;
   --persimmon-text: #ae4a0b; /* persimmon text on white: 5.6:1 */
   --persimmon-soft: #fde8db; /* selected row */
   --persimmon-paper: #fff7f1; /* letters cut out of the seal */
@@ -47,6 +48,13 @@
   --error-mark: #d0263f;
   --neutral-text: #575754;
   --neutral-mark: #85857f;
+
+  /* Paper-window lattice (shoji / changhoji): hairlines only */
+  --lattice-pane: 30px;
+  --lattice-minor: rgb(21 21 20 / 0.1);
+  --lattice-frame: rgb(21 21 20 / 0.17);
+  --lattice-minor-on-dark: rgb(242 241 238 / 0.07);
+  --lattice-frame-on-dark: rgb(242 241 238 / 0.12);
 
   /* Focus */
   --ring: #151514;

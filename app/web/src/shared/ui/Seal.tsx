@@ -60,7 +60,7 @@ export function Seal({ kind = 'logo', size = 36, label }: SealProps) {
       <g filter={filter}>
         {kind === 'logo' ? (
           <>
-            <rect x="3" y="3" width="94" height="94" rx="8" fill="var(--persimmon)" />
+            <rect x="3" y="3" width="94" height="94" rx="8" fill="var(--seal)" />
             <text
               className={styles.letters}
               x="50"
@@ -84,7 +84,7 @@ export function Seal({ kind = 'logo', size = 36, label }: SealProps) {
           </>
         ) : (
           <>
-            <circle cx="50" cy="50" r="47" fill="var(--persimmon)" />
+            <circle cx="50" cy="50" r="47" fill="var(--seal)" />
             <text
               className={styles.letters}
               x="50"

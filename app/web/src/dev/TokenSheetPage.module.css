@@ -348,3 +348,75 @@
     padding: var(--space-5);
   }
 }
+
+/* Lattice demo: rows of 39 px; header rows end on the tab underline (117 = 3 x 39); the sidebar grid rests on the divider */
+.latticeDemo {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  height: 300px;
+}
+
+.latticeSide {
+  position: relative;
+  background: var(--side-bg);
+  color: var(--side-fg);
+}
+
+.latticeFoot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 98px;
+  border-top: 1px solid var(--side-border);
+  padding: var(--space-3);
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  font-size: var(--type-caption);
+  z-index: 1;
+}
+
+.latticeFoot small {
+  display: block;
+  color: var(--side-muted);
+}
+
+.latticeHeader {
+  position: relative;
+  background: var(--hanji);
+  height: 117px;
+  padding: var(--space-6) var(--space-8) 0;
+  overflow: hidden;
+}
+
+.latticeHeader h1,
+.latticeTabs {
+  position: relative;
+  z-index: 1;
+}
+
+.latticeTabs {
+  position: absolute;
+  left: var(--space-8);
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: var(--space-5);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--type-body-sm);
+  color: var(--sumi-2);
+}
+
+.latticeTabs span {
+  padding: var(--space-2) 0;
+}
+
+.latticeTabs span:first-child {
+  color: var(--sumi);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--sumi);
+}

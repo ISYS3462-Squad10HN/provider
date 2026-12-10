@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { Alert, Button, TextField, buttonClassName } from '@/shared/ui'
+import { Alert, BrandLockup, Button, TextField, buttonClassName } from '@/shared/ui'
 import { signInErrorMessage, useSignIn } from '../hooks/useSignIn'
 import { authService } from '../services/authService'
 
@@ -22,8 +22,9 @@ export function SignInForm() {
 
   return (
     <form className="auth-form" onSubmit={onSubmit} noValidate>
+      <BrandLockup size="large" />
       <h1>Sign in</h1>
-      <p className="muted">Provider Portal for hotels, resorts and homestays in Japan and Korea.</p>
+      <p className="muted">For hotels, resorts and homestays in Japan and South Korea.</p>
 
       {signIn.isError ? <Alert tone="error">{signInErrorMessage(signIn.error)}</Alert> : null}
 

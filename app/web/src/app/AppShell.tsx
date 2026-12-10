@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 import { useSignOut } from '@/modules/auth'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { Button } from '@/shared/ui'
+import { Button, BrandLockup } from '@/shared/ui'
 import { navItems } from './navigation'
 
 export function AppShell() {
@@ -35,7 +35,7 @@ export function AppShell() {
           <span aria-hidden="true">☰</span>
         </button>
         <span className="shell__brand">
-          <span className="shell__brand-long">RoomScanner · </span>Provider Portal
+          <BrandLockup />
         </span>
         <div className="shell__account">
           {provider ? <span className="shell__company">{provider.companyName}</span> : null}
