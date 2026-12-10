@@ -1,61 +1,112 @@
 import { useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useSignOut } from '@/modules/auth'
+import { usePendingCount } from '@/modules/bookings'
+import { useRenewalDaysLeft } from '@/modules/subscription'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { Button, BrandLockup } from '@/shared/ui'
+import { BrandLockup, NoticeCard } from '@/shared/ui'
+import { AccountMenu } from './AccountMenu'
+import styles from './AppShell.module.css'
+import { NavIcon } from './NavIcon'
 import { navItems } from './navigation'
 
 export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false)
   const provider = useSessionStore((s) => s.provider)
   const signOut = useSignOut()
+  const pending = usePendingCount()
+  const renewalDays = useRenewalDaysLeft()
   const { pathname } = useLocation()
   const [lastPath, setLastPath] = useState(pathname)
 
-  // Close the mobile menu after moving to another page.
+  // Close the phone menu after moving to another page.
   if (pathname !== lastPath) {
     setLastPath(pathname)
     setMenuOpen(false)
   }
 
+  const links = navItems.map((item) => (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      className={({ isActive }) =>
+        [styles.link, isActive && styles.active].filter(Boolean).join(' ')
+      }
+    >
+      {item.icon ? <NavIcon name={item.icon} /> : null}
+      <span className={styles.label}>{item.label}</span>
+      {item.showsPending && pending ? (
+        <span className={styles.count}>
+          {pending > 99 ? '99+' : pending}
+          <span className="sr-only"> waiting</span>
+        </span>
+      ) : null}
+    </NavLink>
+  ))
+
   return (
-    <div className="shell">
-      <a className="skip-link" href="#main">
+    <div className={styles.shell}>
+      <a className={styles.skipLink} href="#main">
         Skip to content
       </a>
-      <header className="shell__header">
+
+      <header className={styles.bar}>
         <button
           type="button"
-          className="shell__menu-toggle"
+          className={styles.menuToggle}
           aria-expanded={menuOpen}
-          aria-controls="main-nav"
+          aria-controls="main-nav-phone"
           onClick={() => setMenuOpen((open) => !open)}
         >
           <span className="sr-only">Menu</span>
-          <span aria-hidden="true">☰</span>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path
+              d={menuOpen ? 'M6 6l12 12M18 6L6 18' : 'M4 7h16M4 12h16M4 17h16'}
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+          </svg>
         </button>
-        <span className="shell__brand">
+
+        <Link
+          to="/bookings"
+          className={styles.brand}
+          aria-label="RoomScanner Provider Portal, Bookings"
+        >
           <BrandLockup />
-        </span>
-        <div className="shell__account">
-          {provider ? <span className="shell__company">{provider.companyName}</span> : null}
-          <Button variant="ghost" onClick={signOut}>
-            Sign out
-          </Button>
-        </div>
+        </Link>
+
+        <nav aria-label="Main" className={styles.nav}>
+          {links}
+        </nav>
+
+        <AccountMenu
+          company={provider?.companyName ?? ''}
+          email={provider?.email ?? ''}
+          onSignOut={signOut}
+        />
+
+        {menuOpen ? (
+          <nav id="main-nav-phone" aria-label="Main" className={styles.phoneNav}>
+            {links}
+          </nav>
+        ) : null}
       </header>
 
-      <nav id="main-nav" className={`shell__nav${menuOpen ? ' is-open' : ''}`} aria-label="Main">
-        <ul>
-          {navItems.map((item) => (
-            <li key={item.to}>
-              <NavLink to={item.to}>{item.label}</NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {renewalDays !== null ? (
+        <div className={styles.notices}>
+          <NoticeCard
+            tone="warning"
+            title={`Partner network ends in ${renewalDays} ${renewalDays === 1 ? 'day' : 'days'}`}
+            action={<Link to="/subscription">Renew</Link>}
+          >
+            Your rooms leave partner booking sites when it ends.
+          </NoticeCard>
+        </div>
+      ) : null}
 
-      <main id="main" className="shell__main" tabIndex={-1}>
+      <main id="main" className={styles.main} tabIndex={-1}>
         <Outlet />
       </main>
     </div>

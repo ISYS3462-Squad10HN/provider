@@ -1,21 +1,41 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Alert, Button } from '@/shared/ui'
+import styles from './PagedTable.module.css'
 import { usePagedTable, type UsePagedTableArgs } from './usePagedTable'
+
+export interface Column<T> {
+  id: string
+  header: string
+  cell: (row: T) => ReactNode
+  /** Right-aligned with even-width digits: money and counts. */
+  numeric?: boolean
+  /** Left out of the stacked cards on phones. */
+  hideOnPhone?: boolean
+  /** Left out on tablets and phones (1100px and below), where the table is narrow. */
+  hideOnTablet?: boolean
+  /** The list is sorted by this column (set by the backend); shows an arrow. */
+  sorted?: 'ascending' | 'descending'
+}
 
 interface PagedTableProps<T> extends UsePagedTableArgs<T> {
   label: string
+  columns: Column<T>[]
   getRowKey: (row: T) => string
-  renderRow: (row: T) => ReactNode
-  emptyMessage?: string
+  isSelected?: (row: T) => boolean
+  /** Mouse convenience: the whole row opens it. Keyboard users use the link inside the row. */
+  onRowClick?: (row: T) => void
+  empty?: ReactNode
 }
 
-// Default look on top of usePagedTable. Loads the next page when the end of the list scrolls into view,
-// with a button as a fallback.
+// Default look on top of usePagedTable: a table on wide screens, stacked cards on phones.
+// Loads the next page when the end of the list scrolls into view, with a button as a fallback.
 export function PagedTable<T>({
   label,
+  columns,
   getRowKey,
-  renderRow,
-  emptyMessage = 'Nothing here yet.',
+  isSelected,
+  onRowClick,
+  empty = 'Nothing here yet.',
   ...args
 }: PagedTableProps<T>) {
   const table = usePagedTable(args)
@@ -32,46 +52,96 @@ export function PagedTable<T>({
     return () => observer.disconnect()
   }, [hasMore, loadMore])
 
-  if (table.isLoading) {
-    return (
-      <ul className="paged" aria-label={label} aria-busy="true">
-        {[0, 1, 2].map((i) => (
-          <li key={i} className="paged__row paged__row--skeleton" />
-        ))}
-      </ul>
-    )
-  }
-
   if (table.isError && table.rows.length === 0) {
     return (
       <Alert
         tone="error"
         action={
-          <Button variant="secondary" onClick={table.retry}>
+          <Button variant="secondary" size="small" onClick={table.retry}>
             Try again
           </Button>
         }
       >
-        Could not load {label.toLowerCase()}.
+        Couldn’t load {label.toLowerCase()}.
       </Alert>
     )
   }
 
-  if (table.rows.length === 0) {
-    return <p className="paged__empty">{emptyMessage}</p>
+  if (!table.isLoading && table.rows.length === 0) {
+    return <div className={styles.empty}>{empty}</div>
   }
+
+  const phoneClass = (column: Column<T>) =>
+    [
+      column.numeric && styles.numeric,
+      column.hideOnPhone && styles.hideOnPhone,
+      column.hideOnTablet && styles.hideOnTablet,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined
 
   return (
     <div>
-      <ul className="paged" aria-label={label}>
-        {table.rows.map((row) => (
-          <li key={getRowKey(row)} className="paged__row">
-            {renderRow(row)}
-          </li>
-        ))}
-      </ul>
+      <table className={styles.table} aria-label={label} aria-busy={table.isLoading || undefined}>
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th
+                key={column.id}
+                scope="col"
+                className={phoneClass(column)}
+                aria-sort={column.sorted}
+              >
+                {column.header}
+                {column.sorted ? (
+                  <span className={styles.sortArrow} aria-hidden="true">
+                    {column.sorted === 'descending' ? '↓' : '↑'}
+                  </span>
+                ) : null}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.isLoading
+            ? [0, 1, 2].map((i) => (
+                <tr key={i} className={styles.skeletonRow}>
+                  <td colSpan={columns.length}>
+                    <span className={styles.skeleton} />
+                  </td>
+                </tr>
+              ))
+            : table.rows.map((row) => {
+                const selected = isSelected?.(row) ?? false
+                return (
+                  <tr
+                    key={getRowKey(row)}
+                    className={[
+                      styles.row,
+                      onRowClick && styles.clickable,
+                      selected && styles.selected,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    aria-current={selected || undefined}
+                    onClick={(event) => {
+                      // Let links and buttons inside the row do their own thing.
+                      if ((event.target as HTMLElement).closest('a, button')) return
+                      onRowClick?.(row)
+                    }}
+                  >
+                    {columns.map((column) => (
+                      <td key={column.id} className={phoneClass(column)}>
+                        {column.cell(row)}
+                      </td>
+                    ))}
+                  </tr>
+                )
+              })}
+        </tbody>
+      </table>
       {hasMore ? (
-        <div ref={sentinel} className="paged__more">
+        <div ref={sentinel} className={styles.more}>
           <Button variant="secondary" onClick={loadMore} busy={table.isLoadingMore}>
             Load more
           </Button>

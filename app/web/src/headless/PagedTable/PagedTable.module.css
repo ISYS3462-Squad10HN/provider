@@ -1,0 +1,154 @@
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--type-body);
+}
+
+/* No lines between rows; space separates them. */
+th {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+td {
+  padding: var(--space-4) var(--space-3);
+  vertical-align: middle;
+}
+
+.sortArrow {
+  margin-left: var(--space-1);
+  color: var(--sumi);
+}
+
+.numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.clickable {
+  cursor: pointer;
+}
+
+.row:hover td {
+  background: var(--band);
+}
+
+.row td:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.row td:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+/* Selected: a 2px ink frame around the whole row (hover stays grey on other rows). */
+.selected {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+
+.selected:hover td {
+  background: transparent;
+}
+
+.skeletonRow td {
+  padding: var(--space-4) var(--space-3);
+}
+
+.skeleton {
+  display: block;
+  height: 1.25rem;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--muted), var(--hanji), var(--muted));
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.empty {
+  padding: var(--space-16) var(--space-5);
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+@media (max-width: 1100px) {
+  .table .hideOnTablet {
+    display: none;
+  }
+}
+
+/* Phones: each row becomes a card. */
+@media (max-width: 760px) {
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+  }
+
+  .table {
+    background: none;
+    border: 0;
+    overflow: visible;
+  }
+
+  .table thead,
+  .hideOnPhone,
+  .hideOnTablet {
+    display: none !important;
+  }
+
+  .table tr {
+    position: relative;
+    margin-bottom: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+    background: var(--surface);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+  }
+
+  .table td {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: none !important;
+  }
+
+  .table td + td {
+    margin-top: var(--space-1);
+  }
+
+  .table td.numeric {
+    position: absolute;
+    top: var(--space-4);
+    right: var(--space-5);
+  }
+
+  .table .selected {
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

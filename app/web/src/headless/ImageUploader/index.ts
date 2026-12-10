@@ -1,2 +1,2 @@
 export { ImageUploader } from './ImageUploader'
-export { useImageUploader, type PickedImage } from './useImageUploader'
+export { useImageUploader, type PickedImage, type SavedImage } from './useImageUploader'

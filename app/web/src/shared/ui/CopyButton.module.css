@@ -1,0 +1,36 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.button {
+  width: 1.75rem;
+  height: 1.75rem;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sumi-2);
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--muted);
+  color: var(--sumi);
+}
+
+.tip:not(:empty) {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  translate: -50% 0;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--sumi);
+  color: var(--card);
+  font-size: var(--type-small);
+  font-weight: 600;
+  white-space: nowrap;
+}

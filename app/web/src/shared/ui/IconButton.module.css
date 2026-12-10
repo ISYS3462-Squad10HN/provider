@@ -1,0 +1,16 @@
+.button {
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sumi);
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--muted);
+}

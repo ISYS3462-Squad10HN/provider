@@ -1,29 +1,52 @@
-import { useId, type InputHTMLAttributes } from 'react'
+import { useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import styles from './TextField.module.css'
 
-interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
+interface FieldBits {
   label: string
   error?: string
   hint?: string
+  /** Shows "12/100" on the label's line; also the limit the parent validates against. */
+  counter?: number
+  /** Under the field, after any error or hint, e.g. "Forgot password?". */
+  below?: ReactNode
 }
 
-export function TextField({ label, error, hint, id, className, ...rest }: TextFieldProps) {
+interface TextFieldProps extends FieldBits, InputHTMLAttributes<HTMLInputElement> {
+  /** Shown inside the box before the value, e.g. "¥". */
+  prefix?: string
+}
+
+function useFieldIds(id: string | undefined, error?: string, hint?: string) {
   const autoId = useId()
   const inputId = id ?? autoId
   const describedBy = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined
+  return { inputId, describedBy }
+}
 
+function Frame({
+  inputId,
+  label,
+  error,
+  hint,
+  counter,
+  length,
+  below,
+  className,
+  children,
+}: FieldBits & { inputId: string; length: number; className?: string; children: ReactNode }) {
   return (
     <div className={[styles.field, className].filter(Boolean).join(' ')}>
-      <label className={styles.label} htmlFor={inputId}>
-        {label}
-      </label>
-      <input
-        id={inputId}
-        className={styles.input}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-        {...rest}
-      />
+      <div className={styles.labelRow}>
+        <label className={styles.label} htmlFor={inputId}>
+          {label}
+        </label>
+        {counter ? (
+          <span className={length > counter ? styles.over : styles.count} aria-hidden="true">
+            {length}/{counter}
+          </span>
+        ) : null}
+      </div>
+      {children}
       {error ? (
         <p id={`${inputId}-error`} className={styles.error}>
           {error}
@@ -33,6 +56,78 @@ export function TextField({ label, error, hint, id, className, ...rest }: TextFi
           {hint}
         </p>
       ) : null}
+      {below}
     </div>
+  )
+}
+
+export function TextField({
+  label,
+  error,
+  hint,
+  counter,
+  below,
+  prefix,
+  id,
+  className,
+  ...rest
+}: TextFieldProps) {
+  const { inputId, describedBy } = useFieldIds(id, error, hint)
+  const input = (
+    <input
+      id={inputId}
+      className={[styles.input, prefix && styles.withPrefix].filter(Boolean).join(' ')}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={describedBy}
+      {...rest}
+    />
+  )
+  return (
+    <Frame
+      {...{ inputId, label, error, hint, counter, below, className }}
+      length={String(rest.value ?? '').length}
+    >
+      {prefix ? (
+        <span className={styles.prefixWrap}>
+          <span className={styles.prefix} aria-hidden="true">
+            {prefix}
+          </span>
+          {input}
+        </span>
+      ) : (
+        input
+      )}
+    </Frame>
+  )
+}
+
+interface TextAreaFieldProps extends FieldBits, TextareaHTMLAttributes<HTMLTextAreaElement> {}
+
+export function TextAreaField({
+  label,
+  error,
+  hint,
+  counter,
+  below,
+  id,
+  className,
+  rows = 4,
+  ...rest
+}: TextAreaFieldProps) {
+  const { inputId, describedBy } = useFieldIds(id, error, hint)
+  return (
+    <Frame
+      {...{ inputId, label, error, hint, counter, below, className }}
+      length={String(rest.value ?? '').length}
+    >
+      <textarea
+        id={inputId}
+        rows={rows}
+        className={`${styles.input} ${styles.textarea}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        {...rest}
+      />
+    </Frame>
   )
 }

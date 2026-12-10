@@ -4,34 +4,49 @@
  * Palette "Sumi frame": neutral grey page, dark ink sidebar, one persimmon accent.
  * Contrast ratios (WCAG 2.1) are noted where text sits on a surface.
  */
+/*
+ * Design tokens: the only place colours, fonts, sizes and timings are written.
+ * Components use these variables, never raw values.
+ * Direction v2 (11 Dec 2026): white pages, generous spacing, one brand colour (Shinbashi blue-green), soft cards.
+ * Contrast ratios (WCAG 2.1) are noted where text sits on a surface.
+ */
 :root {
   /* Neutrals and surfaces */
-  --hanji: #ededeb; /* page */
-  --card: #ffffff;
-  --muted: #f4f4f2; /* table header, hover fill */
-  --sumi: #151514; /* main text, primary buttons: 15.6:1 on page */
-  --sumi-2: #575754; /* secondary text: 6.2:1 on page, 7.3:1 on card */
-  --border: #dcdcd8;
-  --input: #85857f; /* input borders: 3.7:1 on card */
-  --overlay: rgb(21 21 20 / 0.48);
+  --page: #ffffff;
+  --surface: #ffffff;
+  --band: #f7f7f7; /* notice band, table hover, quiet fills */
+  --soft: #f2f2f2; /* icon buttons, initials circles */
+  --ink: #222222; /* main text, primary buttons: 15.9:1 on white */
+  --ink-2: #565656; /* secondary text: 7.3:1 on white, 6.8:1 on band */
+  --line: #ebebeb; /* dividers */
+  --line-strong: #dddddd; /* outlines of cards and menus */
+  --field: #8a8a8a; /* input borders: 3.5:1 on white */
+  --overlay: rgb(0 0 0 / 0.4);
 
-  /* Sidebar (dark frame) */
-  --side-bg: #1e1d1b;
-  --side-fg: #f2f1ee; /* 14.9:1 */
-  --side-muted: #b4b1aa; /* 7.9:1 */
-  --side-on-bg: #34322e; /* selected item */
-  --side-on-fg: #ffffff; /* 12.8:1 */
-  --side-border: #34322e;
+  /* Brand: Shinbashi (新橋), a blue-green, deepened so white text passes. Decided 11 Dec. */
+  --brand: #0b6e86; /* white text 5.9:1 */
+  --brand-hover: #095c70; /* 7.6:1 */
+  --brand-pressed: #084f61;
+  --on-brand: #ffffff;
+  --brand-text: #0b6e86; /* brand-coloured text on white: 5.9:1 */
+  --brand-soft: #e3f1f4; /* text selection */
 
-  /* Persimmon: the one accent (main action, seals) */
-  --persimmon: #f5873a; /* fill for the accent button */
-  --seal: #e9661b; /* the seals: a shade deeper than the button so the cut-out letters read (3.1:1) */
-  --persimmon-fg: #151514; /* text on persimmon: 7.3:1 (white fails at 2.5:1) */
-  --persimmon-hover: #f8984f;
-  --persimmon-pressed: #ee6a1f;
-  --persimmon-text: #ae4a0b; /* persimmon text on white: 5.6:1 */
-  --persimmon-soft: #fde8db; /* selected row */
-  --persimmon-paper: #fff7f1; /* letters cut out of the seal */
+  /* Older names, kept so components move over one by one. */
+  --hanji: var(--page);
+  --card: var(--surface);
+  --muted: var(--band);
+  --sumi: var(--ink);
+  --sumi-2: var(--ink-2);
+  --border: var(--line-strong);
+  --input: var(--field);
+  --persimmon: var(--brand);
+  --persimmon-hover: var(--brand-hover);
+  --persimmon-pressed: var(--brand-pressed);
+  --persimmon-fg: var(--on-brand);
+  --persimmon-text: var(--brand-text);
+  --persimmon-soft: var(--brand-soft);
+  --persimmon-paper: #ffffff;
+  --seal: var(--brand);
 
   /* Semantic sets: soft fill / text / mark. Text passes 4.5:1 on its fill. */
   --success-soft: #dcf2e3;
@@ -46,34 +61,26 @@
   --error-soft: #fce0e3;
   --error-text: #9b1c2e;
   --error-mark: #d0263f;
-  --neutral-text: #575754;
+  --neutral-text: #44443f;
   --neutral-mark: #85857f;
 
-  /* Paper-window lattice (shoji / changhoji): hairlines only */
-  --lattice-pane: 30px;
-  --lattice-minor: rgb(21 21 20 / 0.1);
-  --lattice-frame: rgb(21 21 20 / 0.17);
-  --lattice-minor-on-dark: rgb(242 241 238 / 0.07);
-  --lattice-frame-on-dark: rgb(242 241 238 / 0.12);
-
   /* Focus */
-  --ring: #151514;
+  --ring: #222222;
   --ring-on-dark: #f2f1ee;
 
-  /* Type */
-  /* UI text is English; names and addresses may be Japanese or Korean, so each stack covers both. */
-  --font-head: 'Zen Kaku Gothic New', 'IBM Plex Sans JP', 'IBM Plex Sans KR', sans-serif;
-  --font-body: 'IBM Plex Sans', 'IBM Plex Sans JP', 'IBM Plex Sans KR', system-ui, sans-serif;
+  /* Type: Plus Jakarta Sans; Japanese and Korean names fall back to Noto Sans JP / KR. */
+  --font-head: 'Plus Jakarta Sans', 'Noto Sans JP', 'Noto Sans KR', system-ui, sans-serif;
+  --font-body: 'Plus Jakarta Sans', 'Noto Sans JP', 'Noto Sans KR', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --type-h1: 2rem; /* 32px */
   --type-h1-phone: 1.625rem; /* 26px */
-  --type-h2: 1.3125rem; /* 21px */
-  --type-h3: 0.875rem; /* 14px, section labels */
+  --type-h2: 1.375rem; /* 22px */
+  --type-h3: 1.125rem; /* 18px, section titles */
   --type-body: 0.9375rem; /* 15px */
   --type-body-sm: 0.875rem; /* 14px */
   --type-caption: 0.8125rem; /* 13px */
-  --type-small: 0.75rem; /* 12px, pills */
-  --weight-head: 900;
+  --type-small: 0.75rem; /* 12px */
+  --weight-head: 700;
   --track-head: -0.02em;
 
   /* Space (4px steps) */
@@ -85,18 +92,27 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
   --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
 
-  /* Shape and depth: borders carry the structure, shadows only for things that float */
-  --radius-sm: 6px;
-  --radius: 8px;
-  --radius-lg: 10px;
+  /* Shape and depth: soft shadows on cards, hairlines elsewhere */
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
-  --shadow-float: 0 12px 32px rgb(21 21 20 / 0.18), 0 2px 6px rgb(21 21 20 / 0.08);
+  --shadow-card:
+    0 0 0 1px rgb(0 0 0 / 0.02), 0 2px 6px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.08);
+  --shadow-float: 0 0 0 1px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.16);
 
   /* Layout */
-  --sidebar-width: 15rem;
-  --panel-width: 26rem;
-  --control-height: 2.5rem;
+  --topbar-height: 6.5rem; /* 104px; 4rem at 1100px and below */
+  --page-pad-x: 5rem; /* 80px from 1280px up */
+  --page-pad-top: 2.5rem;
+  --content-max: 80rem;
+  --form-max: 45rem; /* 720px: room form and other single-column forms */
+  --panel-width: 27rem;
+  --control-height: 3rem; /* 48px */
 
   /* Motion */
   --dur-instant: 90ms;
@@ -105,6 +121,25 @@
   --dur-slow: 480ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+}
+
+@media (max-width: 1279px) {
+  :root {
+    --page-pad-x: 2.5rem;
+  }
+}
+
+@media (max-width: 1100px) {
+  :root {
+    --topbar-height: 4rem;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --page-pad-x: 1.25rem;
+    --page-pad-top: 1.5rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

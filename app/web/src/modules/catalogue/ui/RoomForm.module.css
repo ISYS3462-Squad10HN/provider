@@ -1,0 +1,159 @@
+.loading {
+  color: var(--sumi-2);
+}
+
+.crumbs ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.crumbs li + li::before {
+  content: '/';
+  margin-right: var(--space-2);
+  color: var(--input);
+}
+
+.crumbs a {
+  color: var(--sumi-2);
+}
+
+.crumbs [aria-current] {
+  color: var(--sumi);
+}
+
+.back {
+  display: none;
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.column {
+  max-width: var(--form-max);
+  margin: 0 auto;
+}
+
+.form {
+  display: grid;
+  padding-bottom: 6rem; /* room for the save bar */
+}
+
+.section {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.section:first-of-type {
+  padding-top: var(--space-2);
+}
+
+.section:last-of-type {
+  border-bottom: 0;
+}
+
+.section h2 {
+  font-size: var(--type-h3);
+  letter-spacing: -0.01em;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+
+.wide {
+  max-width: 36rem;
+}
+
+.narrow {
+  max-width: 20rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.check label {
+  cursor: pointer;
+}
+
+.check input:disabled + label {
+  color: var(--sumi-2);
+  cursor: not-allowed;
+}
+
+.hint {
+  font-size: var(--type-caption);
+  color: var(--sumi-2);
+}
+
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Save bar fixed to the bottom; its contents line up with the form column (as in host listing flows). */
+.saveBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.saveInner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: calc(var(--form-max) + 2 * var(--page-pad-x));
+  margin: 0 auto;
+  padding: var(--space-4) var(--page-pad-x);
+}
+
+.saveInner > :last-child {
+  margin-left: auto;
+}
+
+.cancel {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.saveState {
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}
+
+/* Phones: back link instead of the breadcrumb. */
+@media (max-width: 760px) {
+  .crumbs {
+    display: none;
+  }
+
+  .back {
+    display: inline;
+  }
+
+  .saveState {
+    display: none;
+  }
+
+  .saveInner > :last-child {
+    flex: 1;
+    max-width: 12rem;
+  }
+}

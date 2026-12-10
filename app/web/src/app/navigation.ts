@@ -1,14 +1,24 @@
+import type { NavIconName } from './NavIcon'
+
 export interface NavItem {
   to: string
   label: string
+  icon?: NavIconName
+  /** Shows the number of bookings waiting for a decision. */
+  showsPending?: boolean
 }
 
-// Ordered by how often a receptionist uses them.
+// Top bar, ordered by how often a receptionist uses them.
 export const navItems: NavItem[] = [
-  { to: '/bookings', label: 'Bookings' },
-  { to: '/catalogue', label: 'Branches & rooms' },
-  { to: '/discounts', label: 'Discounts' },
-  { to: '/ratings', label: 'Ratings' },
+  { to: '/bookings', label: 'Bookings', icon: 'bookings', showsPending: true },
+  { to: '/catalogue', label: 'Branches and rooms', icon: 'rooms' },
+  { to: '/room-search', label: 'Room search', icon: 'search' },
+  { to: '/discounts', label: 'Discounts', icon: 'discounts' },
+  { to: '/ratings', label: 'Ratings', icon: 'ratings' },
+]
+
+// Less frequent: in the account menu.
+export const accountItems: NavItem[] = [
   { to: '/profile', label: 'Profile' },
-  { to: '/subscription', label: 'PMS subscription' },
+  { to: '/subscription', label: 'Partner network' },
 ]

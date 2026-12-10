@@ -5,6 +5,8 @@ import { DiscountsPage } from '@/pages/DiscountsPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ProfilePage } from '@/pages/ProfilePage'
 import { RatingsPage } from '@/pages/RatingsPage'
+import { RoomEditPage } from '@/pages/RoomEditPage'
+import { RoomSearchPage } from '@/pages/RoomSearchPage'
 import { RegisterPage } from '@/pages/RegisterPage'
 import { SignInPage } from '@/pages/SignInPage'
 import { SubscriptionPage } from '@/pages/SubscriptionPage'
@@ -23,7 +25,10 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/bookings" replace /> },
           { path: 'bookings', element: <BookingsPage /> },
+          { path: 'bookings/:bookingId', element: <BookingsPage /> },
           { path: 'catalogue', element: <CataloguePage /> },
+          { path: 'catalogue/:branchId/rooms/:roomId/edit', element: <RoomEditPage /> },
+          { path: 'room-search', element: <RoomSearchPage /> },
           { path: 'discounts', element: <DiscountsPage /> },
           { path: 'ratings', element: <RatingsPage /> },
           { path: 'profile', element: <ProfilePage /> },

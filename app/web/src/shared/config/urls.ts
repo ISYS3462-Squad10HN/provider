@@ -15,9 +15,24 @@ export const urls = {
   },
   bookings: {
     list: '/bookings',
+    counts: '/bookings/counts',
     one: (id: string) => `/bookings/${encodeURIComponent(id)}`,
     approval: (id: string) => `/bookings/${encodeURIComponent(id)}/approval`,
     cancellation: (id: string) => `/bookings/${encodeURIComponent(id)}/cancellation`,
     archive: (id: string) => `/bookings/${encodeURIComponent(id)}/archive`,
+  },
+  branches: {
+    list: '/branches',
+    one: (branchId: string) => `/branches/${encodeURIComponent(branchId)}`,
+    room: (branchId: string, roomId: string) =>
+      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}`,
+    roomPhotos: (branchId: string, roomId: string) =>
+      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/photos`,
+  },
+  discounts: {
+    packages: '/discount-packages',
+  },
+  subscription: {
+    partnerNetwork: '/subscriptions/partner-network',
   },
 } as const

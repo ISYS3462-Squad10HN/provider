@@ -9,7 +9,12 @@ cd app/web
 cp .env.example .env      # set VITE_GATEWAY_URL if the gateway is not on localhost:8080
 npm install
 npm run dev               # http://localhost:5173, /api is forwarded to the gateway
+npm run dev:mock          # same, but a sample backend in the browser answers /api (no gateway needed)
 ```
+
+`dev:mock` signs in with `reception@sakurastay.jp` / `sakura-demo` and serves sample bookings, branches and one
+room (`/catalogue/br-osaka/rooms/rm-deluxe-twin/edit`). Data resets on reload. The sample backend
+(`src/dev/mockApi.ts`) is never part of a production build.
 
 Checks before a PR: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`.
 
@@ -32,8 +37,9 @@ src/
     http/       HTTP client: adds the token, refreshes it once on 401, turns errors into HttpError
     stores/     Session (Zustand, in memory) and cached server data (TanStack Query)
     styles/     tokens.css (every colour, font, size, timing) and base.css (fonts, reset)
-    ui/         Common UI: Button, TextField, Card, Alert, StatusPill, InlineNote, Seal
-  dev/          Token sheet at /dev/tokens (development builds only)
+    ui/         Common UI: Button, TextField, SelectField, SearchField, Card, Alert, StatusPill, InlineNote,
+                Tabs, PageHeader (with the lattice), Seal, BrandLockup
+  dev/          Token sheet at /dev/tokens and the sample backend (development builds only)
 ```
 
 Rules:
@@ -48,7 +54,8 @@ Styling:
 - Components use the variables in `shared/styles/tokens.css`, never raw colours or sizes.
 - Persimmon (`variant="accent"`) is for one action in view: approving a booking or paying. Saving uses the ink
   `primary` button; refunds and removals use `danger`.
-- `src/index.css` still holds screen styles from before the tokens; each feature moves its styles into modules.
+- Every page starts with `PageHeader`; its lattice ends on the tab underline (3 rows of `--lattice-row`).
+- `src/index.css` now holds only a few global helpers and the ConfirmDialog look.
 - Fonts are self-hosted with `@fontsource` (Zen Kaku Gothic New, IBM Plex Sans with JP and KR, IBM Plex Mono).
 - Open `/dev/tokens` while `npm run dev` runs to see every token, component and contrast ratio.
 

@@ -1,9 +1,9 @@
-import { Card } from '@/shared/ui'
+import { Card, PageHeader } from '@/shared/ui'
 
 export function DiscountsScreen() {
   return (
     <div>
-      <h1>Discounts</h1>
+      <PageHeader title="Discounts" />
       <Card>
         <p>Discount packages for Premium customers and which one applies to each room.</p>
         <p className="muted">Not built yet.</p>

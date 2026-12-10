@@ -1,17 +1,16 @@
 /* Global base: fonts, reset and element defaults. Component looks live in their own *.module.css files. */
-@import '@fontsource/zen-kaku-gothic-new/latin-700.css';
-@import '@fontsource/zen-kaku-gothic-new/latin-900.css';
-@import '@fontsource/ibm-plex-sans/latin-400.css';
-@import '@fontsource/ibm-plex-sans/latin-500.css';
-@import '@fontsource/ibm-plex-sans/latin-600.css';
+@import '@fontsource/plus-jakarta-sans/latin-400.css';
+@import '@fontsource/plus-jakarta-sans/latin-500.css';
+@import '@fontsource/plus-jakarta-sans/latin-600.css';
+@import '@fontsource/plus-jakarta-sans/latin-700.css';
+@import '@fontsource/plus-jakarta-sans/latin-ext-400.css';
+@import '@fontsource/plus-jakarta-sans/latin-ext-600.css';
 /* Japanese and Korean, for names and addresses typed in kanji, kana or Hangul. Split by character range,
    so a browser only downloads the pieces a page uses. */
-@import '@fontsource/ibm-plex-sans-jp/400.css';
-@import '@fontsource/ibm-plex-sans-jp/600.css';
-@import '@fontsource/ibm-plex-sans-jp/700.css';
-@import '@fontsource/ibm-plex-sans-kr/400.css';
-@import '@fontsource/ibm-plex-sans-kr/600.css';
-@import '@fontsource/ibm-plex-sans-kr/700.css';
+@import '@fontsource/noto-sans-jp/400.css';
+@import '@fontsource/noto-sans-jp/600.css';
+@import '@fontsource/noto-sans-kr/400.css';
+@import '@fontsource/noto-sans-kr/600.css';
 @import '@fontsource/ibm-plex-mono/latin-400.css';
 @import '@fontsource/ibm-plex-mono/latin-500.css';
 @import './tokens.css';
@@ -89,4 +88,14 @@ samp {
 
 ::selection {
   background: var(--persimmon-soft);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  flex: none;
+  accent-color: var(--sumi);
+  cursor: pointer;
 }

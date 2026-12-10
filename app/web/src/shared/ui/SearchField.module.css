@@ -1,0 +1,38 @@
+.wrap {
+  position: relative;
+}
+
+.icon {
+  position: absolute;
+  left: var(--space-4);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--sumi-2);
+  pointer-events: none;
+}
+
+.input {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4) 0 2.75rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--sumi);
+  font: inherit;
+  font-size: 1rem; /* 16px stops phones zooming on focus */
+}
+
+.input::placeholder {
+  color: var(--sumi-2);
+}
+
+.input:hover {
+  border-color: var(--sumi);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+  border-color: var(--sumi);
+}

@@ -1,0 +1,214 @@
+/* White top bar (logo, tabs, account), optional notice band, then the page. */
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.skipLink {
+  position: absolute;
+  left: -999px;
+  z-index: 60;
+}
+
+.skipLink:focus {
+  left: var(--space-4);
+  top: var(--space-4);
+  background: var(--card);
+  padding: var(--space-2) var(--space-3);
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-6);
+  height: var(--topbar-height);
+  padding: 0 var(--page-pad-x);
+  /* Its own surface, set apart from the white page: fades to grey, with a line and a faint shadow. */
+  background: linear-gradient(var(--surface), var(--band));
+  border-bottom: 1px solid var(--line-strong);
+  box-shadow: 0 1px 12px rgb(0 0 0 / 0.05);
+}
+
+.brand {
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.menuToggle {
+  display: none;
+}
+
+.nav {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-6);
+  height: 100%;
+}
+
+.link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+  color: var(--ink-2);
+  font-size: 1rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.link:hover {
+  color: var(--sumi);
+}
+
+.label {
+  padding: var(--space-2) 0;
+}
+
+/* Active: ink, bold, 2px underline under the word. */
+.active {
+  color: var(--sumi);
+  font-weight: 600;
+}
+
+/* Thick underline under the icon and word, as on Airbnb's category tabs. */
+.nav .active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1.25rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.count {
+  min-width: 1.375rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: var(--type-small);
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.phoneNav {
+  display: none;
+}
+
+/* Notices: cards on the white page under the bar, so the bar stays the only band. */
+.notices {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--page-pad-x) 0;
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: calc(var(--content-max) + 2 * var(--page-pad-x));
+  margin: 0 auto;
+  min-width: 0;
+  padding: 0 var(--page-pad-x) var(--space-16);
+}
+
+.main:focus {
+  outline: none;
+}
+
+/* Tablets and phones: tabs move into a menu under the bar. */
+@media (max-width: 1100px) {
+  .bar {
+    grid-template-columns: auto 1fr auto;
+    gap: var(--space-2);
+    height: 3.75rem;
+  }
+
+  .menuToggle {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin-left: calc(-1 * var(--space-2));
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--sumi);
+    cursor: pointer;
+  }
+
+  .menuToggle:hover {
+    background: var(--muted);
+  }
+
+  .nav {
+    display: none;
+  }
+
+  .phoneNav {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: grid;
+    padding: var(--space-2) var(--page-pad-x) var(--space-4);
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-float);
+  }
+
+  .phoneNav .link {
+    justify-content: flex-start;
+    gap: var(--space-3);
+    min-height: 3rem;
+    padding: 0;
+    font-size: var(--type-body);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .phoneNav .label {
+    flex: 1;
+  }
+
+  .phoneNav .link:last-child {
+    border-bottom: 0;
+  }
+
+  .phoneNav .active .label {
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .notices {
+    justify-content: stretch;
+  }
+
+  .notices > * {
+    flex: 1 1 100%;
+  }
+}
+
+/* Narrower desktops: drop the tab icons so the labels still fit on one line. */
+@media (max-width: 1279px) {
+  .nav svg {
+    display: none;
+  }
+
+  .nav {
+    gap: var(--space-4);
+  }
+}

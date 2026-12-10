@@ -6,7 +6,11 @@ export interface ConfirmOptions {
   confirmLabel?: string
   cancelLabel?: string
   danger?: boolean
+  /** The confirm button is the screen's main action (approving a booking, paying): persimmon. */
+  accent?: boolean
   onConfirm: () => Promise<unknown> | void
+  /** Runs when the dialog is dismissed without confirming. */
+  onCancel?: () => void
 }
 
 // Behaviour only: open/close, waiting while onConfirm runs, keeping the error if it fails.
@@ -22,9 +26,10 @@ export function useConfirmDialog() {
 
   const cancel = useCallback(() => {
     if (pending) return
+    options?.onCancel?.()
     setOptions(null)
     setError(null)
-  }, [pending])
+  }, [pending, options])
 
   const confirm = useCallback(async () => {
     if (!options) return

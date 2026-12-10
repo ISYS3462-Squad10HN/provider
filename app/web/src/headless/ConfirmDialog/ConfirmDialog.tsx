@@ -39,7 +39,7 @@ export function ConfirmDialog({ state }: ConfirmDialogProps) {
               {options.cancelLabel ?? 'Cancel'}
             </Button>
             <Button
-              variant={options.danger ? 'danger' : 'primary'}
+              variant={options.danger ? 'danger' : options.accent ? 'accent' : 'primary'}
               onClick={confirm}
               busy={pending}
             >

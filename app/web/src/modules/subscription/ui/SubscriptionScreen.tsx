@@ -1,9 +1,9 @@
-import { Card } from '@/shared/ui'
+import { Card, PageHeader } from '@/shared/ui'
 
 export function SubscriptionScreen() {
   return (
     <div>
-      <h1>PMS subscription</h1>
+      <PageHeader title="Partner network" />
       <Card>
         <p>Yearly subscription to the shared Property Management System.</p>
         <p className="muted">Not built yet.</p>

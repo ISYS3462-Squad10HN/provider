@@ -1,19 +1,73 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Alert, BrandLockup, Button, TextField, buttonClassName } from '@/shared/ui'
 import { signInErrorMessage, useSignIn } from '../hooks/useSignIn'
 import { authService } from '../services/authService'
+import styles from './SignInForm.module.css'
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"
+      />
+      <path
+        fill="#34A853"
+        d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.83.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33z"
+      />
+      <path
+        fill="#EA4335"
+        d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"
+      />
+    </svg>
+  )
+}
+
+type Errors = Partial<Record<'identifier' | 'password', string>>
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE = /^\+\d[\d\s-]{6,}$/
+
+function check(identifier: string, password: string): Errors {
+  const errors: Errors = {}
+  const id = identifier.trim()
+  if (!id) errors.identifier = 'Enter your email or phone number.'
+  else if (!EMAIL.test(id) && !PHONE.test(id))
+    errors.identifier =
+      'Enter an email, or a phone number with country code, e.g. +81 90 1234 5678.'
+  if (!password) errors.password = 'Enter your password.'
+  return errors
+}
 
 export function SignInForm() {
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
+  const [errors, setErrors] = useState<Errors>({})
+  const [attempts, setAttempts] = useState(0)
+  const formRef = useRef<HTMLFormElement>(null)
   const signIn = useSignIn()
   const navigate = useNavigate()
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from ?? '/bookings'
 
+  // After a try with missing or wrong input, put the cursor on the first field to fix.
+  useEffect(() => {
+    if (attempts) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [attempts])
+
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
+    const found = check(identifier, password)
+    setErrors(found)
+    if (Object.keys(found).length) {
+      setAttempts((n) => n + 1)
+      return
+    }
     signIn.mutate(
       { identifier: identifier.trim(), password },
       { onSuccess: () => navigate(from, { replace: true }) },
@@ -21,46 +75,59 @@ export function SignInForm() {
   }
 
   return (
-    <form className="auth-form" onSubmit={onSubmit} noValidate>
-      <BrandLockup size="large" />
-      <h1>Sign in</h1>
-      <p className="muted">For hotels, resorts and homestays in Japan and South Korea.</p>
+    <div className={styles.page}>
+      <form ref={formRef} className={styles.card} onSubmit={onSubmit} noValidate>
+        <BrandLockup size="large" />
 
-      {signIn.isError ? <Alert tone="error">{signInErrorMessage(signIn.error)}</Alert> : null}
+        <div className={styles.intro}>
+          <h1>Sign in</h1>
+          <p>Manage bookings for your properties.</p>
+        </div>
 
-      <TextField
-        label="Email or phone number"
-        name="identifier"
-        autoComplete="username"
-        value={identifier}
-        onChange={(e) => setIdentifier(e.target.value)}
-        required
-      />
-      <TextField
-        label="Password"
-        name="password"
-        type="password"
-        autoComplete="current-password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        required
-      />
+        {signIn.isError ? <Alert tone="error">{signInErrorMessage(signIn.error)}</Alert> : null}
 
-      <Button type="submit" busy={signIn.isPending} disabled={!identifier || !password}>
-        Sign in
-      </Button>
+        <TextField
+          label="Email or phone number"
+          name="identifier"
+          autoComplete="username"
+          value={identifier}
+          onChange={(e) => setIdentifier(e.target.value)}
+          error={errors.identifier}
+          required
+        />
+        <TextField
+          label="Password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          error={errors.password}
+          below={
+            <Link className={styles.forgot} to="/forgot-password">
+              Forgot password?
+            </Link>
+          }
+          required
+        />
 
-      <div className="divider" role="separator">
-        or
-      </div>
+        <Button type="submit" variant="accent" busy={signIn.isPending}>
+          Sign in
+        </Button>
 
-      <a className={buttonClassName('secondary')} href={authService.googleSignInUrl()}>
-        Continue with Google
-      </a>
+        <div className={styles.divider} role="separator">
+          or
+        </div>
 
-      <p className="muted">
-        New provider? <Link to="/register">Create an account</Link>
-      </p>
-    </form>
+        <a className={buttonClassName('secondary')} href={authService.googleSignInUrl()}>
+          <GoogleMark />
+          Continue with Google
+        </a>
+
+        <p className={styles.foot}>
+          New provider? <Link to="/register">Create an account</Link>
+        </p>
+      </form>
+    </div>
   )
 }

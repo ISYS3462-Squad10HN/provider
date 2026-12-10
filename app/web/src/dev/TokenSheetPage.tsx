@@ -4,8 +4,6 @@ import {
   Button,
   Card,
   InlineNote,
-  Lattice,
-  Seal,
   StatusPill,
   TextField,
   type ButtonVariant,
@@ -28,32 +26,23 @@ const SWATCH_GROUPS: { title: string; swatches: Swatch[] }[] = [
   {
     title: 'Page, cards and text',
     swatches: [
-      { token: '--hanji', textOnChip: '--sumi' },
-      { token: '--card', textOnChip: '--sumi' },
-      { token: '--muted', textOnChip: '--sumi' },
-      { token: '--sumi', on: '--hanji', need: 4.5, textOnChip: '--card' },
-      { token: '--sumi-2', on: '--card', need: 4.5, textOnChip: '--card' },
-      { token: '--border', textOnChip: '--sumi' },
-      { token: '--input', on: '--card', need: 3, textOnChip: '--card' },
+      { token: '--page', textOnChip: '--ink' },
+      { token: '--band', textOnChip: '--ink' },
+      { token: '--soft', textOnChip: '--ink' },
+      { token: '--ink', on: '--page', need: 4.5, textOnChip: '--page' },
+      { token: '--ink-2', on: '--page', need: 4.5, textOnChip: '--page' },
+      { token: '--line', textOnChip: '--ink' },
+      { token: '--line-strong', textOnChip: '--ink' },
+      { token: '--field', on: '--page', need: 3, textOnChip: '--page' },
     ],
   },
   {
-    title: 'Sidebar',
+    title: 'Brand: Shinbashi blue-green',
     swatches: [
-      { token: '--side-bg', textOnChip: '--side-fg' },
-      { token: '--side-fg', on: '--side-bg', need: 4.5, textOnChip: '--side-bg' },
-      { token: '--side-muted', on: '--side-bg', need: 4.5, textOnChip: '--side-bg' },
-      { token: '--side-on-bg', textOnChip: '--side-on-fg' },
-    ],
-  },
-  {
-    title: 'Persimmon (the one accent)',
-    swatches: [
-      { token: '--persimmon', textOnChip: '--persimmon-fg' },
-      { token: '--seal', textOnChip: '--persimmon-paper' },
-      { token: '--persimmon-hover', textOnChip: '--persimmon-fg' },
-      { token: '--persimmon-text', on: '--card', need: 4.5, textOnChip: '--card' },
-      { token: '--persimmon-soft', textOnChip: '--sumi' },
+      { token: '--brand', textOnChip: '--on-brand' },
+      { token: '--brand-hover', textOnChip: '--on-brand' },
+      { token: '--brand-text', on: '--page', need: 4.5, textOnChip: '--page' },
+      { token: '--brand-soft', textOnChip: '--ink' },
     ],
   },
   {
@@ -104,10 +93,9 @@ interface Pair {
 }
 
 const PAIRS: Pair[] = [
-  { fg: '--persimmon-fg', bg: '--persimmon', need: 4.5, use: 'Label on the persimmon button' },
-  { fg: '--card', bg: '--persimmon', need: 4.5, use: 'White on persimmon', never: true },
-  { fg: '--persimmon-paper', bg: '--seal', need: 3, use: 'Seal letters (large, logo)' },
-  { fg: '--side-on-fg', bg: '--side-on-bg', need: 4.5, use: 'Selected item in the sidebar' },
+  { fg: '--on-brand', bg: '--brand', need: 4.5, use: 'Label on the brand button, pending count' },
+  { fg: '--on-brand', bg: '--brand-hover', need: 4.5, use: 'Brand button, hovered' },
+  { fg: '--ink-2', bg: '--band', need: 4.5, use: 'Secondary text on the notice band' },
   { fg: '--sumi', bg: '--muted', need: 4.5, use: 'Text on a hovered row' },
   { fg: '--card', bg: '--info-mark', need: 3, use: 'Icon on a message (info)' },
   { fg: '--card', bg: '--warning-mark', need: 3, use: 'Icon on a message (warning)' },
@@ -183,37 +171,9 @@ const VARIANTS: { variant: ButtonVariant; label: string }[] = [
 export function TokenSheetPage() {
   return (
     <div className={styles.page}>
-      <aside className={styles.side}>
-        <div className={styles.brand}>
-          <BrandLockup />
-        </div>
-        <ul className={styles.nav}>
-          <li>
-            <a className={styles.on} href="#colours">
-              Bookings <span className={styles.count}>3</span>
-            </a>
-          </li>
-          <li>
-            <a href="#type">Branches and rooms</a>
-          </li>
-          <li>
-            <a href="#buttons">Room search</a>
-          </li>
-          <li>
-            <a href="#fields">Discounts</a>
-          </li>
-        </ul>
-        <div className={styles.foot}>
-          <div className={styles.who}>
-            <span className={styles.initials} aria-hidden="true">
-              SS
-            </span>
-            <div>
-              Sakura Stay Co.<small>reception@sakurastay.jp</small>
-            </div>
-          </div>
-        </div>
-      </aside>
+      <div className={styles.bar}>
+        <BrandLockup />
+      </div>
 
       <main className={styles.main}>
         <header>
@@ -227,7 +187,10 @@ export function TokenSheetPage() {
         <section id="colours" className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>Colours</h2>
-            <span>Palette "Sumi frame". Ratios checked against WCAG 2.1 AA.</span>
+            <span>
+              Direction v2: white pages, Shinbashi blue-green brand. Ratios checked against WCAG 2.1
+              AA.
+            </span>
           </div>
           {SWATCH_GROUPS.map((group) => (
             <div key={group.title} className={styles.section}>
@@ -445,78 +408,6 @@ export function TokenSheetPage() {
               </div>
             </div>
           </div>
-        </section>
-
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <h2>Paper-window lattice</h2>
-            <span>
-              Shoji / changhoji hairlines with identical panes. Page header: rows end on the tab
-              underline. Sidebar: the same rows, resting on the account divider.
-            </span>
-          </div>
-          <div className={styles.latticeDemo}>
-            <div className={styles.latticeSide}>
-              <Lattice placement="sidebar" columns={8} rows={5} rowHeight={39} offset={98} />
-              <div className={styles.latticeFoot}>
-                <span className={styles.initials} aria-hidden="true">
-                  SS
-                </span>
-                <div>
-                  Sakura Stay Co.<small>reception@sakurastay.jp</small>
-                </div>
-              </div>
-            </div>
-            <div className={styles.latticeHeader}>
-              <Lattice placement="header" columns={20} rows={3} rowHeight={39} />
-              <h1>Bookings</h1>
-              <div className={styles.latticeTabs}>
-                <span>Pending 3</span>
-                <span>Confirmed 12</span>
-                <span>Cancelled 2</span>
-                <span>Archived</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <h2>Seal</h2>
-            <span>
-              RS hakubun. Brand mark, not a status. Texture from 64 px; crisp below. Every use is
-              listed.
-            </span>
-          </div>
-          <Card>
-            <div className={styles.sealUses}>
-              <figure>
-                <Seal size={36} label="RoomScanner seal" />
-                <figcaption>Logo, 36 px: sidebar, phone top bar, favicon</figcaption>
-              </figure>
-              <figure>
-                <Seal size={64} label="RoomScanner seal" />
-                <figcaption>Logo, 64 px: sign-in and sign-up pages</figcaption>
-              </figure>
-              <figure>
-                <Seal size={128} label="RoomScanner seal" />
-                <figcaption>Logo, 128 px: empty and error pages (404, unavailable)</figcaption>
-              </figure>
-              <figure>
-                <span className={styles.confirmed}>
-                  <Seal kind="stamp" size={26} />
-                  <StatusPill tone="success">Confirmed</StatusPill>
-                </span>
-                <figcaption>
-                  Stamp, 26 px: beside "Confirmed" in booking rows and the panel
-                </figcaption>
-              </figure>
-              <figure>
-                <Seal kind="stamp" size={96} label="Approved stamp" />
-                <figcaption>Stamp, 96 px: the approve result, with the press animation</figcaption>
-              </figure>
-            </div>
-          </Card>
         </section>
       </main>
     </div>

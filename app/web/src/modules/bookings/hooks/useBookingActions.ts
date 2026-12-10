@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
-import { bookingService } from '../services/bookingService'
+import { bookingService, type Booking } from '../services/bookingService'
 import { bookingKeys } from './useBookingList'
 
 export type BookingAction = 'approve' | 'cancel' | 'archive'
 
-const calls: Record<BookingAction, (id: string) => Promise<unknown>> = {
+const calls: Record<BookingAction, (id: string) => Promise<Booking>> = {
   approve: (id) => bookingService.approve(id),
   cancel: (id) => bookingService.cancel(id),
   archive: (id) => bookingService.archive(id),
@@ -22,18 +22,20 @@ function actionMessage(error: unknown): string {
   return 'Could not reach the server. Check your connection and try again.'
 }
 
-// Approve / cancel / archive. Any change refreshes every bookings tab, since a booking moves between tabs.
+// Approve / cancel / archive. Any change refreshes every bookings list and count, since a booking moves
+// between tabs; the panel shows the booking as the backend returned it.
 export function useBookingActions() {
   const queryClient = useQueryClient()
 
   const mutation = useMutation({
     mutationFn: ({ action, id }: { action: BookingAction; id: string }) => calls[action](id),
+    onSuccess: (booking) => queryClient.setQueryData(bookingKeys.one(booking.id), booking),
     onSettled: () => queryClient.invalidateQueries({ queryKey: bookingKeys.all }),
   })
 
   return async (action: BookingAction, id: string) => {
     try {
-      await mutation.mutateAsync({ action, id })
+      return await mutation.mutateAsync({ action, id })
     } catch (e) {
       throw new Error(actionMessage(e))
     }

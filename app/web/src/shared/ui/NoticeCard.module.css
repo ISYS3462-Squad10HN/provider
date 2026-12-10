@@ -1,0 +1,60 @@
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  width: 26rem;
+  max-width: 100%;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.icon {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--band);
+  font-size: var(--type-body);
+  font-weight: 700;
+}
+
+.info .icon {
+  color: var(--info-text);
+}
+
+.warning .icon {
+  color: var(--brand-text);
+}
+
+.warning .text span {
+  color: var(--brand-text);
+}
+
+.text {
+  flex: 1;
+  display: grid;
+  font-size: var(--type-caption);
+  color: var(--sumi-2);
+}
+
+.text {
+  font-size: var(--type-body-sm);
+}
+
+.text b {
+  color: var(--ink);
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+
+.action a,
+.action button {
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}

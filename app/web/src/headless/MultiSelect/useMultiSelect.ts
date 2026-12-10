@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
 export interface Option<V extends string = string> {
   value: V
   label: string
+  /** Small picture before the label. */
+  icon?: ReactNode
 }
 
 interface UseMultiSelectArgs<V extends string> {

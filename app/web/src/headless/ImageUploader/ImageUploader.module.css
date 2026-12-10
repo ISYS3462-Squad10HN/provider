@@ -1,0 +1,144 @@
+.uploader {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.drop {
+  display: grid;
+  gap: var(--space-1);
+  place-items: center;
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--input);
+  border-radius: var(--radius);
+  background: var(--muted);
+  text-align: center;
+  font-size: var(--type-body-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.drop:hover,
+.dragging {
+  border-color: var(--sumi);
+  background: var(--card);
+}
+
+.uploader:has(input:focus-visible) .drop {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.full {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.choose {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.rules {
+  font-size: var(--type-caption);
+  color: var(--sumi-2);
+}
+
+.grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--space-4);
+}
+
+.item {
+  display: grid;
+  gap: var(--space-2);
+  cursor: grab;
+  border-radius: var(--radius-sm);
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.dragged {
+  opacity: 0.4;
+}
+
+.over .frame {
+  outline: 2px solid var(--sumi);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.frame {
+  position: relative;
+}
+
+.frame img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  pointer-events: none;
+}
+
+.badge {
+  position: absolute;
+  left: var(--space-2);
+  top: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+/* Keyboard and touch: small buttons on the photo. */
+.tools {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: flex;
+  gap: var(--space-1);
+}
+
+.tools button {
+  width: 1.75rem;
+  height: 1.75rem;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.92);
+  color: var(--sumi);
+  font-size: var(--type-caption);
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgb(21 21 20 / 0.2);
+}
+
+.tools button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.description {
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--sumi);
+  font: inherit;
+  font-size: var(--type-body-sm);
+}
+
+.description::placeholder {
+  color: var(--sumi-2);
+}
