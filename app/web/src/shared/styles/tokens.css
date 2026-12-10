@@ -1,0 +1,109 @@
+/*
+ * Design tokens: the only place colours, fonts, sizes and timings are written.
+ * Components use these variables, never raw values.
+ * Palette "Sumi frame": neutral grey page, dark ink sidebar, one persimmon accent.
+ * Contrast ratios (WCAG 2.1) are noted where text sits on a surface.
+ */
+:root {
+  /* Neutrals and surfaces */
+  --hanji: #ededeb; /* page */
+  --card: #ffffff;
+  --muted: #f4f4f2; /* table header, hover fill */
+  --sumi: #151514; /* main text, primary buttons: 15.6:1 on page */
+  --sumi-2: #575754; /* secondary text: 6.2:1 on page, 7.3:1 on card */
+  --border: #dcdcd8;
+  --input: #85857f; /* input borders: 3.7:1 on card */
+  --overlay: rgb(21 21 20 / 0.48);
+
+  /* Sidebar (dark frame) */
+  --side-bg: #1e1d1b;
+  --side-fg: #f2f1ee; /* 14.9:1 */
+  --side-muted: #b4b1aa; /* 7.9:1 */
+  --side-on-bg: #34322e; /* selected item */
+  --side-on-fg: #ffffff; /* 12.8:1 */
+  --side-border: #34322e;
+
+  /* Persimmon: the one accent (main action, seals) */
+  --persimmon: #ee6a1f; /* 3.1:1 on white as a mark */
+  --persimmon-fg: #151514; /* text on persimmon: 5.8:1 (white fails) */
+  --persimmon-hover: #f2823f;
+  --persimmon-pressed: #d95c14;
+  --persimmon-text: #ae4a0b; /* persimmon text on white: 5.6:1 */
+  --persimmon-soft: #fde8db; /* selected row */
+  --persimmon-paper: #fff7f1; /* letters cut out of the seal */
+
+  /* Semantic sets: soft fill / text / mark. Text passes 4.5:1 on its fill. */
+  --success-soft: #dcf2e3;
+  --success-text: #12603a;
+  --success-mark: #1f9d57;
+  --warning-soft: #fff1cc;
+  --warning-text: #6f4700;
+  --warning-mark: #b87c00;
+  --info-soft: #e1e9fb;
+  --info-text: #1f3f99;
+  --info-mark: #3361e0;
+  --error-soft: #fce0e3;
+  --error-text: #9b1c2e;
+  --error-mark: #d0263f;
+  --neutral-text: #575754;
+  --neutral-mark: #85857f;
+
+  /* Focus */
+  --ring: #151514;
+  --ring-on-dark: #f2f1ee;
+
+  /* Type */
+  /* UI text is English; names and addresses may be Japanese or Korean, so each stack covers both. */
+  --font-head: 'Zen Kaku Gothic New', 'IBM Plex Sans JP', 'IBM Plex Sans KR', sans-serif;
+  --font-body: 'IBM Plex Sans', 'IBM Plex Sans JP', 'IBM Plex Sans KR', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --type-h1: 2rem; /* 32px */
+  --type-h1-phone: 1.625rem; /* 26px */
+  --type-h2: 1.3125rem; /* 21px */
+  --type-h3: 0.875rem; /* 14px, section labels */
+  --type-body: 0.9375rem; /* 15px */
+  --type-body-sm: 0.875rem; /* 14px */
+  --type-caption: 0.8125rem; /* 13px */
+  --type-small: 0.75rem; /* 12px, pills */
+  --weight-head: 900;
+  --track-head: -0.02em;
+
+  /* Space (4px steps) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+
+  /* Shape and depth: borders carry the structure, shadows only for things that float */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  --shadow-float: 0 12px 32px rgb(21 21 20 / 0.18), 0 2px 6px rgb(21 21 20 / 0.08);
+
+  /* Layout */
+  --sidebar-width: 15rem;
+  --panel-width: 26rem;
+  --control-height: 2.5rem;
+
+  /* Motion */
+  --dur-instant: 90ms;
+  --dur-fast: 160ms;
+  --dur-base: 260ms;
+  --dur-slow: 480ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 1ms;
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+  }
+}

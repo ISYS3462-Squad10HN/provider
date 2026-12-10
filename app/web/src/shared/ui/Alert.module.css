@@ -1,0 +1,52 @@
+/* Quiet message: white box, ink text, colour only in the small round icon. Errors also get a red border. */
+.alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--sumi);
+  font-size: var(--type-body-sm);
+}
+
+.text {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--card);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.info .icon {
+  background: var(--info-mark);
+}
+
+.success .icon {
+  background: var(--success-mark);
+}
+
+.warning .icon {
+  background: var(--warning-mark);
+}
+
+.error {
+  border-color: var(--error-mark);
+}
+.error .icon {
+  background: var(--error-mark);
+}

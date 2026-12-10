@@ -1,0 +1,65 @@
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+}
+
+.input {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--sumi);
+  font: inherit;
+  font-size: 1rem; /* 16px stops phones zooming on focus */
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.input::placeholder {
+  color: var(--sumi-2);
+}
+
+.input:hover:not(:disabled) {
+  border-color: var(--sumi);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+  border-color: var(--sumi);
+}
+
+.input:disabled {
+  background: var(--muted);
+  color: var(--sumi-2);
+  cursor: not-allowed;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--error-mark);
+  border-width: 2px;
+}
+
+.hint,
+.error {
+  font-size: var(--type-caption);
+}
+
+.hint {
+  color: var(--sumi-2);
+}
+
+.error {
+  color: var(--error-text);
+  font-weight: 500;
+}
+
+.error::before {
+  content: '! ';
+  font-weight: 700;
+}

@@ -1,0 +1,14 @@
+.seal {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+.letters {
+  font-family: var(--font-head);
+  font-weight: 900;
+}
+
+.stamp {
+  transform: rotate(-8deg);
+}

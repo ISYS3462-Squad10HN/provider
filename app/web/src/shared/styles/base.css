@@ -1,0 +1,92 @@
+/* Global base: fonts, reset and element defaults. Component looks live in their own *.module.css files. */
+@import '@fontsource/zen-kaku-gothic-new/latin-700.css';
+@import '@fontsource/zen-kaku-gothic-new/latin-900.css';
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
+@import '@fontsource/ibm-plex-sans/latin-600.css';
+/* Japanese and Korean, for names and addresses typed in kanji, kana or Hangul. Split by character range,
+   so a browser only downloads the pieces a page uses. */
+@import '@fontsource/ibm-plex-sans-jp/400.css';
+@import '@fontsource/ibm-plex-sans-jp/600.css';
+@import '@fontsource/ibm-plex-sans-jp/700.css';
+@import '@fontsource/ibm-plex-sans-kr/400.css';
+@import '@fontsource/ibm-plex-sans-kr/600.css';
+@import '@fontsource/ibm-plex-sans-kr/700.css';
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
+@import './tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-body);
+  font-size: 100%;
+  line-height: 1.5;
+  color: var(--sumi);
+  background: var(--hanji);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-size: var(--type-body);
+}
+
+h1,
+h2 {
+  font-family: var(--font-head);
+  font-weight: var(--weight-head);
+  letter-spacing: var(--track-head);
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--type-h1);
+  line-height: 1.1;
+}
+
+h2 {
+  font-size: var(--type-h2);
+  line-height: 1.2;
+}
+
+h3 {
+  font-size: var(--type-h3);
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  h1 {
+    font-size: var(--type-h1-phone);
+  }
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--sumi);
+  text-underline-offset: 3px;
+}
+
+code,
+kbd,
+samp {
+  font-family: var(--font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--persimmon-soft);
+}

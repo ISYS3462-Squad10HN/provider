@@ -1,0 +1,119 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:disabled,
+.button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.button[aria-busy='true'] {
+  cursor: progress;
+  opacity: 0.85;
+}
+
+.small {
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  font-size: var(--type-caption);
+}
+
+/* The one main action in view: persimmon with ink text (white text fails contrast). */
+.accent {
+  background: var(--persimmon);
+  color: var(--persimmon-fg);
+}
+
+.accent:hover:not(:disabled) {
+  background: var(--persimmon-hover);
+}
+
+.accent:active:not(:disabled) {
+  background: var(--persimmon-pressed);
+}
+
+/* Other primary actions: ink. */
+.primary {
+  background: var(--sumi);
+  color: var(--card);
+}
+
+.primary:hover:not(:disabled) {
+  background: #2a2a28;
+}
+
+.secondary {
+  background: var(--card);
+  color: var(--sumi);
+  border-color: var(--sumi);
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--muted);
+}
+
+.danger {
+  background: var(--card);
+  color: var(--error-text);
+  border-color: var(--error-text);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--error-soft);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--sumi);
+  padding: 0 var(--space-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ghost:hover:not(:disabled) {
+  background: var(--muted);
+}
+
+.spinner {
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
