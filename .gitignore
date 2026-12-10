@@ -32,3 +32,6 @@ dist/
 dist-ssr/
 *.local
 coverage/
+
+# IDE ignore
+.vscode/
