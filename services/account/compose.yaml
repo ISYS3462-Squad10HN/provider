@@ -1,0 +1,53 @@
+services:
+  account-directory:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: account_directory
+      POSTGRES_USER: ${ACCOUNT_POSTGRES_USER:?set ACCOUNT_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${ACCOUNT_POSTGRES_PASSWORD:?set ACCOUNT_POSTGRES_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - account_directory_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d account_directory"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  account-shard-0:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: provider_account
+      POSTGRES_USER: ${ACCOUNT_POSTGRES_USER:?set ACCOUNT_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${ACCOUNT_POSTGRES_PASSWORD:?set ACCOUNT_POSTGRES_PASSWORD}
+    ports:
+      - "5434:5432"
+    volumes:
+      - account_shard_0_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d provider_account"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  account-shard-1:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: provider_account
+      POSTGRES_USER: ${ACCOUNT_POSTGRES_USER:?set ACCOUNT_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${ACCOUNT_POSTGRES_PASSWORD:?set ACCOUNT_POSTGRES_PASSWORD}
+    ports:
+      - "5435:5432"
+    volumes:
+      - account_shard_1_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d provider_account"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  account_directory_data:
+  account_shard_0_data:
+  account_shard_1_data:

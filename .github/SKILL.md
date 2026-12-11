@@ -51,6 +51,8 @@ Never cut: validation at trust boundaries, error handling that prevents data los
 | **full** | The rules above. Default. |
 | **ultra** | Also question the request: before building, push back on any part the need does not justify. |
 
+---
+
 
 ---
 name: caveman

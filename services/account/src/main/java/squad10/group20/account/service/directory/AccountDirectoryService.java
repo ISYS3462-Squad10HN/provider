@@ -1,0 +1,24 @@
+package squad10.group20.account.service.directory;
+
+import squad10.group20.account.model.AccountRecord;
+import squad10.group20.account.model.AccountRoute;
+import squad10.group20.account.model.RegistrationFields;
+import squad10.group20.account.model.SsoIdentity;
+
+import java.util.Optional;
+
+public interface AccountDirectoryService {
+	Optional<AccountRoute> findRoute(String identifierType, String identifier);
+
+	Optional<AccountRecord> findAccountByIdentifier(String identifierType, String identifier);
+
+	Optional<AccountRoute> findSsoRoute(String provider, String subject);
+
+	Optional<AccountRoute> findRouteByProviderId(String providerId);
+
+	Optional<AccountRecord> findAccount(AccountRoute route);
+
+	AccountRoute createSsoAccount(SsoIdentity identity, RegistrationFields fields);
+
+	void cacheRoute(String identifierType, String identifier, AccountRoute route);
+}

@@ -1,0 +1,68 @@
+package squad10.group20.account.config;
+
+import squad10.group20.account.controller.BearerJweFilter;
+import squad10.group20.account.controller.SsoAuthenticationSuccessHandler;
+
+import java.util.List;
+
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+@Configuration
+public class AccountSecurityConfiguration {
+	@Bean
+	PasswordEncoder passwordEncoder() {
+		return Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+	}
+
+	@Bean
+	FilterRegistrationBean<BearerJweFilter> bearerJweFilterRegistration(BearerJweFilter filter) {
+		FilterRegistrationBean<BearerJweFilter> registration = new FilterRegistrationBean<>(filter);
+		registration.setEnabled(false);
+		return registration;
+	}
+
+	@Bean
+	CorsConfigurationSource corsConfigurationSource(AccountProperties properties) {
+		if (properties.getFrontendOrigin() == null || properties.getFrontendOrigin().isBlank()) {
+			throw new IllegalStateException("ACCOUNT_FRONTEND_ORIGIN must be configured");
+		}
+		CorsConfiguration configuration = new CorsConfiguration();
+		configuration.setAllowedOrigins(List.of(properties.getFrontendOrigin()));
+		configuration.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
+		configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+		source.registerCorsConfiguration("/**", configuration);
+		return source;
+	}
+
+	@Bean
+	SecurityFilterChain securityFilterChain(
+			HttpSecurity http,
+			BearerJweFilter accessTokenFilter,
+			SsoAuthenticationSuccessHandler successHandler,
+			CorsConfigurationSource corsConfigurationSource) throws Exception {
+		http
+				.csrf(csrf -> csrf.disable())
+				.cors(cors -> cors.configurationSource(corsConfigurationSource))
+				.authorizeHttpRequests(authorize -> authorize
+						.requestMatchers("/api/auth/**", "/oauth2/**", "/login/oauth2/**", "/actuator/health").permitAll()
+						.anyRequest().authenticated())
+				.oauth2Login(oauth -> oauth.successHandler(successHandler))
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+				.exceptionHandling(exception -> exception.authenticationEntryPoint(
+						(request, response, cause) -> response.sendError(401)))
+				.addFilterBefore(accessTokenFilter, UsernamePasswordAuthenticationFilter.class);
+		return http.build();
+	}
+}
