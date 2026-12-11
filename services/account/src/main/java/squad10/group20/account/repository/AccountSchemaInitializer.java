@@ -1,0 +1,64 @@
+package squad10.group20.account.repository;
+
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+@Component
+public class AccountSchemaInitializer implements ApplicationRunner {
+	private final AccountDataSourceRegistry databases;
+
+	public AccountSchemaInitializer(AccountDataSourceRegistry databases) {
+		this.databases = databases;
+	}
+
+	@Override
+	public void run(ApplicationArguments args) {
+		JdbcTemplate directory = databases.directory();
+		directory.execute("""
+				CREATE TABLE IF NOT EXISTS provider_account_route (
+					provider_id VARCHAR(36) PRIMARY KEY,
+					shard_id VARCHAR(100) NOT NULL,
+					country_code CHAR(2) NOT NULL,
+					status VARCHAR(20) NOT NULL,
+					created_at TIMESTAMP WITH TIME ZONE NOT NULL
+				)
+				""");
+		directory.execute("""
+				CREATE TABLE IF NOT EXISTS provider_login_identifier (
+					identifier_type VARCHAR(20) NOT NULL,
+					normalized_value VARCHAR(512) NOT NULL,
+					provider_id VARCHAR(36) NOT NULL REFERENCES provider_account_route(provider_id) ON DELETE CASCADE,
+					shard_id VARCHAR(100) NOT NULL,
+					PRIMARY KEY (identifier_type, normalized_value)
+				)
+				""");
+		directory.execute("""
+				CREATE INDEX IF NOT EXISTS idx_provider_login_identifier_provider
+				ON provider_login_identifier(provider_id)
+				""");
+		databases.shards().values().forEach(this::initializeAccountShard);
+	}
+
+	private void initializeAccountShard(JdbcTemplate shard) {
+		shard.execute("""
+				CREATE TABLE IF NOT EXISTS provider_account (
+					provider_id VARCHAR(36) PRIMARY KEY,
+					email VARCHAR(320) NOT NULL,
+					phone VARCHAR(32) NOT NULL,
+					country_code CHAR(2) NOT NULL,
+					company_name VARCHAR(200) NOT NULL,
+					address VARCHAR(500) NOT NULL,
+					role VARCHAR(50) NOT NULL,
+					auth_method VARCHAR(20) NOT NULL,
+					password_hash VARCHAR(255),
+					sso_provider VARCHAR(20),
+					sso_subject VARCHAR(255),
+					sso_email TEXT,
+					sso_display_name TEXT,
+					created_at TIMESTAMP WITH TIME ZONE NOT NULL
+				)
+				""");
+	}
+}

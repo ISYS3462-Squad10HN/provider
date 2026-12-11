@@ -1,0 +1,68 @@
+spring:
+  config:
+    import: optional:file:./services/account/.env[.properties],optional:file:./.env[.properties]
+  application:
+    name: account
+  docker:
+    compose:
+      file: services/account/compose.yaml
+      lifecycle-management: start-and-stop
+  data:
+    redis:
+      host: ${ACCOUNT_REDIS_HOST:localhost}
+      port: ${ACCOUNT_REDIS_PORT:6379}
+      password: ${ACCOUNT_REDIS_PASSWORD:}
+  jackson:
+    default-property-inclusion: non_null
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${SERVER_PORT:8081}
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${ACCOUNT_SESSION_COOKIE_SECURE:false}
+
+account:
+  frontend-callback: ${ACCOUNT_FRONTEND_CALLBACK:http://localhost:5173/auth/callback}
+  frontend-origin: ${ACCOUNT_FRONTEND_ORIGIN:http://localhost:5173}
+  jwe-key: ${ACCOUNT_JWE_KEY:}
+  sso:
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+    microsoft:
+      client-id: ${MICROSOFT_CLIENT_ID:}
+      client-secret: ${MICROSOFT_CLIENT_SECRET:}
+    facebook:
+      client-id: ${FACEBOOK_CLIENT_ID:}
+      client-secret: ${FACEBOOK_CLIENT_SECRET:}
+  access-token-ttl: ${ACCOUNT_ACCESS_TOKEN_TTL:PT10M}
+  refresh-token-ttl: ${ACCOUNT_REFRESH_TOKEN_TTL:P30D}
+  sso-ticket-ttl: ${ACCOUNT_SSO_TICKET_TTL:PT10M}
+  datasource:
+    directory:
+      url: ${ACCOUNT_DIRECTORY_JDBC_URL:jdbc:postgresql://localhost:5433/account_directory}
+      username: ${ACCOUNT_DIRECTORY_DB_USER:${ACCOUNT_POSTGRES_USER:}}
+      password: ${ACCOUNT_DIRECTORY_DB_PASSWORD:${ACCOUNT_POSTGRES_PASSWORD:}}
+    shards:
+      shard-0:
+        url: ${ACCOUNT_SHARD_0_JDBC_URL:jdbc:postgresql://localhost:5434/provider_account}
+        username: ${ACCOUNT_SHARD_0_DB_USER:${ACCOUNT_POSTGRES_USER:}}
+        password: ${ACCOUNT_SHARD_0_DB_PASSWORD:${ACCOUNT_POSTGRES_PASSWORD:}}
+      shard-1:
+        url: ${ACCOUNT_SHARD_1_JDBC_URL:jdbc:postgresql://localhost:5435/provider_account}
+        username: ${ACCOUNT_SHARD_1_DB_USER:${ACCOUNT_POSTGRES_USER:}}
+        password: ${ACCOUNT_SHARD_1_DB_PASSWORD:${ACCOUNT_POSTGRES_PASSWORD:}}
+  circuit-breaker:
+    failure-threshold: ${ACCOUNT_LOGIN_FAILURE_THRESHOLD:3}
+    open-duration: ${ACCOUNT_LOGIN_CIRCUIT_OPEN_DURATION:PT10S}
+
+logging:
+  level:
+    org.springframework.security: INFO
