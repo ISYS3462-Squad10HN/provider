@@ -7,6 +7,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  /* 24px from the header + 8px: keeps the status tabs with the title and the search with the table. */
+  margin-top: var(--space-2);
   margin-bottom: var(--space-6);
 }
 
@@ -77,7 +79,7 @@
   margin-top: 2px;
   font-size: var(--type-small);
   font-weight: 600;
-  color: var(--persimmon-text);
+  color: var(--gold-text);
 }
 
 .nowrap {
@@ -113,6 +115,28 @@
 
 @media (max-width: 760px) {
   .initials {
+    display: none;
+  }
+}
+
+/* Room cover photo beside the room name: a small picture makes long lists easier to scan. */
+.roomCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.roomPhoto {
+  flex: none;
+  width: 3.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius);
+  object-fit: cover;
+  background: var(--soft);
+}
+
+@media (max-width: 760px) {
+  .roomPhoto {
     display: none;
   }
 }

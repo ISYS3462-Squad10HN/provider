@@ -23,15 +23,17 @@
   font-weight: 700;
 }
 
+.picture {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
 .info .icon {
   color: var(--info-text);
 }
 
 .warning .icon {
-  color: var(--brand-text);
-}
-
-.warning .text span {
   color: var(--brand-text);
 }
 

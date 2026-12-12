@@ -37,12 +37,14 @@ const SWATCH_GROUPS: { title: string; swatches: Swatch[] }[] = [
     ],
   },
   {
-    title: 'Brand: Shinbashi blue-green',
+    title: 'Brand: indigo and gold',
     swatches: [
       { token: '--brand', textOnChip: '--on-brand' },
       { token: '--brand-hover', textOnChip: '--on-brand' },
       { token: '--brand-text', on: '--page', need: 4.5, textOnChip: '--page' },
       { token: '--brand-soft', textOnChip: '--ink' },
+      { token: '--gold', textOnChip: '--on-gold' },
+      { token: '--gold-text', on: '--page', need: 4.5, textOnChip: '--page' },
     ],
   },
   {
@@ -188,8 +190,7 @@ export function TokenSheetPage() {
           <div className={styles.sectionHead}>
             <h2>Colours</h2>
             <span>
-              Direction v2: white pages, Shinbashi blue-green brand. Ratios checked against WCAG 2.1
-              AA.
+              Direction v2: white pages, indigo and gold brand. Ratios checked against WCAG 2.1 AA.
             </span>
           </div>
           {SWATCH_GROUPS.map((group) => (

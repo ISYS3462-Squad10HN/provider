@@ -7,7 +7,9 @@
 /*
  * Design tokens: the only place colours, fonts, sizes and timings are written.
  * Components use these variables, never raw values.
- * Direction v2 (11 Dec 2026): white pages, generous spacing, one brand colour (Shinbashi blue-green), soft cards.
+ * Direction v2 (11 Dec 2026): white pages, generous spacing, soft cards.
+ * Brand (12 Dec 2026): indigo and gold (aizome and kin), indigo for the logo and main actions, gold for counts
+ * and Premium.
  * Contrast ratios (WCAG 2.1) are noted where text sits on a surface.
  */
 :root {
@@ -19,17 +21,30 @@
   --ink: #222222; /* main text, primary buttons: 15.9:1 on white */
   --ink-2: #565656; /* secondary text: 7.3:1 on white, 6.8:1 on band */
   --line: #ebebeb; /* dividers */
+  --row-line: #e3e3e3; /* lines between table rows: a little stronger than --line so long lists stay easy to follow */
   --line-strong: #dddddd; /* outlines of cards and menus */
   --field: #8a8a8a; /* input borders: 3.5:1 on white */
   --overlay: rgb(0 0 0 / 0.4);
 
-  /* Brand: Shinbashi (新橋), a blue-green, deepened so white text passes. Decided 11 Dec. */
-  --brand: #0b6e86; /* white text 5.9:1 */
-  --brand-hover: #095c70; /* 7.6:1 */
-  --brand-pressed: #084f61;
+  /* Brand: indigo (aizome, 藍染). Decided 12 Dec. */
+  --brand: #264d9b; /* white text 8.0:1 */
+  --brand-hover: #1e3f82; /* 10.1:1 */
+  --brand-pressed: #183369;
   --on-brand: #ffffff;
-  --brand-text: #0b6e86; /* brand-coloured text on white: 5.9:1 */
-  --brand-soft: #e3f1f4; /* text selection */
+  --brand-text: #264d9b; /* brand-coloured text on white: 8.0:1 */
+  --brand-soft: #e6ecf7; /* text selection */
+
+  /* Second brand colour: gold (kin, 金) for counts and Premium. Gold is a fill; text on it is dark. */
+  --gold: #f5b800;
+  --on-gold: #2a2000; /* 9.0:1 on gold */
+  --gold-text: #8a6400; /* gold-coloured text: 5.4:1 on white, 5.0:1 on band */
+
+  /* Small pictures on notices: neutral with one gold stripe (P4, 12 Dec), never indigo. */
+  --pic-paper: #ffffff;
+  --pic-edge: #d6d6d6;
+  --pic-strip: var(--gold-text); /* dark gold */
+  --pic-dark: #222222; /* clock and rings */
+  --pic-square: #ececec;
 
   /* Older names, kept so components move over one by one. */
   --hanji: var(--page);
@@ -103,10 +118,11 @@
   --radius-pill: 999px;
   --shadow-card:
     0 0 0 1px rgb(0 0 0 / 0.02), 0 2px 6px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.08);
+  --shadow-bar: 0 3px 6px rgb(28 28 28 / 0.1); /* under the top bar: the only thing separating it */
   --shadow-float: 0 0 0 1px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.16);
 
   /* Layout */
-  --topbar-height: 6.5rem; /* 104px; 4rem at 1100px and below */
+  --topbar-height: 7rem; /* 112px; 4.75rem at 1100px and below */
   --page-pad-x: 5rem; /* 80px from 1280px up */
   --page-pad-top: 2.5rem;
   --content-max: 80rem;
@@ -131,7 +147,7 @@
 
 @media (max-width: 1100px) {
   :root {
-    --topbar-height: 4rem;
+    --topbar-height: 4.75rem; /* 76px: room for "Providers" under the name */
   }
 }
 

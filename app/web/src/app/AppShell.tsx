@@ -4,7 +4,7 @@ import { useSignOut } from '@/modules/auth'
 import { usePendingCount } from '@/modules/bookings'
 import { useRenewalDaysLeft } from '@/modules/subscription'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { BrandLockup, NoticeCard } from '@/shared/ui'
+import { BrandLockup, CalendarPicture, NoticeCard } from '@/shared/ui'
 import { AccountMenu } from './AccountMenu'
 import styles from './AppShell.module.css'
 import { NavIcon } from './NavIcon'
@@ -98,6 +98,7 @@ export function AppShell() {
         <div className={styles.notices}>
           <NoticeCard
             tone="warning"
+            picture={<CalendarPicture />}
             title={`Partner network ends in ${renewalDays} ${renewalDays === 1 ? 'day' : 'days'}`}
             action={<Link to="/subscription">Renew</Link>}
           >

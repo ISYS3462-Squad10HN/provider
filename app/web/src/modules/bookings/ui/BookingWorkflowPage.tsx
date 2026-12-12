@@ -125,7 +125,20 @@ export function BookingWorkflowPage() {
       ),
     },
     { id: 'branch', header: 'Branch', cell: (b) => b.branchName },
-    { id: 'room', header: 'Room', cell: (b) => roomLabel(b) },
+    {
+      id: 'room',
+      header: 'Room',
+      cell: (b) => (
+        <span className={styles.roomCell}>
+          {b.roomPhotoUrl ? (
+            <img className={styles.roomPhoto} src={b.roomPhotoUrl} alt="" loading="lazy" />
+          ) : (
+            <span className={styles.roomPhoto} aria-hidden="true" />
+          )}
+          {roomLabel(b)}
+        </span>
+      ),
+    },
     {
       id: 'dates',
       header: 'Dates',

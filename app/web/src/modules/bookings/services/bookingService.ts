@@ -20,6 +20,8 @@ export interface Booking {
   branchId: string
   branchName: string
   roomName: string
+  /** Cover photo of the room (the first photo in Catalogue), or null when the room has none. */
+  roomPhotoUrl: string | null
   roomCount: number
   checkIn: string
   checkOut: string

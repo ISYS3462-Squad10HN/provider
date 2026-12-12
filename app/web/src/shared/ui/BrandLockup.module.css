@@ -1,32 +1,68 @@
+/*
+ * Mark and name on one line; "Providers" hangs under them, flush with the right end of the name.
+ * "Providers" is an add-on: it takes no layout space, so whatever sits beside the lockup (tabs, account
+ * circle) lines up with the "roomscanner" line alone.
+ */
 .lockup {
+  position: relative;
   display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+  width: fit-content; /* never stretched by a grid or flex parent, so "Providers" stays under the name */
   color: var(--brand);
   text-decoration: none;
   white-space: nowrap;
 }
 
+/* The mark's bottom edge sits on the text baseline. */
+.logo {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
 .name {
   font-family: var(--font-head);
   font-weight: 800;
-  font-size: 1.375rem; /* 22px */
+  font-size: 1.5rem; /* 24px: about 178px wide with the mark */
   letter-spacing: -0.04em;
   line-height: 1;
 }
 
 .sub {
-  margin-left: var(--space-1);
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--line-strong);
-  color: var(--ink);
-  font-size: var(--type-body);
-  font-weight: 500;
-  line-height: 1.2;
+  position: absolute;
+  top: calc(100% + 0.3125rem); /* 5px under the name */
+  right: 0;
+  color: var(--ink-2);
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+  line-height: 1;
 }
 
 .large .name {
   font-size: 1.75rem; /* 28px */
+}
+
+.large {
+  margin-bottom: 1.25rem; /* room for "Providers" under the large lockup */
+}
+
+.large .sub {
+  font-size: var(--type-body);
+}
+
+/* The shorter bar on tablets and phones takes the earlier, smaller size. */
+@media (max-width: 1100px) {
+  .lockup:not(.large) .name {
+    font-size: 1.375rem; /* 22px */
+  }
+
+  .lockup:not(.large) svg {
+    width: 23px;
+    height: 18px;
+  }
+
+  .lockup:not(.large) .sub {
+    top: calc(100% + 0.3125rem);
+  }
 }
 
 @media (max-width: 420px) {

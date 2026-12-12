@@ -305,6 +305,7 @@ function makeBooking(seed: Seed, index: number): Booking {
     branchId: branch.id,
     branchName: branch.name,
     roomName: room,
+    roomPhotoUrl: index % 5 === 4 ? null : [room1, room2, room3][index % 3],
     roomCount: rooms,
     checkIn: day(checkIn),
     checkOut: day(checkOut),

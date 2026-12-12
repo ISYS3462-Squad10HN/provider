@@ -41,7 +41,7 @@
   font-size: var(--type-caption);
 }
 
-/* The one main action in view: brand blue-green with white text (5.9:1). */
+/* The one main action in view: brand indigo with white text (8.0:1). */
 .accent {
   background: var(--persimmon);
   color: var(--persimmon-fg);
