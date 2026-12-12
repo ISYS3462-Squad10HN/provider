@@ -11,6 +11,7 @@ import {
   Button,
   buttonClassName,
   EmptyState,
+  FactList,
   PageHeader,
   CoinIcon,
   GlobeIcon,
@@ -192,30 +193,21 @@ export function BranchDetailScreen() {
         above={crumbs}
         description={
           // One row of facts, each with its own icon, so they don't run together (round 21 B).
-          <ul className={styles.facts}>
-            <li>
-              <PinIcon />
-              {b.address}, {b.city.name}, {country}
-            </li>
-            <li>
-              <CoinIcon />
-              Prices in {b.currency}
-            </li>
-            {sharedLine ? (
-              <li>
-                <GlobeIcon />
-                {sharedLine}
-              </li>
-            ) : null}
-          </ul>
+          <FactList
+            facts={[
+              { icon: <PinIcon />, text: `${b.address}, ${b.city.name}, ${country}` },
+              { icon: <CoinIcon />, text: `Prices in ${b.currency}` },
+              ...(sharedLine ? [{ icon: <GlobeIcon />, text: sharedLine }] : []),
+            ]}
+          />
         }
         actions={
           <>
             {/* Editing the branch is rare: a quiet link-style button, as "Archived rooms" on W-03 (round 15 B). */}
-            <button type="button" className={styles.editLink} onClick={() => setEditing(true)}>
+            <Button variant="quiet" onClick={() => setEditing(true)}>
               <PencilIcon />
               Edit branch
-            </button>
+            </Button>
             {/* With no rooms, the empty state below carries the button instead. */}
             {b.roomTypes ? (
               <Link className={buttonClassName('primary')} to={newRoomPath}>

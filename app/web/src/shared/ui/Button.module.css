@@ -99,6 +99,29 @@
   background: var(--muted);
 }
 
+/*
+ * Quiet: an underlined ink word with an icon, for rare actions and places to go next to the page's main button
+ * ("Edit branch", "Archived rooms").
+ */
+.quiet {
+  background: transparent;
+  color: var(--ink);
+  padding: 0 var(--space-3);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.quiet:hover:not(:disabled) {
+  background: var(--band);
+}
+
+/* Touch screens: every tappable control at least 44px tall (DESIGN.md §8.1, §11); mouse sizes stay as drawn. */
+@media (pointer: coarse) {
+  .small {
+    min-height: 2.75rem;
+  }
+}
+
 .spinner {
   width: 1em;
   height: 1em;

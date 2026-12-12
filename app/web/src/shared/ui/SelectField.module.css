@@ -23,7 +23,7 @@
   background: var(--card);
   color: var(--sumi);
   font: inherit;
-  font-size: var(--type-body);
+  font-size: 1rem; /* 16px like typed text: phones zoom in on smaller form text */
   appearance: none;
   cursor: pointer;
 }

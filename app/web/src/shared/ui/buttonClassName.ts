@@ -1,6 +1,6 @@
 import styles from './Button.module.css'
 
-export type ButtonVariant = 'accent' | 'primary' | 'secondary' | 'danger' | 'ghost'
+export type ButtonVariant = 'accent' | 'primary' | 'secondary' | 'danger' | 'ghost' | 'quiet'
 export type ButtonSize = 'medium' | 'small'
 
 /** Class names for a button look, so a link (e.g. "Continue with Google") can look like a button. */

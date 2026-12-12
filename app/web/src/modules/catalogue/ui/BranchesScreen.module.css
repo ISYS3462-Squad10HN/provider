@@ -58,22 +58,6 @@
   text-decoration: underline;
 }
 
-.archivedLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-height);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font-weight: 600;
-  text-underline-offset: 3px;
-}
-
-.archivedLink:hover {
-  background: var(--band);
-}
-
 .address,
 .rooms {
   margin: 0;

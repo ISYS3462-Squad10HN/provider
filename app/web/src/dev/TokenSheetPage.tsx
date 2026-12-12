@@ -1,9 +1,39 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Alert,
+  ArchiveBoxPicture,
+  BankCardPicture,
+  BellPicture,
+  BrokenLinkPicture,
+  ChecklistPicture,
+  ClosedSignPicture,
+  HourglassPicture,
+  KeyPicture,
+  MagnifierPicture,
+  MailDonePicture,
+  MailPicture,
+  PriceTagPicture,
+  ProfileCardPicture,
+  ReceiptCancelledPicture,
+  ReceiptDonePicture,
+  SignpostPicture,
+  StarPicture,
+  ArchiveIcon,
+  BedPicture,
   BrandLockup,
+  Breadcrumbs,
+  BuildingPicture,
   Button,
+  buttonClassName,
   CalendarPicture,
+  CoinIcon,
+  EmptyState,
+  FactList,
+  GlobeIcon,
+  PencilIcon,
+  PinIcon,
+  PlusIcon,
+  RoomThumb,
   CopyButton,
   IconButton,
   InlineNote,
@@ -215,7 +245,7 @@ const TYPE_SAMPLES = [
   { token: 'type-h2 22/700', el: <h2>Aiko Tanaka</h2> },
   { token: 'type-h3 18/600', el: <h3>Booking details</h3> },
   {
-    token: 'type-body 15/400',
+    token: 'type-body 15/500',
     el: <p>¥43,200 is held. Approve to receive it, or cancel to refund the guest.</p>,
   },
   { token: 'type-body-sm 14', el: <p className={styles.bodySm}>Osaka Namba, Deluxe twin ×2</p> },
@@ -236,6 +266,7 @@ const VARIANTS: { variant: ButtonVariant; label: string; use: string }[] = [
   { variant: 'secondary', label: 'Not now', use: 'the other choice in a pair' },
   { variant: 'danger', label: 'Cancel booking', use: 'undoes money or removes' },
   { variant: 'ghost', label: 'Cancel', use: 'minor actions' },
+  { variant: 'quiet', label: 'Edit branch', use: 'rare action, place to go' },
 ]
 
 const STATUS_BLOCKS = [
@@ -264,6 +295,273 @@ const STATUS_BLOCKS = [
     detail: 'Refund of ¥75,600 failed: the card has expired.',
   },
 ] as const
+
+type Tone = 'accent' | 'primary'
+
+// Every notice, full-page message and empty state approved on 12 Dec (DESIGN.md §6.3); wording drafted there.
+const NOTICES = [
+  {
+    id: 'W-01 renewal',
+    picture: <CalendarPicture />,
+    title: 'Partner network ends in 12 days',
+    text: 'Your rooms leave partner booking sites when it ends.',
+    action: 'Renew',
+  },
+  {
+    id: 'W-01 first use',
+    picture: <ChecklistPicture />,
+    title: 'Get ready for your first booking',
+    text: 'Choose your category, add a branch, then add its rooms.',
+    action: 'Start',
+  },
+  {
+    id: 'W-01 refund failed',
+    picture: <BankCardPicture />,
+    title: '1 refund failed',
+    text: 'A guest hasn’t got their money back yet. Check the Cancelled tab.',
+    action: 'Review',
+  },
+]
+
+const PAGE_MESSAGES: {
+  id: string
+  picture: ReactNode
+  title: string
+  text: string
+  button?: string
+  tone: Tone
+}[] = [
+  {
+    id: 'F-03 activation sent',
+    picture: <MailPicture size={64} />,
+    title: 'Check your email',
+    text: 'We sent an activation link to reception@sakurastay.jp. It works for 24 hours.',
+    tone: 'accent',
+  },
+  {
+    id: 'F-04 activated',
+    picture: <MailDonePicture size={64} />,
+    title: 'Your account is ready',
+    text: 'You can sign in now.',
+    button: 'Sign in',
+    tone: 'accent',
+  },
+  {
+    id: 'F-04 / F-07 link invalid',
+    picture: <BrokenLinkPicture size={64} />,
+    title: 'This link doesn’t work any more',
+    text: 'It may have expired or been used already. Ask for a new one.',
+    button: 'Send a new link',
+    tone: 'accent',
+  },
+  {
+    id: 'F-05 complete profile',
+    picture: <ProfileCardPicture size={64} />,
+    title: 'Finish your profile',
+    text: 'A few details are missing from your Google account: phone, country and company name.',
+    button: 'Continue',
+    tone: 'accent',
+  },
+  {
+    id: 'F-06 reset link sent',
+    picture: <KeyPicture size={64} />,
+    title: 'Check your email',
+    text: 'If reception@sakurastay.jp has an account, a link to set a new password is on its way.',
+    tone: 'accent',
+  },
+  {
+    id: 'W-11 payment done',
+    picture: <ReceiptDonePicture size={64} />,
+    title: 'Partner network is on',
+    text: 'Paid $200.00. Your rooms show on partner booking sites until 12 Dec 2027.',
+    button: 'Back to Partner network',
+    tone: 'accent',
+  },
+  {
+    id: 'W-11 payment cancelled',
+    picture: <ReceiptCancelledPicture size={64} />,
+    title: 'Payment cancelled',
+    text: 'Nothing was charged. You can subscribe any time.',
+    button: 'Back to Partner network',
+    tone: 'primary',
+  },
+  {
+    id: 'S-03 session expired',
+    picture: <HourglassPicture size={64} />,
+    title: 'You were signed out',
+    text: 'For your security we sign you out after a while. Sign in again to carry on where you were.',
+    button: 'Sign in',
+    tone: 'accent',
+  },
+  {
+    id: 'S-02 unavailable',
+    picture: <ClosedSignPicture size={64} />,
+    title: 'Back in a moment',
+    text: 'Bookings can’t be reached right now. Your data is safe; try again in a few minutes.',
+    button: 'Try again',
+    tone: 'primary',
+  },
+  {
+    id: 'S-01 not found',
+    picture: <SignpostPicture size={64} />,
+    title: 'Page not found',
+    text: 'The link may be old or mistyped.',
+    button: 'Go to bookings',
+    tone: 'primary',
+  },
+]
+
+const EMPTY_STATES: {
+  id: string
+  picture: ReactNode
+  title: string
+  text: string
+  button?: string
+}[] = [
+  {
+    id: 'W-01 Pending empty',
+    picture: <BellPicture />,
+    title: 'No booking requests waiting',
+    text: 'New requests from guests show up here.',
+  },
+  {
+    id: 'W-03 no branches',
+    picture: <BuildingPicture />,
+    title: 'Add your first branch',
+    text: 'A branch is one property: its name, city and address.',
+    button: 'Add branch',
+  },
+  {
+    id: 'W-04 no rooms',
+    picture: <BedPicture />,
+    title: 'No rooms in this branch yet',
+    text: 'Add a room type with its price and photos.',
+    button: 'Add room',
+  },
+  {
+    id: 'W-07 no packages',
+    picture: <PriceTagPicture />,
+    title: 'No discount packages',
+    text: 'Offer Premium guests a lower price on chosen rooms.',
+    button: 'New package',
+  },
+  {
+    id: 'W-08 no ratings',
+    picture: <StarPicture />,
+    title: 'No ratings yet',
+    text: 'Ratings appear after guests stay and rate you.',
+  },
+  {
+    id: 'W-12 no results',
+    picture: <MagnifierPicture />,
+    title: 'No rooms match',
+    text: 'Try another city or fewer filters.',
+  },
+  {
+    id: 'W-06 archive empty',
+    picture: <ArchiveBoxPicture />,
+    title: 'The archive is empty',
+    text: 'Rooms you archive are kept here, read-only.',
+  },
+]
+
+/** Measures the first control inside it (button, field, icon) so the table shows real sizes, not intended ones. */
+function Measured({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState('')
+  useLayoutEffect(() => {
+    const root = ref.current
+    const el =
+      root?.querySelector('input, select, textarea, button, a') ?? root?.querySelector('svg')
+    if (!el) return
+    const box = el.getBoundingClientRect()
+    const isIcon = el.tagName === 'svg'
+    const hasText = !isIcon && (el.textContent?.trim() || el.matches('input, select, textarea'))
+    setSize(
+      `${Math.round(box.height)}px tall` +
+        (isIcon ? `, ${Math.round(box.width)}px wide` : '') +
+        (hasText ? `, text ${getComputedStyle(el).fontSize}` : ''),
+    )
+  }, [])
+  return (
+    <>
+      <div ref={ref} className={styles.sizeSample}>
+        {children}
+      </div>
+      <code>{size}</code>
+    </>
+  )
+}
+
+const SIZE_ROWS: { part: string; rule: string; sample: ReactNode }[] = [
+  {
+    part: 'Button',
+    rule: '48px, 15px / 600, 20px sides',
+    sample: <Button variant="secondary">Save room</Button>,
+  },
+  {
+    part: 'Button in a dialog',
+    rule: '40px, 14px, 16px sides',
+    sample: (
+      <span
+        className="dialog"
+        style={{ display: 'inline-block', padding: 0, boxShadow: 'none', width: 'auto' }}
+      >
+        <span className="dialog__actions" style={{ margin: 0 }}>
+          <Button variant="secondary">Keep room</Button>
+        </span>
+      </span>
+    ),
+  },
+  {
+    part: 'Small button',
+    rule: '36px, 13px, 12px sides',
+    sample: (
+      <Button variant="secondary" size="small">
+        Try again
+      </Button>
+    ),
+  },
+  {
+    part: 'Quiet button',
+    rule: '48px, underlined, 12px sides',
+    sample: (
+      <Button variant="quiet">
+        <PencilIcon />
+        Edit branch
+      </Button>
+    ),
+  },
+  { part: 'Round icon button', rule: '36px', sample: <IconButton label="Close" icon="close" /> },
+  {
+    part: 'Text field',
+    rule: '48px, typed text 16px',
+    sample: <TextField label="Room name" defaultValue="Deluxe twin" />,
+  },
+  {
+    part: 'Select',
+    rule: '48px',
+    sample: (
+      <SelectField label="Bed type" defaultValue="d">
+        <option value="d">Double bed</option>
+      </SelectField>
+    ),
+  },
+  {
+    part: 'Search box',
+    rule: '48px, pill',
+    sample: <SearchField label="Search" placeholder="Search" />,
+  },
+  {
+    part: 'Text area',
+    rule: 'at least 96px',
+    sample: <TextAreaField label="Description" rows={3} />,
+  },
+  { part: 'Icon in a button', rule: '18px', sample: <PlusIcon /> },
+  { part: 'Icon in facts', rule: '16px', sample: <PinIcon /> },
+  { part: 'Picture on notices and empty states', rule: '48px', sample: <CalendarPicture /> },
+  { part: 'Picture on full-page messages', rule: '64px', sample: <ReceiptDonePicture size={64} /> },
+]
 
 type DemoTab = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'ARCHIVED'
 
@@ -470,6 +768,41 @@ export function TokenSheetPage() {
               </div>
             ))}
             <div className={styles.row}>
+              <span className={styles.stateLabel}>With icons (18px, 8px gap)</span>
+              <Button>
+                <PlusIcon />
+                Add branch
+              </Button>
+              <Button variant="quiet">
+                <PencilIcon />
+                Edit branch
+              </Button>
+              <a className={buttonClassName('quiet')} href="#buttons">
+                <ArchiveIcon />
+                Archived rooms
+              </a>
+              <Button variant="ghost" size="small" className={styles.rowAction}>
+                <ArchiveIcon />
+                Archive
+              </Button>
+            </div>
+            <div className={styles.row}>
+              <span className={styles.stateLabel}>Sizes (44px on touch screens)</span>
+              <Button variant="secondary">Normal 48</Button>
+              <span
+                className="dialog"
+                style={{ display: 'inline-block', padding: 0, boxShadow: 'none', width: 'auto' }}
+              >
+                <span className="dialog__actions" style={{ margin: 0 }}>
+                  <Button variant="secondary">Dialog 40</Button>
+                </span>
+              </span>
+              <Button variant="secondary" size="small">
+                Small 36
+              </Button>
+              <IconButton label="Close (36)" icon="close" />
+            </div>
+            <div className={styles.row}>
               <span className={styles.stateLabel}>Icon buttons</span>
               <IconButton label="Close" icon="close" />
               <CopyButton value="bkg-88990011" label="Copy booking ID" />
@@ -478,23 +811,56 @@ export function TokenSheetPage() {
           </div>
         </section>
 
+        <section id="sizes" className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Control sizes</h2>
+            <span>
+              DESIGN.md §8.1. The right column is measured on this page. On touch screens small,
+              dialog and round icon buttons grow to 44px.
+            </span>
+          </div>
+          <div className={styles.sizeTable}>
+            {SIZE_ROWS.map((row) => (
+              <div key={row.part} className={styles.sizeRow}>
+                <span className={styles.stateLabel}>
+                  <b>{row.part}</b> {row.rule}
+                </span>
+                <Measured>{row.sample}</Measured>
+              </div>
+            ))}
+          </div>
+        </section>
+
         <section id="fields" className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>Fields</h2>
-            <span>48px controls. Errors show a symbol and words, not colour alone.</span>
+            <span>
+              48px, typed text 16px, label 14/600, hint and error 13px. Click a field: one 2px
+              indigo border. Errors: red border and words saying how to fix it, no symbol.
+            </span>
           </div>
+          <p className={styles.caption}>Fields marked * are required.</p>
           <div className={styles.grid3}>
-            <TextField label="Room name" defaultValue="Deluxe twin" />
+            <TextField label="Room name" defaultValue="Deluxe twin" counter={100} required />
+            <TextField label="Branch name" placeholder="e.g. Osaka Namba" required />
             <TextField
               label="Email"
               defaultValue="reception@"
               error="Enter an email like name@example.com"
+              required
             />
             <TextField label="Country of residence" defaultValue="Japan" disabled />
-            <SelectField label="Bed type" defaultValue="single">
-              <option value="single">Single beds</option>
-              <option value="double">Double bed</option>
+            <SelectField label="Country" defaultValue="JP" required>
+              <option value="JP">Japan (prices in JPY)</option>
+              <option value="KR">South Korea (prices in KRW)</option>
             </SelectField>
+            <TextField
+              label="Price per night"
+              prefix="¥"
+              defaultValue="16,000"
+              inputMode="numeric"
+              required
+            />
             <SearchField label="Search bookings" placeholder="Search guest name or booking ID" />
             <TextAreaField
               label="Description (optional)"
@@ -503,6 +869,27 @@ export function TokenSheetPage() {
             <label className={styles.check}>
               <input type="checkbox" defaultChecked /> Show this room on partner booking sites
             </label>
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Page parts</h2>
+            <span>
+              Breadcrumb (indigo, &quot;/&quot; after each), title, facts with 16px icons; empty
+              states with a picture.
+            </span>
+          </div>
+          <div className={styles.pageDemo}>
+            <Breadcrumbs items={[{ label: 'Branches and rooms', to: '/dev/tokens' }]} />
+            <h1>Osaka Namba</h1>
+            <FactList
+              facts={[
+                { icon: <PinIcon />, text: '2-14-7 Namba, Chuo-ku, Osaka, Japan' },
+                { icon: <CoinIcon />, text: 'Prices in JPY' },
+                { icon: <GlobeIcon />, text: '3 of 4 rooms shared on partner sites' },
+              ]}
+            />
           </div>
         </section>
 
@@ -531,20 +918,24 @@ export function TokenSheetPage() {
         <section className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>Notices and messages</h2>
-            <span>Notices carry a small picture; messages are white with a coloured icon.</span>
+            <span>
+              Every notice under the top bar has a 48px picture; in-page messages are white with a
+              coloured icon.
+            </span>
           </div>
-          <div className={styles.row}>
-            <NoticeCard
-              tone="warning"
-              picture={<CalendarPicture />}
-              title="Partner network ends in 12 days"
-              action={<a href="#notices">Renew</a>}
-            >
-              Your rooms leave partner booking sites when it ends.
-            </NoticeCard>
-            <NoticeCard title="Add your first branch" action={<a href="#notices">Add branch</a>}>
-              Guests can book once a branch has rooms.
-            </NoticeCard>
+          <div className={styles.noticeGrid}>
+            {NOTICES.map((n) => (
+              <div key={n.id} className={styles.sample}>
+                <span className={styles.sampleId}>{n.id}</span>
+                <NoticeCard
+                  picture={n.picture}
+                  title={n.title}
+                  action={<a href="#notices">{n.action}</a>}
+                >
+                  {n.text}
+                </NoticeCard>
+              </div>
+            ))}
           </div>
           <Alert tone="info">Asking the Customer Portal for your latest ratings…</Alert>
           <Alert
@@ -572,16 +963,44 @@ export function TokenSheetPage() {
             </span>
           </div>
           <div className={styles.messages}>
-            <div className={styles.message}>
-              <b>Partner network is on</b>
-              <span>Paid $200.00. Your rooms show on partner booking sites until 12 Dec 2027.</span>
-              <Button variant="accent">Back to Partner network</Button>
-            </div>
-            <div className={styles.message}>
-              <b>Payment cancelled</b>
-              <span>Nothing was charged. You can subscribe any time.</span>
-              <Button variant="primary">Back to Partner network</Button>
-            </div>
+            {PAGE_MESSAGES.map((m) => (
+              <div key={m.id} className={styles.sample}>
+                <span className={styles.sampleId}>{m.id}</span>
+                <div className={styles.message}>
+                  {m.picture}
+                  <b>{m.title}</b>
+                  <span>{m.text}</span>
+                  {m.button ? <Button variant={m.tone}>{m.button}</Button> : null}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className={styles.sectionHead}>
+            <h2>Empty states</h2>
+            <span>
+              Where a list would be: picture, one line, and the action that fills it (ink).
+            </span>
+          </div>
+          <div className={styles.messages}>
+            {EMPTY_STATES.map((e) => (
+              <div key={e.id} className={styles.sample}>
+                <span className={styles.sampleId}>{e.id}</span>
+                <EmptyState
+                  picture={e.picture}
+                  title={e.title}
+                  action={
+                    e.button ? (
+                      <Button>
+                        <PlusIcon />
+                        {e.button}
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {e.text}
+                </EmptyState>
+              </div>
+            ))}
           </div>
         </section>
 
@@ -611,7 +1030,7 @@ export function TokenSheetPage() {
             <h2>Table</h2>
             <span>
               Row lines; hover grey; selected row an ink frame (not indigo, on purpose). Room cover
-              photo beside the room; a grey box when there is none.
+              photo beside the room; with none, an outlined box with a bed icon.
             </span>
           </div>
           <table className={styles.table}>
@@ -638,7 +1057,7 @@ export function TokenSheetPage() {
                 <td>Osaka Namba</td>
                 <td>
                   <span className={styles.room}>
-                    <img className={styles.photo} src={room1} alt="" />
+                    <RoomThumb url={room1} />
                     Deluxe twin
                   </span>
                 </td>
@@ -655,7 +1074,7 @@ export function TokenSheetPage() {
                 <td>Kyoto Gion</td>
                 <td>
                   <span className={styles.room}>
-                    <img className={styles.photo} src={room2} alt="" />
+                    <RoomThumb url={room2} />
                     和室
                   </span>
                 </td>
@@ -672,8 +1091,8 @@ export function TokenSheetPage() {
                 <td>Seoul Gangnam</td>
                 <td>
                   <span className={styles.room}>
-                    <span className={styles.photo} aria-hidden="true" />
-                    Standard double ×2
+                    <RoomThumb url={null} />
+                    Standard double ×2 (no photo)
                   </span>
                 </td>
                 <td>18 – 20 Jan 2027</td>
@@ -689,10 +1108,10 @@ export function TokenSheetPage() {
             <span>Floats above the page with --shadow-float; the confirm repeats the verb.</span>
           </div>
           <div className={styles.dialogStage}>
-            <div className={styles.dialog} role="presentation">
+            <div className={`dialog ${styles.dialog}`} role="presentation">
               <h2>Approve booking for Aiko Tanaka?</h2>
               <p>Deluxe twin, 12 – 15 Jan 2027. The held ¥43,200 is paid to you.</p>
-              <div className={styles.dialogActions}>
+              <div className={`dialog__actions ${styles.dialogActions}`}>
                 <Button variant="secondary">Not now</Button>
                 <Button variant="accent">Approve booking</Button>
               </div>

@@ -134,6 +134,12 @@
   font-size: var(--type-body-sm);
 }
 
+@media (pointer: coarse) {
+  .dialog .dialog__actions > * {
+    min-height: 2.75rem;
+  }
+}
+
 .dialog__actions {
   display: flex;
   justify-content: flex-end;

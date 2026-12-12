@@ -6,6 +6,7 @@ import {
   ArchiveIcon,
   Button,
   BuildingPicture,
+  buttonClassName,
   EmptyState,
   PageHeader,
   PlusIcon,
@@ -112,7 +113,7 @@ export function BranchesScreen() {
           hasBranches ? (
             <>
               {/* A place to go, not an action: a link, so the one button is Add branch. */}
-              <Link className={styles.archivedLink} to="/branches/archived">
+              <Link className={buttonClassName('quiet')} to="/branches/archived">
                 <ArchiveIcon />
                 Archived rooms
               </Link>

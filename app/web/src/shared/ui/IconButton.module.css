@@ -11,6 +11,13 @@
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  .button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
 .button:hover {
   background: var(--muted);
 }
