@@ -153,6 +153,63 @@ function PairCard({ pair }: { pair: Pair }) {
   )
 }
 
+interface Shape {
+  fg: string
+  bg: string
+  use: string
+  /** Why 3:1 is not needed here (WCAG 2.1 1.4.11 covers parts needed to see or use a control). */
+  exempt?: string
+}
+
+// Non-text contrast: each filled or outlined part against what it sits on needs 3:1, unless it is decoration or
+// something inside it (text, an icon) already carries the meaning.
+const SHAPES: Shape[] = [
+  { fg: '--field', bg: '--page', use: 'Field border (where to type)' },
+  { fg: '--field-focus', bg: '--page', use: 'Field border while typing' },
+  { fg: '--ring', bg: '--page', use: 'Keyboard focus ring' },
+  { fg: '--brand', bg: '--page', use: 'Indigo button, menu stripe, tab underline' },
+  { fg: '--ink', bg: '--page', use: 'Outline button, selected row, checkbox' },
+  { fg: '--error-text', bg: '--page', use: 'Red outline button' },
+  { fg: '--error-mark', bg: '--page', use: 'Field border with an error' },
+  { fg: '--ink-2', bg: '--band', use: 'Icon in the no-photo box' },
+  { fg: '--gold', bg: '--page', use: 'Gold count badge', exempt: 'the number in it carries it' },
+  { fg: '--band', bg: '--page', use: 'Status block fill', exempt: 'its icon and words carry it' },
+  {
+    fg: '--line-strong',
+    bg: '--band',
+    use: 'No-photo box outline',
+    exempt: 'the bed icon carries it',
+  },
+  { fg: '--row-line', bg: '--page', use: 'Lines between table rows', exempt: 'decoration' },
+]
+
+function ShapeCard({ shape }: { shape: Shape }) {
+  const ratio = contrastRatio(tokenValue(shape.fg), tokenValue(shape.bg))
+  const passes = ratio >= 3
+  return (
+    <div className={styles.swatch}>
+      <div className={styles.chip} style={{ background: `var(${shape.bg})` }}>
+        <span className={styles.shapeSample} style={{ background: `var(${shape.fg})` }} />
+      </div>
+      <div className={styles.swatchText}>
+        <code>
+          {shape.fg} on {shape.bg}
+        </code>
+        <span>{shape.use}</span>
+        {shape.exempt ? (
+          <span className={styles.exempt}>
+            {ratio.toFixed(2)}:1, not needed: {shape.exempt}
+          </span>
+        ) : (
+          <span className={passes ? styles.pass : styles.fail}>
+            {ratio.toFixed(2)}:1 {passes ? '✓ (needs 3)' : '✗ needs 3'}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 const TYPE_SAMPLES = [
   { token: 'type-h1 32/700', el: <h1>Bookings</h1> },
   { token: 'type-h2 22/700', el: <h2>Aiko Tanaka</h2> },
@@ -251,6 +308,67 @@ export function TokenSheetPage() {
             <NorenMark size={32} label="RoomScanner" />
             <NorenMark size={16} label="RoomScanner" />
           </div>
+
+          <h3>Versions</h3>
+          <div className={styles.logoVersions}>
+            <figure>
+              <div className={styles.logoTile}>
+                <BrandLockup />
+              </div>
+              <figcaption>Colour, on white (default)</figcaption>
+            </figure>
+            <figure>
+              <div className={styles.logoTile}>
+                <BrandLockup tone="mono" />
+              </div>
+              <figcaption>One colour, ink (print, stamps)</figcaption>
+            </figure>
+            <figure>
+              <div className={`${styles.logoTile} ${styles.logoDark}`}>
+                <BrandLockup tone="reversed" />
+              </div>
+              <figcaption>Reversed, on dark (slides, video)</figcaption>
+            </figure>
+          </div>
+
+          <h3>Clear space and minimum size</h3>
+          <div className={styles.logoVersions}>
+            <figure>
+              <div className={styles.clearSpace}>
+                <BrandLockup />
+              </div>
+              <figcaption>
+                Keep a free margin of at least the mark&apos;s height (19px at bar size) on every
+                side; &quot;Providers&quot; counts as part of the logo.
+              </figcaption>
+            </figure>
+            <figure>
+              <div className={styles.logoTile}>
+                <span className={styles.minLockup}>
+                  <BrandLockup />
+                </span>
+              </div>
+              <figcaption>
+                Smallest lockup: name 20px (about 150px wide). Below that, or under 420px screens,
+                drop &quot;Providers&quot;.
+              </figcaption>
+            </figure>
+            <figure>
+              <div className={`${styles.logoTile} ${styles.favicons}`}>
+                <NorenMark size={12} label="RoomScanner, 16px" />
+                <NorenMark size={24} label="RoomScanner, 32px" />
+                <NorenMark size={48} label="RoomScanner, 64px" />
+              </div>
+              <figcaption>
+                Mark alone: never under 16px wide (favicon). Shown at 16, 32 and 64px.
+              </figcaption>
+            </figure>
+          </div>
+          <p className={styles.logoDont}>
+            Don&apos;t: recolour the curtain or rod, put the colour version on a dark or busy photo,
+            stretch, tilt, add shadows or outlines, redraw the lettering, or move
+            &quot;Providers&quot;.
+          </p>
         </section>
 
         <section id="colours" className={styles.section}>
@@ -273,6 +391,14 @@ export function TokenSheetPage() {
             <div className={styles.swatches}>
               {PAIRS.map((pair) => (
                 <PairCard key={`${pair.fg}-${pair.bg}`} pair={pair} />
+              ))}
+            </div>
+          </div>
+          <div className={styles.section}>
+            <h3>Shapes against what they sit on (WCAG 1.4.11, needs 3:1)</h3>
+            <div className={styles.swatches}>
+              {SHAPES.map((shape) => (
+                <ShapeCard key={`${shape.fg}-${shape.bg}-${shape.use}`} shape={shape} />
               ))}
             </div>
           </div>

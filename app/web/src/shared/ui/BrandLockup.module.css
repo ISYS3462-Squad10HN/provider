@@ -38,6 +38,21 @@
   font-size: 1.0625rem; /* 17px: the italic reads small, so a step above the old 14px */
 }
 
+/* One-colour version: everything in ink. */
+.mono,
+.mono .sub {
+  color: var(--ink);
+}
+
+/* On dark backgrounds: white name, light grey "Providers"; the mark keeps its gold rod. */
+.reversed {
+  color: var(--on-brand);
+}
+
+.reversed .sub {
+  color: var(--soft);
+}
+
 .large .name {
   font-size: 1.75rem; /* 28px */
 }
