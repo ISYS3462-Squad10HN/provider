@@ -2,36 +2,6 @@
   color: var(--sumi-2);
 }
 
-.crumbs ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.crumbs li + li::before {
-  content: '/';
-  margin-right: var(--space-2);
-  color: var(--input);
-}
-
-.crumbs a {
-  color: var(--sumi-2);
-}
-
-.crumbs [aria-current] {
-  color: var(--sumi);
-}
-
-.back {
-  display: none;
-  font-size: var(--type-body-sm);
-  font-weight: 600;
-  text-decoration: none;
-}
-
 .column {
   max-width: var(--form-max);
   margin: 0 auto;
@@ -135,16 +105,8 @@
   color: var(--ink-2);
 }
 
-/* Phones: back link instead of the breadcrumb. */
+/* Phones: the save state is left out; the button says enough. */
 @media (max-width: 760px) {
-  .crumbs {
-    display: none;
-  }
-
-  .back {
-    display: inline;
-  }
-
   .saveState {
     display: none;
   }

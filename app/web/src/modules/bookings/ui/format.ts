@@ -1,32 +1,20 @@
-// UI text is English with day-month order, as in the lo-fi (12–15 Jan 2027).
-const LOCALE = 'en-GB'
+import { formatDateRange, LOCALE, plural } from '@/shared/format'
 
-const dayFormat = new Intl.DateTimeFormat(LOCALE, {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-})
+export { formatDate, formatMoney, plural } from '@/shared/format'
+
 const shortDay = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' })
 const timeFormat = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' })
 
-export const formatDate = (iso: string) => dayFormat.format(new Date(iso))
-
 /** 12–15 Jan 2027; 30 Jan – 2 Feb 2027. */
-export const formatStay = (checkIn: string, checkOut: string) =>
-  dayFormat.formatRange(new Date(checkIn), new Date(checkOut))
+export const formatStay = formatDateRange
 
 export const nightsBetween = (checkIn: string, checkOut: string) =>
   Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000)
-
-export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 export const formatGuests = (adults: number, children: number) =>
   [plural(adults, 'adult'), children ? plural(children, 'child', 'children') : null]
     .filter(Boolean)
     .join(', ')
-
-export const formatMoney = (amount: number, currency: string) =>
-  new Intl.NumberFormat('en', { style: 'currency', currency }).format(amount)
 
 /** Today 09:41 · Yesterday 22:03 · 8 Dec 14:00 */
 export function formatWhen(iso: string, now = new Date()) {

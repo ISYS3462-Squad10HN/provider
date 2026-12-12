@@ -27,14 +27,15 @@
   line-height: 1;
 }
 
+/* "Providers" in Newsreader italic, drawn (ProvidersWord): a calm serif beside the geometric name. */
 .sub {
   position: absolute;
   top: calc(100% + 0.3125rem); /* 5px under the name */
   right: 0;
+  width: 4.025em; /* view box 8050 × 1454 at 2000 units per em */
+  height: 0.727em;
   color: var(--ink-2);
-  font-size: var(--type-body-sm);
-  font-weight: 600;
-  line-height: 1;
+  font-size: 1.0625rem; /* 17px: the italic reads small, so a step above the old 14px */
 }
 
 .large .name {
@@ -46,7 +47,7 @@
 }
 
 .large .sub {
-  font-size: var(--type-body);
+  font-size: 1.1875rem; /* 19px */
 }
 
 /* The shorter bar on tablets and phones takes the earlier, smaller size. */
@@ -55,7 +56,8 @@
     font-size: 1.375rem; /* 22px */
   }
 
-  .lockup:not(.large) svg {
+  /* The mark only: "Providers" is an svg too and keeps its own size. */
+  .lockup:not(.large) .logo svg {
     width: 23px;
     height: 18px;
   }

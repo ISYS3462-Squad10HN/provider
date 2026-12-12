@@ -72,7 +72,7 @@
 }
 
 .secondary:hover:not(:disabled) {
-  background: var(--band);
+  background: var(--hover-fill);
 }
 
 .danger {
@@ -81,8 +81,10 @@
   border-color: var(--error-text);
 }
 
+/* Hover fills red so the step is unmistakable (white on #9B1C2E is 8.6:1). */
 .danger:hover:not(:disabled) {
-  background: var(--error-soft);
+  background: var(--error-text);
+  color: var(--surface);
 }
 
 .ghost {

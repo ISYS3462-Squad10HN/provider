@@ -1,0 +1,122 @@
+.loading {
+  color: var(--ink-2);
+}
+
+.roomCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.roomName {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.roomName:hover {
+  text-decoration: underline;
+}
+
+.sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}
+
+/* Grey word after the name of a room that is not on partner sites (round 16, C). */
+.notShared {
+  margin-left: var(--space-2);
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.none {
+  color: var(--ink-2);
+}
+
+/* Archive in a row: icon + word, no underline (round 13 option 4B). */
+button.archive {
+  gap: var(--space-1);
+  text-decoration: none;
+}
+
+/* The row already turns --band on hover, so the button needs a darker fill to show. */
+button.archive:hover:not(:disabled) {
+  background: var(--hover-fill);
+}
+
+.editLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.editLink:hover {
+  background: var(--band);
+}
+
+.facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+  font-size: var(--type-body-sm);
+}
+
+.facts li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.facts svg {
+  flex: none;
+}
+
+/* Phones: one fact per line. */
+@media (max-width: 760px) {
+  .facts {
+    flex-direction: column;
+  }
+}
+
+.result {
+  margin-bottom: var(--space-4);
+}
+
+/* "10" in the table, "10 rooms" in a phone card where there is no column header. */
+.phoneOnly {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .phoneOnly {
+    display: inline;
+  }
+
+  /* Line the underlined word up with the card's text, not the button's padding. */
+  .archive {
+    margin-left: calc(-1 * var(--space-2));
+  }
+}
+
+.archivedName {
+  font-weight: 600;
+}

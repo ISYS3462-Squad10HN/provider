@@ -4,6 +4,7 @@
 @import '@fontsource/plus-jakarta-sans/latin-600.css';
 @import '@fontsource/plus-jakarta-sans/latin-700.css';
 @import '@fontsource/plus-jakarta-sans/latin-ext-400.css';
+@import '@fontsource/plus-jakarta-sans/latin-ext-500.css';
 @import '@fontsource/plus-jakarta-sans/latin-ext-600.css';
 /* Japanese and Korean, for names and addresses typed in kanji, kana or Hangul. Split by character range,
    so a browser only downloads the pieces a page uses. */
@@ -33,6 +34,7 @@ html {
 body {
   margin: 0;
   font-size: var(--type-body);
+  font-weight: var(--weight-body);
 }
 
 h1,

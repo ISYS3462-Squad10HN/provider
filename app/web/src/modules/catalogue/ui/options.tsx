@@ -1,5 +1,5 @@
 import type { Option } from '@/headless/MultiSelect'
-import type { Amenity, RoomType } from '../services/catalogueService'
+import type { Amenity, CountryCode, RoomType } from '../services/catalogueService'
 import { AmenityIcon as Icon } from './AmenityIcon'
 
 /** Stored as the data model's room_type; shown as the bed, which is what it describes. */
@@ -54,4 +54,10 @@ export const amenities: Option<Amenity>[] = [
       </Icon>
     ),
   },
+]
+
+/** Branches can only be in the squad's sub-region (PP-ROOM-S01); prices follow the country. */
+export const countries: { code: CountryCode; name: string; currency: string }[] = [
+  { code: 'JP', name: 'Japan', currency: 'JPY' },
+  { code: 'KR', name: 'South Korea', currency: 'KRW' },
 ]

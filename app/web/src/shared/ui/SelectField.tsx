@@ -28,6 +28,12 @@ export function SelectField({
     <div className={[styles.field, className].filter(Boolean).join(' ')}>
       <label className={hideLabel ? 'sr-only' : styles.label} htmlFor={selectId}>
         {label}
+        {rest.required ? (
+          <span className={styles.required} aria-hidden="true">
+            {' '}
+            *
+          </span>
+        ) : null}
       </label>
       <span className={styles.wrap}>
         <select

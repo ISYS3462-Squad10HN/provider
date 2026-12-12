@@ -11,7 +11,7 @@ export interface NavItem {
 // Top bar, ordered by how often a receptionist uses them.
 export const navItems: NavItem[] = [
   { to: '/bookings', label: 'Bookings', icon: 'bookings', showsPending: true },
-  { to: '/catalogue', label: 'Branches and rooms', icon: 'rooms' },
+  { to: '/branches', label: 'Branches and rooms', icon: 'rooms' },
   { to: '/room-search', label: 'Room search', icon: 'search' },
   { to: '/discounts', label: 'Discounts', icon: 'discounts' },
   { to: '/ratings', label: 'Ratings', icon: 'ratings' },

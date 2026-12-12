@@ -1,11 +1,14 @@
 import { createBrowserRouter, Navigate } from 'react-router'
+import { ArchivedRoomsPage } from '@/pages/ArchivedRoomsPage'
 import { BookingsPage } from '@/pages/BookingsPage'
+import { BranchPage } from '@/pages/BranchPage'
 import { CataloguePage } from '@/pages/CataloguePage'
 import { DiscountsPage } from '@/pages/DiscountsPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ProfilePage } from '@/pages/ProfilePage'
 import { RatingsPage } from '@/pages/RatingsPage'
 import { RoomEditPage } from '@/pages/RoomEditPage'
+import { RoomNewPage } from '@/pages/RoomNewPage'
 import { RoomSearchPage } from '@/pages/RoomSearchPage'
 import { RegisterPage } from '@/pages/RegisterPage'
 import { SignInPage } from '@/pages/SignInPage'
@@ -26,8 +29,11 @@ export const router = createBrowserRouter([
           { index: true, element: <Navigate to="/bookings" replace /> },
           { path: 'bookings', element: <BookingsPage /> },
           { path: 'bookings/:bookingId', element: <BookingsPage /> },
-          { path: 'catalogue', element: <CataloguePage /> },
-          { path: 'catalogue/:branchId/rooms/:roomId/edit', element: <RoomEditPage /> },
+          { path: 'branches', element: <CataloguePage /> },
+          { path: 'branches/archived', element: <ArchivedRoomsPage /> },
+          { path: 'branches/:branchId', element: <BranchPage /> },
+          { path: 'branches/:branchId/rooms/new', element: <RoomNewPage /> },
+          { path: 'branches/:branchId/rooms/:roomId/edit', element: <RoomEditPage /> },
           { path: 'room-search', element: <RoomSearchPage /> },
           { path: 'discounts', element: <DiscountsPage /> },
           { path: 'ratings', element: <RatingsPage /> },

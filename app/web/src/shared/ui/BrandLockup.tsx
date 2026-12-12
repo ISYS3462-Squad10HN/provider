@@ -1,5 +1,6 @@
 import styles from './BrandLockup.module.css'
 import { NorenMark } from './NorenMark'
+import { ProvidersWord } from './ProvidersWord'
 
 interface BrandLockupProps {
   size?: 'small' | 'large'
@@ -16,7 +17,7 @@ export function BrandLockup({ size = 'small' }: BrandLockupProps) {
         <NorenMark size={size === 'large' ? 22 : 19} />
         <span className={styles.name}>roomscanner</span>
       </span>
-      <span className={styles.sub}>Providers</span>
+      <ProvidersWord className={styles.sub} />
     </span>
   )
 }

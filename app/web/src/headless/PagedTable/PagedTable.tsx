@@ -6,9 +6,16 @@ import { usePagedTable, type UsePagedTableArgs } from './usePagedTable'
 export interface Column<T> {
   id: string
   header: string
+  /** Header read by screen readers only, e.g. "Actions" over a column of buttons. */
+  hideHeader?: boolean
   cell: (row: T) => ReactNode
   /** Right-aligned with even-width digits: money and counts. */
   numeric?: boolean
+  /**
+   * Phones: a numeric column goes to the card's top-right corner (one per table, e.g. the total).
+   * Set this on any other numeric column to keep it in the card's flow.
+   */
+  phoneInline?: boolean
   /** Left out of the stacked cards on phones. */
   hideOnPhone?: boolean
   /** Left out on tablets and phones (1100px and below), where the table is narrow. */
@@ -68,12 +75,14 @@ export function PagedTable<T>({
   }
 
   if (!table.isLoading && table.rows.length === 0) {
-    return <div className={styles.empty}>{empty}</div>
+    // Plain text gets the default centred look; an EmptyState brings its own.
+    return typeof empty === 'string' ? <div className={styles.empty}>{empty}</div> : empty
   }
 
   const phoneClass = (column: Column<T>) =>
     [
       column.numeric && styles.numeric,
+      column.numeric && !column.phoneInline && styles.corner,
       column.hideOnPhone && styles.hideOnPhone,
       column.hideOnTablet && styles.hideOnTablet,
     ]
@@ -92,7 +101,11 @@ export function PagedTable<T>({
                 className={phoneClass(column)}
                 aria-sort={column.sorted}
               >
-                {column.header}
+                {column.hideHeader ? (
+                  <span className="sr-only">{column.header}</span>
+                ) : (
+                  column.header
+                )}
                 {column.sorted ? (
                   <span className={styles.sortArrow} aria-hidden="true">
                     {column.sorted === 'descending' ? '↓' : '↑'}

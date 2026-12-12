@@ -9,6 +9,8 @@ interface FieldBits {
   counter?: number
   /** Under the field, after any error or hint, e.g. "Forgot password?". */
   below?: ReactNode
+  /** Shows a star after the label (the input also gets `required`). */
+  required?: boolean
 }
 
 interface TextFieldProps extends FieldBits, InputHTMLAttributes<HTMLInputElement> {
@@ -31,6 +33,7 @@ function Frame({
   counter,
   length,
   below,
+  required,
   className,
   children,
 }: FieldBits & { inputId: string; length: number; className?: string; children: ReactNode }) {
@@ -39,6 +42,12 @@ function Frame({
       <div className={styles.labelRow}>
         <label className={styles.label} htmlFor={inputId}>
           {label}
+          {required ? (
+            <span className={styles.required} aria-hidden="true">
+              {' '}
+              *
+            </span>
+          ) : null}
         </label>
         {counter ? (
           <span className={length > counter ? styles.over : styles.count} aria-hidden="true">
@@ -85,6 +94,7 @@ export function TextField({
   return (
     <Frame
       {...{ inputId, label, error, hint, counter, below, className }}
+      required={rest.required}
       length={String(rest.value ?? '').length}
     >
       {prefix ? (
@@ -118,6 +128,7 @@ export function TextAreaField({
   return (
     <Frame
       {...{ inputId, label, error, hint, counter, below, className }}
+      required={rest.required}
       length={String(rest.value ?? '').length}
     >
       <textarea

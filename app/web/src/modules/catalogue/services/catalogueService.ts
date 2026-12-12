@@ -1,5 +1,5 @@
 import { urls } from '@/shared/config/urls'
-import { httpClient } from '@/shared/http/httpClient'
+import { httpClient, type Page } from '@/shared/http/httpClient'
 
 export type RoomType = 'BUNK_BED' | 'SINGLE_TWIN_BED' | 'DOUBLE_BED'
 
@@ -53,6 +53,68 @@ export interface RoomUpdate {
   photos: { id: string; description: string }[]
 }
 
+/** The squad's sub-region: branches can only be in these two countries (PP-ROOM-S01). */
+export type CountryCode = 'JP' | 'KR'
+
+export interface City {
+  id: string
+  name: string
+}
+
+export interface Branch {
+  id: string
+  name: string
+  countryCode: CountryCode
+  city: City
+  /** Street and district, without the city. */
+  address: string
+  /** Prices of the branch's rooms are in this currency (JPY in Japan, KRW in Korea). */
+  currency: string
+  roomTypes: number
+  /** Room types shared on partner sites through the Partner network. */
+  sharedRoomTypes: number
+  /** Sum of every room type's quantity. */
+  roomCount: number
+  pendingBookings: number
+  /** Cover photo of the branch's first room, if any. */
+  coverPhotoUrl: string | null
+}
+
+export interface BranchInput {
+  name: string
+  countryCode: CountryCode
+  cityId: string
+  address: string
+}
+
+/** One row of a branch's room list (W-04). */
+export interface RoomSummary {
+  id: string
+  name: string
+  type: RoomType
+  count: number
+  maxGuests: number
+  nightlyPrice: number
+  currency: string
+  amenities: Amenity[]
+  discountPackageName: string | null
+  /** Shown on partner booking sites through the Partner network (PMS). */
+  onPartnerSites: boolean
+  coverPhotoUrl: string | null
+  /** Pending bookings block archiving (PP-ROOM-S04). */
+  pendingBookings: number
+}
+
+export interface ArchivedRoom {
+  id: string
+  name: string
+  branchId: string
+  branchName: string
+  count: number
+  coverPhotoUrl: string | null
+  archivedAt: string
+}
+
 export interface DiscountPackage {
   id: string
   name: string
@@ -60,8 +122,32 @@ export interface DiscountPackage {
 
 // The only part of the catalogue module that talks to the backend.
 export const catalogueService = {
+  branches: () => httpClient.get<Branch[]>(urls.branches.list),
+
+  branch: (branchId: string) => httpClient.get<Branch>(urls.branches.one(branchId)),
+
+  createBranch: (input: BranchInput) => httpClient.post<Branch>(urls.branches.list, input),
+
+  updateBranch: (branchId: string, input: BranchInput) =>
+    httpClient.put<Branch>(urls.branches.one(branchId), input),
+
+  cities: (countryCode: CountryCode) =>
+    httpClient.get<City[]>(urls.cities, { query: { country: countryCode } }),
+
+  rooms: (branchId: string, cursor: string | null) =>
+    httpClient.get<Page<RoomSummary>>(urls.branches.rooms(branchId), { query: { cursor } }),
+
+  archiveRoom: (branchId: string, roomId: string) =>
+    httpClient.post<void>(urls.branches.roomArchive(branchId, roomId)),
+
+  archivedRooms: (cursor: string | null) =>
+    httpClient.get<Page<ArchivedRoom>>(urls.rooms.archived, { query: { cursor } }),
+
   room: (branchId: string, roomId: string) =>
     httpClient.get<Room>(urls.branches.room(branchId, roomId)),
+
+  createRoom: (branchId: string, room: Omit<RoomUpdate, 'photos'>) =>
+    httpClient.post<Room>(urls.branches.rooms(branchId), { ...room, photos: [] }),
 
   updateRoom: (branchId: string, roomId: string, update: RoomUpdate) =>
     httpClient.put<Room>(urls.branches.room(branchId, roomId), update),

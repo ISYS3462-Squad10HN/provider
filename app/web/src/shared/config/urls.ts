@@ -24,11 +24,18 @@ export const urls = {
   branches: {
     list: '/branches',
     one: (branchId: string) => `/branches/${encodeURIComponent(branchId)}`,
+    rooms: (branchId: string) => `/branches/${encodeURIComponent(branchId)}/rooms`,
+    roomArchive: (branchId: string, roomId: string) =>
+      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/archive`,
     room: (branchId: string, roomId: string) =>
       `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}`,
     roomPhotos: (branchId: string, roomId: string) =>
       `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/photos`,
   },
+  rooms: {
+    archived: '/rooms/archived',
+  },
+  cities: '/cities',
   discounts: {
     packages: '/discount-packages',
   },

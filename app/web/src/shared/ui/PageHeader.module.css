@@ -23,6 +23,11 @@
   color: var(--ink-2);
 }
 
+.description {
+  margin: 0;
+  color: var(--ink-2);
+}
+
 .actions {
   display: flex;
   gap: var(--space-2);

@@ -145,6 +145,10 @@ tbody tr:last-child td {
   }
 
   .table td.numeric {
+    text-align: left;
+  }
+
+  .table td.corner {
     position: absolute;
     top: var(--space-4);
     right: var(--space-5);

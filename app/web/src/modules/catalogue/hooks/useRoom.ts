@@ -2,11 +2,25 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PickedImage } from '@/headless/ImageUploader'
 import { HttpError } from '@/shared/http/httpClient'
 import { usePartnerNetwork } from '@/modules/subscription'
-import { catalogueService, type RoomUpdate } from '../services/catalogueService'
+import { catalogueService, type Room, type RoomUpdate } from '../services/catalogueService'
+import { branchKeys } from './useBranches'
 
 export const catalogueKeys = {
   room: (branchId: string, roomId: string) => ['catalogue', 'room', branchId, roomId] as const,
   discountPackages: ['discounts', 'packages'] as const,
+}
+
+/** What the room form offers besides the room itself: discount packages and the partner switch. */
+export function useRoomOptions() {
+  const packages = useQuery({
+    queryKey: catalogueKeys.discountPackages,
+    queryFn: catalogueService.discountPackages,
+  })
+  const partnerNetwork = usePartnerNetwork()
+  return {
+    packages: packages.data ?? [],
+    partnerNetworkActive: partnerNetwork.data?.active ?? false,
+  }
 }
 
 /** The room being edited, plus what the form needs around it. */
@@ -15,16 +29,7 @@ export function useRoomForm(branchId: string, roomId: string) {
     queryKey: catalogueKeys.room(branchId, roomId),
     queryFn: () => catalogueService.room(branchId, roomId),
   })
-  const packages = useQuery({
-    queryKey: catalogueKeys.discountPackages,
-    queryFn: catalogueService.discountPackages,
-  })
-  const partnerNetwork = usePartnerNetwork()
-  return {
-    room,
-    packages: packages.data ?? [],
-    partnerNetworkActive: partnerNetwork.data?.active ?? false,
-  }
+  return { room, ...useRoomOptions() }
 }
 
 export type RoomDraft = Omit<RoomUpdate, 'photos'>
@@ -41,23 +46,40 @@ function saveMessage(error: unknown) {
   return 'Could not reach the server. Your changes are still here; check your connection and try again.'
 }
 
-/** Uploads new photos first, then saves the fields and the photo order in one call. */
-export function useSaveRoom(branchId: string, roomId: string) {
+/** Uploads new photos, then saves the fields and the photo order in one call. */
+async function saveFieldsAndPhotos(
+  branchId: string,
+  roomId: string,
+  draft: RoomDraft,
+  photos: PickedImage[],
+) {
+  const newFiles = photos.filter((p) => p.file).map((p) => p.file!)
+  const uploaded = newFiles.length
+    ? await catalogueService.uploadPhotos(branchId, roomId, newFiles)
+    : []
+  let next = 0
+  const ordered = photos.map((p) => ({
+    id: p.file ? uploaded[next++].id : p.id,
+    description: p.description.trim(),
+  }))
+  return catalogueService.updateRoom(branchId, roomId, { ...draft, photos: ordered })
+}
+
+/**
+ * Saves the room form. With no `roomId` it first adds the room to the branch (W-05 new),
+ * because photos can only be uploaded to a room that exists.
+ */
+export function useSaveRoom(branchId: string, roomId?: string) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: async ({ draft, photos }: { draft: RoomDraft; photos: PickedImage[] }) => {
-      const newFiles = photos.filter((p) => p.file).map((p) => p.file!)
-      const uploaded = newFiles.length
-        ? await catalogueService.uploadPhotos(branchId, roomId, newFiles)
-        : []
-      let next = 0
-      const ordered = photos.map((p) => ({
-        id: p.file ? uploaded[next++].id : p.id,
-        description: p.description.trim(),
-      }))
-      return catalogueService.updateRoom(branchId, roomId, { ...draft, photos: ordered })
+      const id = roomId ?? (await catalogueService.createRoom(branchId, draft)).id
+      return saveFieldsAndPhotos(branchId, id, draft, photos)
     },
-    onSuccess: (room) => queryClient.setQueryData(catalogueKeys.room(branchId, roomId), room),
+    onSuccess: (room: Room) => {
+      queryClient.setQueryData(catalogueKeys.room(branchId, room.id), room)
+      void queryClient.invalidateQueries({ queryKey: branchKeys.all })
+    },
   })
 
   return {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { PagedTable, type Column } from '@/headless/PagedTable'
-import { Button, PageHeader, SearchField, SelectField, Tabs } from '@/shared/ui'
+import { Button, PageHeader, RoomThumb, SearchField, SelectField, Tabs } from '@/shared/ui'
 import { useBookingCounts } from '../hooks/useBookingCounts'
 import { bookingKeys, useBookingList } from '../hooks/useBookingList'
 import { useBranches } from '../hooks/useBranches'
@@ -130,11 +130,7 @@ export function BookingWorkflowPage() {
       header: 'Room',
       cell: (b) => (
         <span className={styles.roomCell}>
-          {b.roomPhotoUrl ? (
-            <img className={styles.roomPhoto} src={b.roomPhotoUrl} alt="" loading="lazy" />
-          ) : (
-            <span className={styles.roomPhoto} aria-hidden="true" />
-          )}
+          <RoomThumb url={b.roomPhotoUrl} />
           {roomLabel(b)}
         </span>
       ),

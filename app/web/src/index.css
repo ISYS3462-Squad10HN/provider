@@ -10,7 +10,6 @@
   --c-muted: var(--sumi-2);
   --c-border: var(--border);
   --c-primary: var(--sumi);
-  --c-primary-hover: #2a2a28;
   --c-danger: var(--error-text);
   --c-danger-bg: var(--error-soft);
   --c-success: var(--success-text);
@@ -126,6 +125,13 @@
 
 .dialog::backdrop {
   background: var(--overlay);
+}
+
+/* Dialog buttons a step smaller than page buttons (40px, 14px): the dialog is small (12 Dec review). */
+.dialog .dialog__actions > * {
+  min-height: 2.5rem;
+  padding-inline: var(--space-4);
+  font-size: var(--type-body-sm);
 }
 
 .dialog__actions {

@@ -3,9 +3,19 @@
  * It answers the same paths as the gateway, so every screen, hook and service runs unchanged.
  * Loaded only when VITE_MOCK_API is "true" in a development build; never part of a production build.
  * Sign in with reception@sakurastay.jp / sakura-demo (any other password shows the wrong-password message).
+ * To see a new provider's empty catalogue, run sessionStorage.setItem('mock-api-empty', '1') and reload.
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
-import type { Room, RoomUpdate } from '@/modules/catalogue/services/catalogueService'
+import type {
+  ArchivedRoom,
+  Branch,
+  BranchInput,
+  City,
+  CountryCode,
+  Room,
+  RoomSummary,
+  RoomUpdate,
+} from '@/modules/catalogue/services/catalogueService'
 import { API_BASE } from '@/shared/config/urls'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
@@ -19,11 +29,61 @@ const LATENCY_MS = 350
 
 const provider = { id: 'prov-sakura', email: DEMO_EMAIL, companyName: 'Sakura Stay Co.' }
 
-const branches = [
-  { id: 'br-osaka', name: 'Osaka Namba', currency: 'JPY' },
-  { id: 'br-kyoto', name: 'Kyoto Gion', currency: 'JPY' },
-  { id: 'br-seoul', name: 'Seoul Gangnam', currency: 'KRW' },
-  { id: 'br-busan', name: 'Busan Haeundae', currency: 'KRW' },
+const cities: Record<CountryCode, City[]> = {
+  JP: ['Tokyo', 'Osaka', 'Kyoto', 'Sapporo', 'Fukuoka', 'Naha'].map((name) => ({
+    id: `ct-${name.toLowerCase()}`,
+    name,
+  })),
+  KR: ['Seoul', 'Busan', 'Jeju', 'Incheon', 'Gyeongju', 'Gangneung'].map((name) => ({
+    id: `ct-${name.toLowerCase()}`,
+    name,
+  })),
+}
+const currencyOf: Record<CountryCode, string> = { JP: 'JPY', KR: 'KRW' }
+const cityById = (id: string) => [...cities.JP, ...cities.KR].find((c) => c.id === id)
+
+interface BranchRecord {
+  id: string
+  name: string
+  countryCode: CountryCode
+  cityId: string
+  address: string
+  currency: string
+}
+
+const branches: BranchRecord[] = [
+  {
+    id: 'br-osaka',
+    name: 'Osaka Namba',
+    countryCode: 'JP',
+    cityId: 'ct-osaka',
+    address: '2-14-7 Namba, Chuo-ku',
+    currency: 'JPY',
+  },
+  {
+    id: 'br-kyoto',
+    name: 'Kyoto Gion',
+    countryCode: 'JP',
+    cityId: 'ct-kyoto',
+    address: '570-8 Gionmachi Minamigawa, Higashiyama-ku',
+    currency: 'JPY',
+  },
+  {
+    id: 'br-seoul',
+    name: 'Seoul Gangnam',
+    countryCode: 'KR',
+    cityId: 'ct-seoul',
+    address: '152 Teheran-ro, Gangnam-gu',
+    currency: 'KRW',
+  },
+  {
+    id: 'br-busan',
+    name: 'Busan Haeundae',
+    countryCode: 'KR',
+    cityId: 'ct-busan',
+    address: '264 Haeundaehaebyeon-ro, Haeundae-gu',
+    currency: 'KRW',
+  },
 ]
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
@@ -355,22 +415,93 @@ const photos = [
   { id: 'ph-3', url: room3, name: 'deluxe-twin-3.jpg', description: '' },
 ]
 
-const rooms: Room[] = [
+type RoomSeed = [
+  branch: number,
+  name: string,
+  type: Room['type'],
+  count: number,
+  guests: number,
+  nightly: number,
+  amenities: Room['amenities'],
+  packageId: string | null,
+]
+
+const roomSeeds: RoomSeed[] = [
+  [
+    0,
+    'Deluxe twin',
+    'SINGLE_TWIN_BED',
+    10,
+    2,
+    16000,
+    ['FREE_WIFI', 'WASHING_MACHINE'],
+    'dp-winter',
+  ],
+  [0, 'Standard double', 'DOUBLE_BED', 14, 2, 11500, ['FREE_WIFI'], null],
+  [
+    0,
+    'Family room with kitchen',
+    'DOUBLE_BED',
+    4,
+    4,
+    28900,
+    ['FREE_WIFI', 'KITCHEN', 'WASHING_MACHINE', 'PETS_ALLOWED'],
+    'dp-long-stay',
+  ],
+  [0, 'Bunk room', 'BUNK_BED', 6, 4, 3600, ['FREE_WIFI', 'KITCHEN'], null],
+  [1, 'Japanese-style room', 'SINGLE_TWIN_BED', 8, 3, 15800, ['FREE_WIFI'], null],
+  [1, 'Garden suite', 'DOUBLE_BED', 2, 3, 42000, ['FREE_WIFI', 'KITCHEN'], 'dp-winter'],
+  [2, 'Standard double', 'DOUBLE_BED', 12, 2, 103000, ['FREE_WIFI', 'WASHING_MACHINE'], null],
+  [2, 'Executive king', 'DOUBLE_BED', 4, 2, 189000, ['FREE_WIFI'], 'dp-winter'],
+  [3, 'Ocean view double', 'DOUBLE_BED', 10, 2, 128000, ['FREE_WIFI'], null],
+  [3, 'Standard twin', 'SINGLE_TWIN_BED', 8, 2, 89000, [], null],
+]
+
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z]+/g, '-')
+
+const rooms: Room[] = roomSeeds.map(
+  ([b, name, type, count, guests, nightly, chosen, packageId], index) => {
+    const branch = branches[b]
+    return {
+      id: index === 0 ? 'rm-deluxe-twin' : `rm-${slug(branch.name)}-${slug(name)}`,
+      branchId: branch.id,
+      branchName: branch.name,
+      name,
+      type,
+      description:
+        index === 0 ? 'Quiet room on a high floor with two single beds and a view over Namba.' : '',
+      count,
+      maxGuests: guests,
+      nightlyPrice: nightly,
+      currency: branch.currency,
+      amenities: chosen,
+      discountPackageId: packageId,
+      onPartnerSites: index % 3 !== 2,
+      // Every fourth room has no photos yet, to show the grey box.
+      photos:
+        index === 0 ? photos : index % 4 === 3 ? [] : [{ ...photos[index % 3], id: `ph-${index}` }],
+    }
+  },
+)
+
+const archivedRooms: ArchivedRoom[] = [
   {
-    id: 'rm-deluxe-twin',
+    id: 'rm-osaka-economy-single',
+    name: 'Economy single',
     branchId: 'br-osaka',
     branchName: 'Osaka Namba',
-    name: 'Deluxe twin',
-    type: 'SINGLE_TWIN_BED',
-    description: 'Quiet room on a high floor with two single beds and a view over Namba.',
-    count: 10,
-    maxGuests: 2,
-    nightlyPrice: 16000,
-    currency: 'JPY',
-    amenities: ['FREE_WIFI', 'WASHING_MACHINE'],
-    discountPackageId: 'dp-winter',
-    onPartnerSites: true,
-    photos,
+    count: 6,
+    coverPhotoUrl: room2,
+    archivedAt: '2026-11-03T02:00:00Z',
+  },
+  {
+    id: 'rm-seoul-ondol-room',
+    name: 'Ondol room',
+    branchId: 'br-seoul',
+    branchName: 'Seoul Gangnam',
+    count: 2,
+    coverPhotoUrl: null,
+    archivedAt: '2026-10-18T05:30:00Z',
   },
 ]
 
@@ -378,6 +509,58 @@ const discountPackages = [
   { id: 'dp-winter', name: 'Winter 10%' },
   { id: 'dp-long-stay', name: 'Long stay 15%' },
 ]
+
+const emptyCatalogue = () => sessionStorage.getItem('mock-api-empty') === '1'
+
+const pendingFor = (branchId: string, roomName?: string) =>
+  bookings.filter(
+    (b) =>
+      b.status === 'PENDING' &&
+      !b.archived &&
+      b.branchId === branchId &&
+      (!roomName || b.roomName === roomName),
+  ).length
+
+function branchView(record: BranchRecord): Branch {
+  const own = rooms.filter((r) => r.branchId === record.id)
+  return {
+    id: record.id,
+    name: record.name,
+    countryCode: record.countryCode,
+    city: cityById(record.cityId)!,
+    address: record.address,
+    currency: record.currency,
+    roomTypes: own.length,
+    sharedRoomTypes: own.filter((r) => r.onPartnerSites).length,
+    roomCount: own.reduce((sum, r) => sum + r.count, 0),
+    pendingBookings: pendingFor(record.id),
+    coverPhotoUrl: own.find((r) => r.photos.length)?.photos[0].url ?? null,
+  }
+}
+
+function roomSummary(room: Room): RoomSummary {
+  return {
+    id: room.id,
+    name: room.name,
+    type: room.type,
+    count: room.count,
+    maxGuests: room.maxGuests,
+    nightlyPrice: room.nightlyPrice,
+    currency: room.currency,
+    amenities: room.amenities,
+    discountPackageName:
+      discountPackages.find((p) => p.id === room.discountPackageId)?.name ?? null,
+    onPartnerSites: room.onPartnerSites,
+    coverPhotoUrl: room.photos[0]?.url ?? null,
+    pendingBookings: pendingFor(room.branchId, room.name),
+  }
+}
+
+function page<T>(rows: T[], params: URLSearchParams) {
+  const start = Number(params.get('cursor') ?? 0)
+  const next = start + PAGE_SIZE < rows.length ? String(start + PAGE_SIZE) : null
+  return { items: rows.slice(start, start + PAGE_SIZE), nextCursor: next }
+}
 
 class Reply {
   readonly status: number
@@ -412,10 +595,96 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   if (!signedIn) return new Reply(401)
 
   if (method === 'GET' && path === '/branches')
+    return new Reply(200, emptyCatalogue() ? [] : branches.map(branchView))
+
+  if (method === 'GET' && path === '/cities') {
+    const country = params.get('country') as CountryCode
+    return new Reply(200, cities[country] ?? [])
+  }
+
+  if (method === 'POST' && path === '/branches') {
+    const input = body as BranchInput
+    if (branches.some((b) => b.name.toLowerCase() === input.name.toLowerCase()))
+      return new Reply(409, { message: 'A branch with this name already exists.' })
+    const record: BranchRecord = {
+      id: `br-${slug(input.name)}-${Date.now().toString(36)}`,
+      name: input.name,
+      countryCode: input.countryCode,
+      cityId: input.cityId,
+      address: input.address,
+      currency: currencyOf[input.countryCode],
+    }
+    branches.push(record)
+    sessionStorage.removeItem('mock-api-empty')
+    return new Reply(201, branchView(record))
+  }
+
+  if (method === 'GET' && path === '/rooms/archived')
     return new Reply(
       200,
-      branches.map(({ id, name }) => ({ id, name })),
+      page(
+        emptyCatalogue()
+          ? []
+          : [...archivedRooms].sort((a, b) => b.archivedAt.localeCompare(a.archivedAt)),
+        params,
+      ),
     )
+
+  const branchMatch = path.match(/^\/branches\/([^/]+)(\/rooms)?$/)
+  if (branchMatch) {
+    const record = branches.find((b) => b.id === decodeURIComponent(branchMatch[1]))
+    if (!record) return new Reply(404, { message: 'Branch not found' })
+    if (!branchMatch[2]) {
+      if (method === 'GET') return new Reply(200, branchView(record))
+      if (method === 'PUT') {
+        const input = body as BranchInput
+        Object.assign(record, { name: input.name, cityId: input.cityId, address: input.address })
+        rooms.filter((r) => r.branchId === record.id).forEach((r) => (r.branchName = input.name))
+        return new Reply(200, branchView(record))
+      }
+    } else {
+      if (method === 'GET')
+        return new Reply(
+          200,
+          page(rooms.filter((r) => r.branchId === record.id).map(roomSummary), params),
+        )
+      if (method === 'POST') {
+        const fields = body as RoomUpdate
+        const room: Room = {
+          ...fields,
+          id: `rm-${slug(fields.name)}-${Date.now().toString(36)}`,
+          branchId: record.id,
+          branchName: record.name,
+          currency: record.currency,
+          photos: [],
+        }
+        rooms.push(room)
+        return new Reply(201, room)
+      }
+    }
+  }
+
+  const archiveMatch = path.match(/^\/branches\/([^/]+)\/rooms\/([^/]+)\/archive$/)
+  if (archiveMatch && method === 'POST') {
+    const index = rooms.findIndex(
+      (r) => r.branchId === archiveMatch[1] && r.id === decodeURIComponent(archiveMatch[2]),
+    )
+    if (index < 0) return new Reply(404, { message: 'Room not found' })
+    const room = rooms[index]
+    if (pendingFor(room.branchId, room.name))
+      return new Reply(409, { message: 'This room has pending bookings.' })
+    rooms.splice(index, 1)
+    archivedRooms.push({
+      id: room.id,
+      name: room.name,
+      branchId: room.branchId,
+      branchName: room.branchName,
+      count: room.count,
+      coverPhotoUrl: room.photos[0]?.url ?? null,
+      archivedAt: new Date().toISOString(),
+    })
+    return new Reply(204)
+  }
 
   if (method === 'GET' && path === '/bookings/counts') {
     const branchId = params.get('branchId')

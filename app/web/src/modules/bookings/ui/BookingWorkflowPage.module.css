@@ -101,6 +101,9 @@
   display: grid;
   gap: var(--space-3);
   justify-items: center;
+  padding: var(--space-16) var(--space-5);
+  color: var(--ink-2);
+  text-align: center;
 }
 
 @media (max-width: 760px) {
@@ -125,19 +128,4 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-}
-
-.roomPhoto {
-  flex: none;
-  width: 3.5rem;
-  height: 2.5rem;
-  border-radius: var(--radius);
-  object-fit: cover;
-  background: var(--soft);
-}
-
-@media (max-width: 760px) {
-  .roomPhoto {
-    display: none;
-  }
 }

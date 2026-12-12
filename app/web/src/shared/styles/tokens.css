@@ -83,6 +83,12 @@
 
   /* Focus */
   --ring: #222222;
+  /* Border of a field while typing in it: one 2px line, no outer ring (12 Dec review). */
+  /* Placeholder text: lighter than typed text (#222) yet 4.9:1 on white. */
+  --placeholder: #707070;
+  --field-focus: var(--brand); /* indigo = the field you are in (round 13 option 7B) */
+  /* Hover fill of outline buttons, a step darker than --band (round 13 option 6B). */
+  --hover-fill: #ebebeb;
   --ring-on-dark: #f2f1ee;
 
   /* Type: Plus Jakarta Sans; Japanese and Korean names fall back to Noto Sans JP / KR. */
@@ -98,6 +104,8 @@
   --type-caption: 0.8125rem; /* 13px */
   --type-small: 0.75rem; /* 12px */
   --weight-head: 700;
+  /* Body text 500: Plus Jakarta Sans at 400 read too slim (12 Dec, round 13 option 1B). */
+  --weight-body: 500;
   --track-head: -0.02em;
 
   /* Space (4px steps) */

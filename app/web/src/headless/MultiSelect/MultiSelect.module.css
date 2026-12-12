@@ -16,7 +16,7 @@
 
 .count {
   color: var(--sumi-2);
-  font-weight: 400;
+  font-weight: var(--weight-body);
 }
 
 .filter {

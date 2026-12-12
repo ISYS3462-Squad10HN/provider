@@ -1,5 +1,5 @@
-import { CatalogueScreen } from '@/modules/catalogue'
+import { BranchesScreen } from '@/modules/catalogue'
 
 export function CataloguePage() {
-  return <CatalogueScreen />
+  return <BranchesScreen />
 }
