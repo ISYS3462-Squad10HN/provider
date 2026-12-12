@@ -18,11 +18,7 @@ import { useRoomForm, useRoomOptions, useSaveRoom, type RoomDraft } from '../hoo
 import type { Room, RoomType } from '../services/catalogueService'
 import { amenities, bedTypes } from './options'
 import styles from './RoomForm.module.css'
-
-type FieldErrors = Partial<Record<'name' | 'description' | 'count' | 'guests' | 'price', string>>
-
-const NAME_MAX = 100
-const DESCRIPTION_MAX = 1000
+import { DESCRIPTION_MAX, digits, NAME_MAX, validateRoom, type RoomFieldErrors } from './rules'
 
 const currencySign: Record<string, string> = { JPY: '¥', KRW: '₩', USD: '$' }
 
@@ -122,28 +118,6 @@ interface RoomFieldsProps {
   justSaved: string | null
 }
 
-const digits = (value: string) => value.replace(/[\s,]/g, '')
-
-const wholeNumber = (value: string) => /^\d+$/.test(digits(value)) && Number(digits(value)) >= 1
-
-function validate(f: {
-  name: string
-  description: string
-  count: string
-  guests: string
-  price: string
-}): FieldErrors {
-  const errors: FieldErrors = {}
-  if (!f.name.trim()) errors.name = 'Enter a room name.'
-  else if (f.name.trim().length > NAME_MAX) errors.name = `Use ${NAME_MAX} characters or fewer.`
-  if (f.description.length > DESCRIPTION_MAX)
-    errors.description = `Use ${DESCRIPTION_MAX} characters or fewer.`
-  if (!wholeNumber(f.count)) errors.count = 'Enter a whole number, 1 or more.'
-  if (!wholeNumber(f.guests)) errors.guests = 'Enter a whole number, 1 or more.'
-  if (!wholeNumber(f.price)) errors.price = 'Enter a whole number, without the currency sign.'
-  return errors
-}
-
 function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: RoomFieldsProps) {
   const { save, saving } = useSaveRoom(room.branchId, isNew ? undefined : room.id)
   const leave = useConfirmDialog()
@@ -172,7 +146,9 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
   )
   // Checked live once Save has been tried, so a fixed field loses its error straight away.
   const [tried, setTried] = useState(false)
-  const errors: FieldErrors = tried ? validate({ name, description, count, guests, price }) : {}
+  const errors: RoomFieldErrors = tried
+    ? validateRoom({ name, description, count, guests, price })
+    : {}
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedAt, setSavedAt] = useState<string | null>(justSaved)
   const [failedAttempts, setFailedAttempts] = useState(0)
@@ -233,7 +209,7 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setSaveError(null)
-    const found = validate({ name, description, count, guests, price })
+    const found = validateRoom({ name, description, count, guests, price })
     setTried(true)
     if (Object.keys(found).length) {
       setFailedAttempts((n) => n + 1)

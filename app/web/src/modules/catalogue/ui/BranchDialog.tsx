@@ -4,22 +4,7 @@ import { useCities, useSaveBranch } from '../hooks/useBranches'
 import type { Branch, CountryCode } from '../services/catalogueService'
 import styles from './BranchDialog.module.css'
 import { countries } from './options'
-
-const NAME_MAX = 100
-const ADDRESS_MAX = 200
-
-type FieldErrors = Partial<Record<'name' | 'city' | 'address', string>>
-
-function validate(name: string, cityId: string, address: string): FieldErrors {
-  const found: FieldErrors = {}
-  if (!name.trim()) found.name = 'Enter the branch name.'
-  else if (name.trim().length > NAME_MAX) found.name = `Use ${NAME_MAX} characters or fewer.`
-  if (!cityId) found.city = 'Choose the city.'
-  if (!address.trim()) found.address = 'Enter the street address.'
-  else if (address.trim().length > ADDRESS_MAX)
-    found.address = `Use ${ADDRESS_MAX} characters or fewer.`
-  return found
-}
+import { NAME_MAX, validateBranch } from './rules'
 
 interface BranchDialogProps {
   open: boolean
@@ -86,14 +71,14 @@ function BranchFields({
     return () => el.removeEventListener('cancel', onCancel)
   }, [dialog, dirty, saving, onClose])
 
-  const errors = tried ? validate(name, cityId, address) : {}
+  const errors = tried ? validateBranch(name, cityId, address) : {}
   const currency = countries.find((c) => c.code === country)!.currency
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setSaveError(null)
     setTried(true)
-    const found = validate(name, cityId, address)
+    const found = validateBranch(name, cityId, address)
     if (Object.keys(found).length) {
       requestAnimationFrame(() =>
         formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
