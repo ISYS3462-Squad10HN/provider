@@ -70,8 +70,9 @@ p {
   margin: 0;
 }
 
+/* Text links are indigo; links that are names or quiet actions set their own colour. */
 a {
-  color: var(--sumi);
+  color: var(--brand-text);
   text-underline-offset: 3px;
 }
 

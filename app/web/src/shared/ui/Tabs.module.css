@@ -30,7 +30,7 @@
 .tab[aria-selected='true'] {
   color: var(--ink);
   font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--ink);
+  box-shadow: inset 0 -2px 0 var(--brand); /* text stays ink; the underline is indigo */
 }
 
 .tab:focus-visible {

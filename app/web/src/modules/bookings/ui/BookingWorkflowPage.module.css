@@ -64,6 +64,7 @@
 }
 
 .guest {
+  color: var(--ink);
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;

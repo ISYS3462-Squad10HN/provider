@@ -71,7 +71,7 @@
   padding: var(--space-2) 0;
 }
 
-/* Active: ink, bold, 2px underline under the word. */
+/* Active: ink, bold text; the stripe under it is indigo. */
 .active {
   color: var(--sumi);
   font-weight: 600;
@@ -86,7 +86,7 @@
   bottom: 1.25rem;
   height: 3px;
   border-radius: 2px;
-  background: var(--ink);
+  background: var(--brand);
 }
 
 .count {

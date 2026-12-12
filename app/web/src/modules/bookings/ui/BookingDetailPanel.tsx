@@ -174,7 +174,7 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
                 {booking.discount ? (
                   <>
                     <dt>Premium discount ({booking.discount.name})</dt>
-                    <dd className={styles.num}>
+                    <dd className={`${styles.num} ${styles.discount}`}>
                       −{formatMoney(booking.discount.amount, booking.currency)}
                     </dd>
                   </>

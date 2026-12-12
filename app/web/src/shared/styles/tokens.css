@@ -19,7 +19,7 @@
   --band: #f7f7f7; /* notice band, table hover, quiet fills */
   --soft: #f2f2f2; /* icon buttons, initials circles */
   --ink: #222222; /* main text, primary buttons: 15.9:1 on white */
-  --ink-2: #565656; /* secondary text: 7.3:1 on white, 6.8:1 on band */
+  --ink-2: #4a4a4a; /* secondary text: 8.9:1 on white, 8.3:1 on band (12 Dec: a step darker) */
   --line: #ebebeb; /* dividers */
   --row-line: #e3e3e3; /* lines between table rows: a little stronger than --line so long lists stay easy to follow */
   --line-strong: #dddddd; /* outlines of cards and menus */
@@ -42,7 +42,7 @@
   /* Small pictures on notices: neutral with one gold stripe (P4, 12 Dec), never indigo. */
   --pic-paper: #ffffff;
   --pic-edge: #d6d6d6;
-  --pic-strip: var(--gold-text); /* dark gold */
+  --pic-strip: var(--gold);
   --pic-dark: #222222; /* clock and rings */
   --pic-square: #ececec;
 

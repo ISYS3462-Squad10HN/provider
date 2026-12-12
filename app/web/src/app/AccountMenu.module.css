@@ -9,8 +9,8 @@
   place-items: center;
   border: 0;
   border-radius: 50%;
-  background: var(--ink);
-  color: var(--surface);
+  background: var(--brand-soft);
+  color: var(--brand-text);
   font: inherit;
   font-size: var(--type-caption);
   font-weight: 600;

@@ -52,7 +52,10 @@ tbody tr:last-child td {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 
-/* Selected: a 2px ink frame around the whole row (hover stays grey on other rows). */
+/*
+ * Selected: a 2px ink frame around the whole row (hover stays grey on other rows). Ink, not indigo, on
+ * purpose: the frame is large, and the eye should go to the details panel beside it.
+ */
 .selected {
   outline: 2px solid var(--ink);
   outline-offset: -2px;

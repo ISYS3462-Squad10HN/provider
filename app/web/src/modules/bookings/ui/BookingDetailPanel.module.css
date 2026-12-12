@@ -62,8 +62,13 @@
   stroke: var(--card);
 }
 
+/* Waiting for the provider: gold like the Pending count, with dark hands. */
 .waiting circle {
-  fill: var(--warning-mark);
+  fill: var(--gold);
+}
+
+.waiting path {
+  stroke: var(--on-gold);
 }
 
 .done circle {
@@ -254,4 +259,10 @@
   from {
     translate: 0 100%;
   }
+}
+
+/* The Premium discount is a Premium thing, so it takes the Premium gold. */
+.discount {
+  color: var(--gold-text);
+  font-weight: 600;
 }
