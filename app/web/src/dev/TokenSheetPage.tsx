@@ -1,13 +1,23 @@
+import { useState } from 'react'
 import {
   Alert,
   BrandLockup,
   Button,
-  Card,
+  CalendarPicture,
+  CopyButton,
+  IconButton,
   InlineNote,
-  StatusPill,
+  NoticeCard,
+  NorenMark,
+  SearchField,
+  SelectField,
+  Tabs,
+  TextAreaField,
   TextField,
   type ButtonVariant,
 } from '@/shared/ui'
+import room1 from './photos/room-1.jpg'
+import room2 from './photos/room-2.jpg'
 import { contrastRatio, tokenValue } from './contrast'
 import styles from './TokenSheetPage.module.css'
 
@@ -24,27 +34,46 @@ interface Swatch {
 
 const SWATCH_GROUPS: { title: string; swatches: Swatch[] }[] = [
   {
-    title: 'Page, cards and text',
+    title: 'Neutrals: page, text and lines',
     swatches: [
       { token: '--page', textOnChip: '--ink' },
       { token: '--band', textOnChip: '--ink' },
       { token: '--soft', textOnChip: '--ink' },
       { token: '--ink', on: '--page', need: 4.5, textOnChip: '--page' },
+      { token: '--ink-hover', textOnChip: '--page' },
       { token: '--ink-2', on: '--page', need: 4.5, textOnChip: '--page' },
       { token: '--line', textOnChip: '--ink' },
+      { token: '--row-line', textOnChip: '--ink' },
       { token: '--line-strong', textOnChip: '--ink' },
       { token: '--field', on: '--page', need: 3, textOnChip: '--page' },
     ],
   },
   {
-    title: 'Brand: indigo and gold',
+    title: 'Indigo: logo, main action, links, active markers',
     swatches: [
       { token: '--brand', textOnChip: '--on-brand' },
       { token: '--brand-hover', textOnChip: '--on-brand' },
+      { token: '--brand-pressed', textOnChip: '--on-brand' },
       { token: '--brand-text', on: '--page', need: 4.5, textOnChip: '--page' },
-      { token: '--brand-soft', textOnChip: '--ink' },
+      { token: '--brand-soft', textOnChip: '--brand-text' },
+    ],
+  },
+  {
+    title: 'Gold: counts and Premium',
+    swatches: [
       { token: '--gold', textOnChip: '--on-gold' },
+      { token: '--on-gold', on: '--gold', need: 4.5, textOnChip: '--gold' },
       { token: '--gold-text', on: '--page', need: 4.5, textOnChip: '--page' },
+    ],
+  },
+  {
+    title: 'Notice pictures (never indigo)',
+    swatches: [
+      { token: '--pic-paper', textOnChip: '--ink' },
+      { token: '--pic-edge', textOnChip: '--ink' },
+      { token: '--pic-strip', textOnChip: '--on-gold' },
+      { token: '--pic-square', textOnChip: '--ink' },
+      { token: '--pic-dark', textOnChip: '--page' },
     ],
   },
   {
@@ -60,23 +89,19 @@ function SwatchCard({ swatch }: { swatch: Swatch }) {
   // Read at render time: the stylesheet is loaded before the app renders.
   const hex = tokenValue(swatch.token)
   const ratio = swatch.on ? contrastRatio(hex, tokenValue(swatch.on)) : undefined
-  const values = { hex, ratio, chipText: swatch.textOnChip ? tokenValue(swatch.textOnChip) : '' }
-
-  const passes = values?.ratio === undefined || values.ratio >= (swatch.need ?? 0)
+  const chipText = swatch.textOnChip ? tokenValue(swatch.textOnChip) : ''
+  const passes = ratio === undefined || ratio >= (swatch.need ?? 0)
   return (
     <div className={styles.swatch}>
-      <div
-        className={styles.chip}
-        style={{ background: `var(${swatch.token})`, color: values?.chipText }}
-      >
+      <div className={styles.chip} style={{ background: `var(${swatch.token})`, color: chipText }}>
         Aa
       </div>
       <div className={styles.swatchText}>
         <code>{swatch.token}</code>
-        <span>{values?.hex}</span>
-        {values?.ratio !== undefined ? (
+        <span>{hex}</span>
+        {ratio !== undefined ? (
           <span className={passes ? styles.pass : styles.fail}>
-            {values.ratio.toFixed(2)}:1 on {swatch.on}{' '}
+            {ratio.toFixed(2)}:1 on {swatch.on}{' '}
             {passes ? `✓ (needs ${swatch.need})` : `✗ needs ${swatch.need}`}
           </span>
         ) : null}
@@ -90,26 +115,24 @@ interface Pair {
   bg: string
   need: number
   use: string
-  /** A pair shown on purpose because it fails: it must never be used. */
-  never?: boolean
 }
 
 const PAIRS: Pair[] = [
-  { fg: '--on-brand', bg: '--brand', need: 4.5, use: 'Label on the brand button, pending count' },
-  { fg: '--on-brand', bg: '--brand-hover', need: 4.5, use: 'Brand button, hovered' },
-  { fg: '--ink-2', bg: '--band', need: 4.5, use: 'Secondary text on the notice band' },
-  { fg: '--sumi', bg: '--muted', need: 4.5, use: 'Text on a hovered row' },
-  { fg: '--card', bg: '--info-mark', need: 3, use: 'Icon on a message (info)' },
-  { fg: '--card', bg: '--warning-mark', need: 3, use: 'Icon on a message (warning)' },
-  { fg: '--sumi-2', bg: '--muted', need: 4.5, use: 'Table header text' },
-  { fg: '--neutral-text', bg: '--card', need: 4.5, use: 'Ended statuses: Refunded, Cancelled' },
-  { fg: '--neutral-mark', bg: '--card', need: 3, use: 'Dot on ended statuses' },
+  { fg: '--on-brand', bg: '--brand', need: 4.5, use: 'Approve booking, Sign in' },
+  { fg: '--on-brand', bg: '--brand-hover', need: 4.5, use: 'Indigo button, hovered' },
+  { fg: '--brand-text', bg: '--page', need: 4.5, use: 'Text links (Renew)' },
+  { fg: '--brand-text', bg: '--brand-soft', need: 4.5, use: 'Initials in the account circle' },
+  { fg: '--on-gold', bg: '--gold', need: 4.5, use: 'Pending count, waiting clock hands' },
+  { fg: '--gold-text', bg: '--page', need: 4.5, use: 'Premium label and discount' },
+  { fg: '--gold-text', bg: '--band', need: 4.5, use: 'Premium on a hovered row' },
+  { fg: '--ink-2', bg: '--band', need: 4.5, use: 'Secondary text in the status block' },
+  { fg: '--ink', bg: '--band', need: 4.5, use: 'Text on a hovered row' },
+  { fg: '--error-text', bg: '--error-soft', need: 4.5, use: 'Refund failed status block' },
 ]
 
 function PairCard({ pair }: { pair: Pair }) {
   const ratio = contrastRatio(tokenValue(pair.fg), tokenValue(pair.bg))
   const passes = ratio >= pair.need
-  const ok = pair.never ? !passes : passes
   return (
     <div className={styles.swatch}>
       <div
@@ -122,13 +145,8 @@ function PairCard({ pair }: { pair: Pair }) {
         <code>
           {pair.fg} on {pair.bg}
         </code>
-        <span className={ok ? styles.pass : styles.fail}>
-          {ratio.toFixed(2)}:1{' '}
-          {pair.never
-            ? `✗ never use (needs ${pair.need})`
-            : passes
-              ? `✓ (needs ${pair.need})`
-              : `✗ needs ${pair.need}`}
+        <span className={passes ? styles.pass : styles.fail}>
+          {ratio.toFixed(2)}:1 {passes ? `✓ (needs ${pair.need})` : `✗ needs ${pair.need}`}
         </span>
       </div>
     </div>
@@ -136,45 +154,77 @@ function PairCard({ pair }: { pair: Pair }) {
 }
 
 const TYPE_SAMPLES = [
-  { token: 'type-h1', el: <h1>Bookings</h1> },
-  { token: 'type-h2', el: <h2>Aiko Tanaka</h2> },
-  { token: 'type-h3 (section label)', el: <h3>Money</h3> },
-  { token: 'type-body', el: <p>The held payment is released to you and the customer is told.</p> },
+  { token: 'type-h1 32/700', el: <h1>Bookings</h1> },
+  { token: 'type-h2 22/700', el: <h2>Aiko Tanaka</h2> },
+  { token: 'type-h3 18/600', el: <h3>Booking details</h3> },
   {
-    token: 'type-body-sm (tables)',
-    el: <p className={styles.bodySm}>Osaka Namba · Deluxe twin × 1 · ¥43,200 · ₩412,000</p>,
+    token: 'type-body 15/400',
+    el: <p>¥43,200 is held. Approve to receive it, or cancel to refund the guest.</p>,
   },
+  { token: 'type-body-sm 14', el: <p className={styles.bodySm}>Osaka Namba, Deluxe twin ×2</p> },
   {
     token: 'Japanese and Korean data',
-    el: (
-      <p className={styles.bodySm}>
-        田中 愛子 · 大阪難波 · デラックスツイン × 1 &nbsp;|&nbsp; 김민준 · 서울 강남 · 스탠다드 더블
-        × 2
-      </p>
-    ),
+    el: <p className={styles.bodySm}>田中 愛子, 大阪難波, デラックスツイン / 김민준, 서울 강남</p>,
   },
-  { token: 'type-h2 with Japanese', el: <h2>田中 愛子 (Aiko Tanaka)</h2> },
-  { token: 'type-h2 with Korean', el: <h2>김민준 (Kim Min-jun)</h2> },
-  { token: 'type-caption (hints)', el: <p className={styles.caption}>3 nights · 2 adults</p> },
+  { token: 'type-caption 13', el: <p className={styles.caption}>3 nights, 2 adults</p> },
   {
-    token: 'type-mono (IDs)',
+    token: 'mono 13 (IDs)',
     el: <p className={styles.mono}>bkg-88990011-2233-4455-6677-8899aabbccdd</p>,
   },
 ]
 
-const VARIANTS: { variant: ButtonVariant; label: string }[] = [
-  { variant: 'accent', label: 'Approve booking' },
-  { variant: 'primary', label: 'Save room' },
-  { variant: 'secondary', label: 'Cancel booking' },
-  { variant: 'danger', label: 'Archive room' },
-  { variant: 'ghost', label: 'Archive' },
+const VARIANTS: { variant: ButtonVariant; label: string; use: string }[] = [
+  { variant: 'accent', label: 'Approve booking', use: 'the one main action (indigo)' },
+  { variant: 'primary', label: 'Save room', use: 'saving own data (ink)' },
+  { variant: 'secondary', label: 'Not now', use: 'the other choice in a pair' },
+  { variant: 'danger', label: 'Cancel booking', use: 'undoes money or removes' },
+  { variant: 'ghost', label: 'Cancel', use: 'minor actions' },
 ]
 
+const STATUS_BLOCKS = [
+  {
+    tone: 'waiting',
+    path: 'M12 7v5l3 2',
+    title: 'Waiting for your approval',
+    detail: '¥43,200 is held. Approve to receive it, or cancel to refund the guest.',
+  },
+  {
+    tone: 'done',
+    path: 'm7.5 12.5 3 3 6-6.5',
+    title: 'Confirmed 12 Jan 2027',
+    detail: '¥43,200 paid to you.',
+  },
+  {
+    tone: 'ended',
+    path: 'M8.5 8.5l7 7M15.5 8.5l-7 7',
+    title: 'Cancelled by the guest 10 Jan 2027',
+    detail: '¥31,600 refunded to the guest.',
+  },
+  {
+    tone: 'problem',
+    path: 'M12 7.5v5.5M12 16.5v.01',
+    title: 'Cancelled by you 9 Jan 2027',
+    detail: 'Refund of ¥75,600 failed: the card has expired.',
+  },
+] as const
+
+type DemoTab = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'ARCHIVED'
+
 export function TokenSheetPage() {
+  const [tab, setTab] = useState<DemoTab>('PENDING')
+
   return (
     <div className={styles.page}>
       <div className={styles.bar}>
         <BrandLockup />
+        <span className={styles.navDemo}>
+          <span className={styles.navActive}>Bookings</span>
+          <span className={styles.count}>4</span>
+          <span className={styles.navOther}>Branches and rooms</span>
+        </span>
+        <span className={styles.avatar} aria-hidden="true">
+          SS
+        </span>
       </div>
 
       <main className={styles.main}>
@@ -183,15 +233,30 @@ export function TokenSheetPage() {
           <p className={styles.intro}>
             Every design token and shared component in one place. Colours and contrast ratios are
             read from the live CSS, so this page shows what the app really uses. Development only.
+            Rules: DESIGN.md §2 (colour), §5 (shape), §8 (components).
           </p>
         </header>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Logo</h2>
+            <span>
+              Noren on a gold rod + &quot;roomscanner&quot;; &quot;Providers&quot; hangs under the
+              name and takes no layout space.
+            </span>
+          </div>
+          <div className={styles.logoRow}>
+            <BrandLockup />
+            <BrandLockup size="large" />
+            <NorenMark size={32} label="RoomScanner" />
+            <NorenMark size={16} label="RoomScanner" />
+          </div>
+        </section>
 
         <section id="colours" className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>Colours</h2>
-            <span>
-              Direction v2: white pages, indigo and gold brand. Ratios checked against WCAG 2.1 AA.
-            </span>
+            <span>White pages, indigo and gold brand. Ratios checked against WCAG 2.1 AA.</span>
           </div>
           {SWATCH_GROUPS.map((group) => (
             <div key={group.title} className={styles.section}>
@@ -213,10 +278,39 @@ export function TokenSheetPage() {
           </div>
         </section>
 
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Shape and depth</h2>
+            <span>Soft shadows for objects on the page; no boxes around form sections.</span>
+          </div>
+          <div className={styles.shapes}>
+            <div className={`${styles.shape} ${styles.shadowCard}`}>
+              <code>--shadow-card</code>
+              <span>panel, notices, sign-in card, phone list cards; radius 16</span>
+            </div>
+            <div className={`${styles.shape} ${styles.shadowBar}`}>
+              <code>--shadow-bar</code>
+              <span>under the white top bar, its only separation</span>
+            </div>
+            <div className={`${styles.shape} ${styles.shadowFloat}`}>
+              <code>--shadow-float</code>
+              <span>dialogs, menus, slide-over panel, bottom sheet</span>
+            </div>
+          </div>
+          <div className={styles.row}>
+            <span className={`${styles.radius} ${styles.r8}`}>--radius-sm 8</span>
+            <span className={`${styles.radius} ${styles.r12}`}>--radius 12</span>
+            <span className={`${styles.radius} ${styles.r16}`}>--radius-lg 16</span>
+            <span className={`${styles.radius} ${styles.rPill}`}>--radius-pill</span>
+          </div>
+        </section>
+
         <section id="type" className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>Type</h2>
-            <span>Zen Kaku Gothic New 900 headings · IBM Plex Sans body · IBM Plex Mono IDs</span>
+            <span>
+              Plus Jakarta Sans for everything; Noto Sans JP / KR for data; IBM Plex Mono IDs
+            </span>
           </div>
           {TYPE_SAMPLES.map((t) => (
             <div key={t.token} className={styles.typeRow}>
@@ -229,107 +323,160 @@ export function TokenSheetPage() {
         <section id="buttons" className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>Buttons</h2>
-            <span>Persimmon only for the one main action in view. Tab to see the focus ring.</span>
+            <span>
+              Working screens: indigo only for the one main action in view. Full-page messages: by
+              tone (below). Tab to see the focus ring.
+            </span>
           </div>
-          <Card>
-            <div className={styles.section}>
-              {[
-                { name: 'Default' },
-                { name: 'Disabled', disabled: true },
-                { name: 'Busy', busy: true },
-              ].map((state) => (
-                <div key={state.name} className={styles.row}>
-                  <span className={styles.stateLabel}>{state.name}</span>
-                  {VARIANTS.map((v) => (
-                    <Button
-                      key={v.variant}
-                      variant={v.variant}
-                      disabled={state.disabled}
-                      busy={state.busy}
-                    >
-                      {v.label}
-                    </Button>
-                  ))}
-                </div>
-              ))}
-              <div className={styles.row}>
-                <span className={styles.stateLabel}>Small</span>
-                {VARIANTS.map((v) => (
-                  <Button key={v.variant} variant={v.variant} size="small">
-                    {v.label}
-                  </Button>
-                ))}
+          <div className={styles.section}>
+            {VARIANTS.map((v) => (
+              <div key={v.variant} className={styles.row}>
+                <span className={styles.stateLabel}>
+                  <code>{v.variant}</code> {v.use}
+                </span>
+                <Button variant={v.variant}>{v.label}</Button>
+                <Button variant={v.variant} disabled>
+                  {v.label}
+                </Button>
+                <Button variant={v.variant} busy>
+                  {v.label}
+                </Button>
               </div>
+            ))}
+            <div className={styles.row}>
+              <span className={styles.stateLabel}>Icon buttons</span>
+              <IconButton label="Close" icon="close" />
+              <CopyButton value="bkg-88990011" label="Copy booking ID" />
+              <a href="#buttons">A text link</a>
             </div>
-          </Card>
+          </div>
         </section>
 
         <section id="fields" className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>Fields</h2>
-            <span>Errors show a symbol and words, not colour alone.</span>
+            <span>48px controls. Errors show a symbol and words, not colour alone.</span>
           </div>
-          <Card>
-            <div className={styles.grid3}>
-              <TextField label="Room name" defaultValue="Deluxe twin" />
-              <TextField
-                label="Price per night (JPY)"
-                defaultValue="16,000"
-                hint="Before any Premium discount"
-              />
-              <TextField
-                label="Email"
-                defaultValue="reception@"
-                error="Enter an email like name@example.com"
-              />
-              <TextField
-                label="Country of residence"
-                defaultValue="Japan"
-                disabled
-                hint="Change it in Profile"
-              />
-              <TextField label="Search" placeholder="Search guest name or booking ID" />
-            </div>
-          </Card>
+          <div className={styles.grid3}>
+            <TextField label="Room name" defaultValue="Deluxe twin" />
+            <TextField
+              label="Email"
+              defaultValue="reception@"
+              error="Enter an email like name@example.com"
+            />
+            <TextField label="Country of residence" defaultValue="Japan" disabled />
+            <SelectField label="Bed type" defaultValue="single">
+              <option value="single">Single beds</option>
+              <option value="double">Double bed</option>
+            </SelectField>
+            <SearchField label="Search bookings" placeholder="Search guest name or booking ID" />
+            <TextAreaField
+              label="Description (optional)"
+              defaultValue="Quiet room on a high floor."
+            />
+            <label className={styles.check}>
+              <input type="checkbox" defaultChecked /> Show this room on partner booking sites
+            </label>
+          </div>
         </section>
 
         <section className={styles.section}>
           <div className={styles.sectionHead}>
-            <h2>Status and messages</h2>
-            <span>
-              Quiet: an ink word with a coloured dot; only failures turn red. Messages are white
-              with a coloured icon. A save is confirmed next to its button.
-            </span>
+            <h2>Status tabs</h2>
+            <span>Ink text, indigo underline; a gold count only on Pending.</span>
+          </div>
+          <Tabs<DemoTab>
+            label="Booking status"
+            panelId="demo-panel"
+            value={tab}
+            onChange={setTab}
+            items={[
+              { id: 'PENDING', label: 'Pending', count: 4 },
+              { id: 'CONFIRMED', label: 'Confirmed' },
+              { id: 'CANCELLED', label: 'Cancelled' },
+              { id: 'ARCHIVED', label: 'Archived' },
+            ]}
+          />
+          <div id="demo-panel" role="tabpanel" className={styles.caption}>
+            Showing: {tab.toLowerCase()}
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Notices and messages</h2>
+            <span>Notices carry a small picture; messages are white with a coloured icon.</span>
           </div>
           <div className={styles.row}>
-            <StatusPill tone="warning">Pending approval</StatusPill>
-            <StatusPill tone="info">Payment held</StatusPill>
-            <StatusPill tone="success">Released to you</StatusPill>
-            <StatusPill tone="warning">Refund pending</StatusPill>
-            <StatusPill tone="error">Refund failed</StatusPill>
-            <StatusPill tone="neutral">Refunded</StatusPill>
-            <StatusPill tone="neutral">Cancelled by customer</StatusPill>
-            <StatusPill tone="success">Confirmed</StatusPill>
-          </div>
-          <div className={styles.section}>
-            <Alert tone="info">Asking the Customer Portal for your latest ratings…</Alert>
-            <div className={styles.row}>
-              <Button>Save changes</Button>
-              <InlineNote>Saved just now</InlineNote>
-            </div>
-            <Alert tone="warning" action={<Button size="small">Renew</Button>}>
-              Your partner network listing ends on 11 Dec 2026 (in 2 days).
-            </Alert>
-            <Alert
-              tone="error"
-              action={
-                <Button size="small" variant="secondary">
-                  Try again
-                </Button>
-              }
+            <NoticeCard
+              tone="warning"
+              picture={<CalendarPicture />}
+              title="Partner network ends in 12 days"
+              action={<a href="#notices">Renew</a>}
             >
-              Couldn't load bookings.
-            </Alert>
+              Your rooms leave partner booking sites when it ends.
+            </NoticeCard>
+            <NoticeCard title="Add your first branch" action={<a href="#notices">Add branch</a>}>
+              Guests can book once a branch has rooms.
+            </NoticeCard>
+          </div>
+          <Alert tone="info">Asking the Customer Portal for your latest ratings…</Alert>
+          <Alert
+            tone="error"
+            action={
+              <Button size="small" variant="secondary">
+                Try again
+              </Button>
+            }
+          >
+            Couldn&apos;t load bookings.
+          </Alert>
+          <div className={styles.row}>
+            <Button>Save changes</Button>
+            <InlineNote>Saved just now</InlineNote>
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Full-page messages</h2>
+            <span>
+              One button, coloured by tone: good news or a next step is indigo; something went wrong
+              or nothing happened is black.
+            </span>
+          </div>
+          <div className={styles.messages}>
+            <div className={styles.message}>
+              <b>Partner network is on</b>
+              <span>Paid $200.00. Your rooms show on partner booking sites until 12 Dec 2027.</span>
+              <Button variant="accent">Back to Partner network</Button>
+            </div>
+            <div className={styles.message}>
+              <b>Payment cancelled</b>
+              <span>Nothing was charged. You can subscribe any time.</span>
+              <Button variant="primary">Back to Partner network</Button>
+            </div>
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Booking status block</h2>
+            <span>One block per booking: icon, title, one sentence with the money.</span>
+          </div>
+          <div className={styles.statusGrid}>
+            {STATUS_BLOCKS.map((s) => (
+              <div key={s.tone} className={`${styles.statusBlock} ${styles[s.tone]}`}>
+                <svg className={styles.statusIcon} viewBox="0 0 24 24" width="24" height="24">
+                  <circle cx="12" cy="12" r="11" />
+                  <path d={s.path} />
+                </svg>
+                <span>
+                  <b>{s.title}</b>
+                  <span className={styles.statusDetail}>{s.detail}</span>
+                </span>
+              </div>
+            ))}
           </div>
         </section>
 
@@ -337,54 +484,73 @@ export function TokenSheetPage() {
           <div className={styles.sectionHead}>
             <h2>Table</h2>
             <span>
-              Selected row: white with an ink frame. Hover: grey. Names may be in kanji, kana or
-              Hangul.
+              Row lines; hover grey; selected row an ink frame (not indigo, on purpose). Room cover
+              photo beside the room; a grey box when there is none.
             </span>
           </div>
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Booking ID</th>
                 <th>Guest</th>
-                <th>Branch · room</th>
-                <th>Stay</th>
+                <th>Branch</th>
+                <th>Room</th>
+                <th>Dates</th>
                 <th className={styles.num}>Total</th>
               </tr>
             </thead>
             <tbody>
               <tr className={styles.selected}>
-                <td className={styles.mono}>…aabbccdd</td>
                 <td>
-                  <b>Aiko Tanaka</b>
-                  <div className={styles.sub}>Premium member</div>
+                  <span className={styles.guest}>
+                    <span className={styles.initials}>AT</span>
+                    <span>
+                      <b>Aiko Tanaka</b>
+                      <span className={styles.premium}>Premium</span>
+                    </span>
+                  </span>
                 </td>
-                <td>Osaka Namba · Deluxe twin × 1</td>
+                <td>Osaka Namba</td>
                 <td>
-                  12–15 Jan 2027<div className={styles.sub}>3 nights · 2 adults</div>
+                  <span className={styles.room}>
+                    <img className={styles.photo} src={room1} alt="" />
+                    Deluxe twin
+                  </span>
                 </td>
+                <td>12 – 15 Jan 2027</td>
                 <td className={styles.num}>¥43,200</td>
               </tr>
               <tr className={styles.hover}>
-                <td className={styles.mono}>…0e9a1956</td>
                 <td>
-                  <b>佐藤 春樹</b>
-                  <div className={styles.sub}>Sato Haruki · hover</div>
+                  <span className={styles.guest}>
+                    <span className={styles.initials}>佐</span>
+                    <b>佐藤 春樹 (hover)</b>
+                  </span>
                 </td>
-                <td>京都祇園 · 和室 × 1</td>
+                <td>Kyoto Gion</td>
                 <td>
-                  2–4 Feb 2027<div className={styles.sub}>2 nights · 1 adult</div>
+                  <span className={styles.room}>
+                    <img className={styles.photo} src={room2} alt="" />
+                    和室
+                  </span>
                 </td>
+                <td>2 – 4 Feb 2027</td>
                 <td className={styles.num}>¥31,600</td>
               </tr>
               <tr>
-                <td className={styles.mono}>…7a8b3307</td>
                 <td>
-                  <b>Kim Min-jun</b>
+                  <span className={styles.guest}>
+                    <span className={styles.initials}>KM</span>
+                    <b>Kim Min-jun</b>
+                  </span>
                 </td>
-                <td>Seoul Gangnam · Standard double × 2</td>
+                <td>Seoul Gangnam</td>
                 <td>
-                  18–20 Jan 2027<div className={styles.sub}>2 nights · 3 adults, 1 child</div>
+                  <span className={styles.room}>
+                    <span className={styles.photo} aria-hidden="true" />
+                    Standard double ×2
+                  </span>
                 </td>
+                <td>18 – 20 Jan 2027</td>
                 <td className={styles.num}>₩412,000</td>
               </tr>
             </tbody>
@@ -394,15 +560,12 @@ export function TokenSheetPage() {
         <section className={styles.section}>
           <div className={styles.sectionHead}>
             <h2>Dialog</h2>
-            <span>Floating surfaces are the only things with a shadow.</span>
+            <span>Floats above the page with --shadow-float; the confirm repeats the verb.</span>
           </div>
           <div className={styles.dialogStage}>
             <div className={styles.dialog} role="presentation">
               <h2>Approve booking for Aiko Tanaka?</h2>
-              <p>
-                Deluxe twin × 1, 12–15 Jan 2027. The held ¥43,200 is released to you and the
-                customer is told.
-              </p>
+              <p>Deluxe twin, 12 – 15 Jan 2027. The held ¥43,200 is paid to you.</p>
               <div className={styles.dialogActions}>
                 <Button variant="secondary">Not now</Button>
                 <Button variant="accent">Approve booking</Button>

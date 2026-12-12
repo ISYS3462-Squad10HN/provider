@@ -227,7 +227,6 @@ function RoomFields({ room, packages, partnerNetworkActive, branchPath }: RoomFi
         <section className={styles.section} aria-labelledby="room-details">
           <h2 id="room-details">Details</h2>
           <TextField
-            className={styles.wide}
             label="Room name"
             value={name}
             counter={NAME_MAX}
@@ -236,7 +235,6 @@ function RoomFields({ room, packages, partnerNetworkActive, branchPath }: RoomFi
             required
           />
           <TextAreaField
-            className={styles.wide}
             label="Description (optional)"
             value={description}
             counter={DESCRIPTION_MAX}

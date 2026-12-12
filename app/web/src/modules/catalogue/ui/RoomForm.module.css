@@ -68,10 +68,6 @@
   gap: var(--space-4) var(--space-5);
 }
 
-.wide {
-  max-width: 36rem;
-}
-
 .narrow {
   max-width: 20rem;
 }
