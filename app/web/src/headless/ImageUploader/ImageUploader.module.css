@@ -115,11 +115,11 @@
   place-items: center;
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.92);
+  background: var(--on-photo);
   color: var(--sumi);
   font-size: var(--type-caption);
   cursor: pointer;
-  box-shadow: 0 1px 3px rgb(21 21 20 / 0.2);
+  box-shadow: var(--shadow-on-photo);
 }
 
 .tools button:disabled {
