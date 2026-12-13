@@ -21,6 +21,11 @@ the browser console, then reload:
 - `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no branches, rooms or packages.
 - `sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'ending' | 'expired')` and
   `sessionStorage.removeItem('mock-partner-network')`: Partner network states.
+- `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (email read-only, no password).
+- `sessionStorage.setItem('mock-latency', '4000')`: every answer takes 4 s, to look at loading states.
+- `sessionStorage.setItem('mock-fail', '/providers/me')`: the profile fails to load, to look at the error state.
+- On Profile, the email `taken@sakurastay.jp` gets the "already used" answer; the current password for Change
+  password is the demo password.
 
 Checks (CI runs the same on every push to `main`, `develop`, `feat/**` and on pull requests, see
 `.github/workflows/web.yml`):
@@ -53,7 +58,7 @@ page (pages/)  →  screen (modules/<m>/ui)  →  hook (modules/<m>/hooks)  → 
 ```
 src/
   main.tsx        Starts the app (and the sample backend in mock mode)
-  app/            Shell: top bar, menu, account menu, renewal notice, sign-in guard, routes, providers
+  app/            Shell: top bar, menu, account menu, renewal notice, sign-in guard (keeps the full address), routes, providers
   pages/          One file per route; places a module's screen
   modules/        One folder per feature, each with ui/ hooks/ services/ and an index.ts (its public parts)
   headless/       Reusable behaviour (a hook) with a default look; never calls the backend
@@ -106,7 +111,7 @@ Each is a hook with the behaviour plus a default component with our look; screen
 
 | Component | Behaviour |
 |---|---|
-| `PagedTable` | Loads pages by cursor (`{ items, nextCursor }`), loads more at the end of the list; table on wide screens, cards on phones |
+| `PagedTable` | Loads pages by cursor (`{ items, nextCursor }`), loads more at the end of the list; after a failed next page it stops loading on scroll and offers Try again under the rows; table on wide screens, cards on phones |
 | `ConfirmDialog` | Open, wait while the action runs, keep the error if it fails; native `<dialog>` |
 | `MultiSelect` | Filter, toggle, select all / clear; the caller keeps the chosen values |
 | `ImageUploader` | Pick, drag to order, cover, descriptions, size and type limits; `replace` for one-image use (the profile logo draws its own tile with the hook) |
@@ -138,6 +143,11 @@ Each is a hook with the behaviour plus a default component with our look; screen
 - Cancel in a form is the underlined `ghost` button; leaving with unsaved typing asks "Discard your changes?".
 - Every status is a mark and a word; every notice, full-page message and empty state has a picture.
 - Every screen has its loading, empty and error states; errors say what to do next, and keep what was typed.
-- Text links in a sentence keep the text's weight; links that are the action are semi-bold.
+- Text links in a sentence keep the text's weight; links that are the action are semi-bold; links to another page
+  in the app are `PageLink` (chevron), links that leave the app show the new-tab icon.
+- One kind of action, one kind of control: a new kind gets a named type (in `shared/ui` and on the token sheet)
+  before it is used.
+- Where you are: indigo (word plus stripe) in the top bar, menus and status tabs; hover shows a grey stripe there.
+  Borderless buttons hover with one grey fill (`--hover-fill`).
 - Small targets grow to 44px on touch screens; fields use 16px text so phones don't zoom.
 - Styles live next to their component in `Name.module.css` (CSS Modules).

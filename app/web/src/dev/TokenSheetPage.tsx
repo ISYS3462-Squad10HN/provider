@@ -213,7 +213,7 @@ const SHAPES: Shape[] = [
   { fg: '--field', bg: '--page', use: 'Field border (where to type)' },
   { fg: '--field-focus', bg: '--page', use: 'Field border while typing' },
   { fg: '--ring', bg: '--page', use: 'Keyboard focus ring' },
-  { fg: '--brand', bg: '--page', use: 'Indigo button, menu stripe, tab underline' },
+  { fg: '--brand', bg: '--page', use: 'Indigo button, where-you-are stripes, tab underline' },
   { fg: '--ink', bg: '--page', use: 'Outline button, selected row, checkbox' },
   { fg: '--error-text', bg: '--page', use: 'Red outline button' },
   { fg: '--error-mark', bg: '--page', use: 'Field border with an error' },
@@ -1267,8 +1267,13 @@ export function TokenSheetPage() {
 
         <section className={styles.section}>
           <div className={styles.sectionHead}>
-            <h2>Status tabs</h2>
-            <span>Ink text, indigo underline; a gold count only on Pending.</span>
+            <h2>Status tabs and where you are</h2>
+            <span>
+              Indigo word and underline on the tab you are on, a grey underline on hover (try it); a
+              gold count only on Pending. The top-bar tabs work the same way, and the phone and
+              account menus use a stripe on the left; Sign out (an action) hovers with a grey fill
+              and its arrow steps out.
+            </span>
           </div>
           <Tabs<DemoTab>
             label="Booking status"
