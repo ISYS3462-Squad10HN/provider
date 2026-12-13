@@ -27,7 +27,7 @@ html {
   font-size: 100%;
   line-height: 1.5;
   color: var(--sumi);
-  background: var(--hanji);
+  background: var(--page);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -90,7 +90,7 @@ samp {
 }
 
 ::selection {
-  background: var(--persimmon-soft);
+  background: var(--brand-soft);
 }
 
 input[type='checkbox'],

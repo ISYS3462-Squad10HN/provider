@@ -6,7 +6,7 @@ export interface ConfirmOptions {
   confirmLabel?: string
   cancelLabel?: string
   danger?: boolean
-  /** The confirm button is the screen's main action (approving a booking, paying): persimmon. */
+  /** The confirm button is the screen's main action (approving a booking, paying): indigo. */
   accent?: boolean
   onConfirm: () => Promise<unknown> | void
   /** Runs when the dialog is dismissed without confirming. */

@@ -1,12 +1,6 @@
 /*
  * Design tokens: the only place colours, fonts, sizes and timings are written.
  * Components use these variables, never raw values.
- * Palette "Sumi frame": neutral grey page, dark ink sidebar, one persimmon accent.
- * Contrast ratios (WCAG 2.1) are noted where text sits on a surface.
- */
-/*
- * Design tokens: the only place colours, fonts, sizes and timings are written.
- * Components use these variables, never raw values.
  * Direction v2 (11 Dec 2026): white pages, generous spacing, soft cards.
  * Brand (12 Dec 2026): indigo and gold (aizome and kin), indigo for the logo and main actions, gold for counts
  * and Premium.
@@ -48,22 +42,13 @@
   --pic-dark: #222222; /* clock and rings */
   --pic-square: #ececec;
 
-  /* Older names, kept so components move over one by one. */
-  --hanji: var(--page);
+  /* Older names still used by many components (same values as the names they point at). */
   --card: var(--surface);
   --muted: var(--band);
   --sumi: var(--ink);
   --sumi-2: var(--ink-2);
   --border: var(--line-strong);
   --input: var(--field);
-  --persimmon: var(--brand);
-  --persimmon-hover: var(--brand-hover);
-  --persimmon-pressed: var(--brand-pressed);
-  --persimmon-fg: var(--on-brand);
-  --persimmon-text: var(--brand-text);
-  --persimmon-soft: var(--brand-soft);
-  --persimmon-paper: #ffffff;
-  --seal: var(--brand);
 
   /* Semantic sets: soft fill / text / mark. Text passes 4.5:1 on its fill. */
   --success-soft: #dcf2e3;

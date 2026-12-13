@@ -74,7 +74,7 @@ tbody tr:last-child td {
   display: block;
   height: 1.25rem;
   border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--muted), var(--hanji), var(--muted));
+  background: linear-gradient(90deg, var(--muted), var(--page), var(--muted));
   background-size: 200% 100%;
   animation: shimmer 1.2s infinite;
 }

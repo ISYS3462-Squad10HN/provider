@@ -43,16 +43,16 @@
 
 /* The one main action in view: brand indigo with white text (8.0:1). */
 .accent {
-  background: var(--persimmon);
-  color: var(--persimmon-fg);
+  background: var(--brand);
+  color: var(--on-brand);
 }
 
 .accent:hover:not(:disabled) {
-  background: var(--persimmon-hover);
+  background: var(--brand-hover);
 }
 
 .accent:active:not(:disabled) {
-  background: var(--persimmon-pressed);
+  background: var(--brand-pressed);
 }
 
 /* Other primary actions: ink. */

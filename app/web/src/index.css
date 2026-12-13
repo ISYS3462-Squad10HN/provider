@@ -1,29 +1,11 @@
-/* Theme */
 /*
- * Screen styles not yet moved into CSS Modules (they move feature by feature).
- * The old variable names below now point at the design tokens in shared/styles/tokens.css.
+ * The few global helpers that are not CSS Modules: screen-reader text, the page loading line, the sign-in page
+ * frame and the native <dialog> look shared by every dialog. Everything else lives in *.module.css next to its
+ * component; all values come from shared/styles/tokens.css.
  */
-:root {
-  --c-bg: var(--hanji);
-  --c-surface: var(--card);
-  --c-text: var(--sumi);
-  --c-muted: var(--sumi-2);
-  --c-border: var(--border);
-  --c-primary: var(--sumi);
-  --c-danger: var(--error-text);
-  --c-danger-bg: var(--error-soft);
-  --c-success: var(--success-text);
-  --c-success-bg: var(--success-soft);
-  --c-info-bg: var(--info-soft);
-  --c-focus: var(--ring);
-  --radius: 8px;
-  --space: var(--space-4);
-  --nav-width: var(--sidebar-width);
-  --header-height: 3.5rem;
-}
 
 .muted {
-  color: var(--c-muted);
+  color: var(--sumi-2);
 }
 
 .sr-only {
@@ -35,34 +17,11 @@
   white-space: nowrap;
 }
 
-/* Buttons, fields, cards and alerts: shared/ui/*.module.css */
-.link-button {
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--c-primary);
-  font: inherit;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.field__input {
-  min-height: 2.5rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius);
-  font: inherit;
-}
-
-.field__input[aria-invalid='true'] {
-  border-color: var(--c-danger);
-}
-
 .page-loading {
   display: grid;
   place-items: center;
   min-height: 50vh;
-  color: var(--c-muted);
+  color: var(--sumi-2);
 }
 
 /* Sign-in and register */
@@ -78,8 +37,8 @@
   max-width: 26rem;
   display: grid;
   gap: var(--space);
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: calc(var(--space) * 2);
 }
@@ -87,20 +46,6 @@
 .auth-form h1,
 .auth-form p {
   margin: 0;
-}
-
-.divider {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--c-muted);
-}
-
-.divider::before,
-.divider::after {
-  content: '';
-  flex: 1;
-  border-top: 1px solid var(--c-border);
 }
 
 /* ConfirmDialog default look */

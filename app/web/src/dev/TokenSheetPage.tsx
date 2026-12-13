@@ -1008,7 +1008,8 @@ export function TokenSheetPage() {
           <div className={styles.sectionHead}>
             <h2>Type</h2>
             <span>
-              Plus Jakarta Sans for everything; Noto Sans JP / KR for data; IBM Plex Mono IDs
+              Plus Jakarta Sans for everything; Noto Sans JP / KR for Japanese and Korean names; IBM
+              Plex Mono for booking IDs
             </span>
           </div>
           {TYPE_SAMPLES.map((t) => (
