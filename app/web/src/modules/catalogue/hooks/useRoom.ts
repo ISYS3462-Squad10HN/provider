@@ -1,21 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PickedImage } from '@/headless/ImageUploader'
 import { HttpError } from '@/shared/http/httpClient'
+import { useActivePackages } from '@/modules/discounts'
 import { usePartnerNetwork } from '@/modules/subscription'
 import { catalogueService, type Room, type RoomUpdate } from '../services/catalogueService'
 import { branchKeys } from './useBranches'
 
 export const catalogueKeys = {
   room: (branchId: string, roomId: string) => ['catalogue', 'room', branchId, roomId] as const,
-  discountPackages: ['discounts', 'packages'] as const,
 }
 
 /** What the room form offers besides the room itself: discount packages and the partner switch. */
 export function useRoomOptions() {
-  const packages = useQuery({
-    queryKey: catalogueKeys.discountPackages,
-    queryFn: catalogueService.discountPackages,
-  })
+  // Packages belong to the discounts module (W-07); the room form only picks one.
+  const packages = useActivePackages()
   const partnerNetwork = usePartnerNetwork()
   return {
     packages: packages.data ?? [],

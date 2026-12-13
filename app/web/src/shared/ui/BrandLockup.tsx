@@ -1,6 +1,5 @@
 import styles from './BrandLockup.module.css'
 import { NorenMark } from './NorenMark'
-import { ProvidersWord } from './ProvidersWord'
 
 interface BrandLockupProps {
   size?: 'small' | 'large'
@@ -10,7 +9,7 @@ interface BrandLockupProps {
 
 /**
  * The name as it appears everywhere: the noren mark and "roomscanner" on one line, with "Providers"
- * under them at the right end.
+ * under the name, starting where the name starts (round 22 option I, like Booking.com's "Partner Hub").
  */
 export function BrandLockup({ size = 'small', tone = 'colour' }: BrandLockupProps) {
   return (
@@ -25,9 +24,11 @@ export function BrandLockup({ size = 'small', tone = 'colour' }: BrandLockupProp
     >
       <span className={styles.logo}>
         <NorenMark size={size === 'large' ? 22 : 19} tone={tone} />
-        <span className={styles.name}>roomscanner</span>
+        <span className={styles.nameWrap}>
+          <span className={styles.name}>roomscanner</span>
+          <span className={styles.sub}>Providers</span>
+        </span>
       </span>
-      <ProvidersWord className={styles.sub} />
     </span>
   )
 }

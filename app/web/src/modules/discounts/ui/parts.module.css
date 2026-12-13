@@ -1,0 +1,57 @@
+/* The discount on a small tile, read before the name (idea from Squad 9's discount card, our own look). */
+.tile {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 3.5rem;
+  height: 2.5rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--gold);
+  color: var(--on-gold);
+  font-size: var(--type-body);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.large {
+  min-width: 4.5rem;
+  height: 3rem;
+  font-size: var(--type-h3);
+}
+
+/* Ended: no gold (it no longer gives Premium anything); an outline keeps it visible on a hovered row. */
+.ended {
+  background: var(--card);
+  color: var(--sumi-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.status svg {
+  flex: none;
+  fill: none;
+  stroke: var(--card);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.status circle {
+  stroke: none;
+}
+
+.activeIcon circle {
+  fill: var(--success-mark);
+}
+
+.endedIcon circle {
+  fill: var(--neutral-mark);
+}

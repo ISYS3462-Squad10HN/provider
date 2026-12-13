@@ -115,11 +115,6 @@ export interface ArchivedRoom {
   archivedAt: string
 }
 
-export interface DiscountPackage {
-  id: string
-  name: string
-}
-
 // The only part of the catalogue module that talks to the backend.
 export const catalogueService = {
   branches: () => httpClient.get<Branch[]>(urls.branches.list),
@@ -157,6 +152,4 @@ export const catalogueService = {
     files.forEach((file) => form.append('photos', file))
     return httpClient.post<RoomPhoto[]>(urls.branches.roomPhotos(branchId, roomId), form)
   },
-
-  discountPackages: () => httpClient.get<DiscountPackage[]>(urls.discounts.packages),
 }

@@ -88,6 +88,20 @@
   padding-left: calc(var(--space-4) + 1.25rem);
 }
 
+.suffix {
+  position: absolute;
+  right: var(--space-4);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--sumi-2);
+  pointer-events: none;
+}
+
+.withSuffix {
+  width: 100%;
+  padding-right: calc(var(--space-4) + 1.25rem);
+}
+
 .textarea {
   min-height: 6rem;
   padding: var(--space-3) var(--space-4);

@@ -16,6 +16,8 @@ interface FieldBits {
 interface TextFieldProps extends FieldBits, InputHTMLAttributes<HTMLInputElement> {
   /** Shown inside the box before the value, e.g. "¥". */
   prefix?: string
+  /** Shown inside the box after the value, e.g. "%". */
+  suffix?: string
 }
 
 function useFieldIds(id: string | undefined, error?: string, hint?: string) {
@@ -77,6 +79,7 @@ export function TextField({
   counter,
   below,
   prefix,
+  suffix,
   id,
   className,
   ...rest
@@ -85,7 +88,9 @@ export function TextField({
   const input = (
     <input
       id={inputId}
-      className={[styles.input, prefix && styles.withPrefix].filter(Boolean).join(' ')}
+      className={[styles.input, prefix && styles.withPrefix, suffix && styles.withSuffix]
+        .filter(Boolean)
+        .join(' ')}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy}
       {...rest}
@@ -97,12 +102,19 @@ export function TextField({
       required={rest.required}
       length={String(rest.value ?? '').length}
     >
-      {prefix ? (
+      {prefix || suffix ? (
         <span className={styles.prefixWrap}>
-          <span className={styles.prefix} aria-hidden="true">
-            {prefix}
-          </span>
+          {prefix ? (
+            <span className={styles.prefix} aria-hidden="true">
+              {prefix}
+            </span>
+          ) : null}
           {input}
+          {suffix ? (
+            <span className={styles.suffix} aria-hidden="true">
+              {suffix}
+            </span>
+          ) : null}
         </span>
       ) : (
         input

@@ -38,6 +38,9 @@ export const urls = {
   cities: '/cities',
   discounts: {
     packages: '/discount-packages',
+    one: (packageId: string) => `/discount-packages/${encodeURIComponent(packageId)}`,
+    end: (packageId: string) => `/discount-packages/${encodeURIComponent(packageId)}/end`,
+    rooms: '/discount-packages/rooms',
   },
   subscription: {
     partnerNetwork: '/subscriptions/partner-network',

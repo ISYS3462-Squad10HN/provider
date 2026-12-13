@@ -1,0 +1,45 @@
+.page {
+  min-width: 0;
+}
+
+/* Same layout as Bookings: the panel is a column beside the list on wide screens. */
+.layout {
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (min-width: 1101px) {
+  .withPanel {
+    grid-template-columns: minmax(0, 1fr) var(--panel-width);
+  }
+}
+
+.list {
+  min-width: 0;
+}
+
+.packageCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.name {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.name:hover {
+  text-decoration: underline;
+}
+
+.date {
+  white-space: nowrap;
+}
+
+.none {
+  color: var(--sumi-2);
+}

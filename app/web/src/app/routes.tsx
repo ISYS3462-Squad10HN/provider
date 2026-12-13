@@ -36,6 +36,7 @@ export const router = createBrowserRouter([
           { path: 'branches/:branchId/rooms/:roomId/edit', element: <RoomEditPage /> },
           { path: 'room-search', element: <RoomSearchPage /> },
           { path: 'discounts', element: <DiscountsPage /> },
+          { path: 'discounts/:packageId', element: <DiscountsPage /> },
           { path: 'ratings', element: <RatingsPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'subscription', element: <SubscriptionPage /> },

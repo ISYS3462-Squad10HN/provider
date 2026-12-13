@@ -1,13 +1,170 @@
-import { Card, PageHeader } from '@/shared/ui'
+import { useCallback, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
+import { PagedTable, type Column } from '@/headless/PagedTable'
+import { formatDate, plural } from '@/shared/format'
+import { Button, EmptyState, PageHeader, PlusIcon, PriceTagPicture } from '@/shared/ui'
+import { useHasPackages, usePackageList } from '../hooks/useDiscountPackages'
+import type { DiscountPackage } from '../services/discountService'
+import styles from './DiscountsScreen.module.css'
+import { PackagePanel } from './PackagePanel'
+import { DiscountTile, StatusWord } from './parts'
 
+const NEW = 'new'
+const pathOf = (id: string) => `/discounts/${encodeURIComponent(id)}`
+
+/** W-07: Premium discount packages and the rooms that use each (PP-DISCOUNT-S01). */
 export function DiscountsScreen() {
+  const { packageId } = useParams()
+  const navigate = useNavigate()
+  const list = usePackageList()
+  const hasPackages = useHasPackages()
+  const confirm = useConfirmDialog()
+  // Which package is in edit mode; any other package opens read-only.
+  const [editingId, setEditingId] = useState<string | null>(null)
+  // The form reports unsaved typing here, so leaving the panel can ask first (DESIGN.md §9).
+  const dirty = useRef(false)
+  const onDirtyChange = useCallback((value: boolean) => {
+    dirty.current = value
+  }, [])
+
+  const leave = (go: () => void) => {
+    if (!dirty.current) return go()
+    confirm.open({
+      title: 'Discard your changes?',
+      message:
+        packageId === NEW
+          ? 'The new package is not added.'
+          : 'The package stays as it was before you started editing.',
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      danger: true,
+      onConfirm: () => {
+        dirty.current = false
+        go()
+      },
+    })
+  }
+
+  const open = (id: string) =>
+    leave(() => {
+      setEditingId(null)
+      navigate(pathOf(id))
+    })
+  const close = () =>
+    leave(() => {
+      setEditingId(null)
+      navigate('/discounts')
+    })
+  const startNew = () =>
+    leave(() => {
+      setEditingId(null)
+      navigate(pathOf(NEW))
+    })
+
+  const panelOpen = Boolean(packageId)
+  const selected = packageId === NEW ? null : (packageId ?? null)
+
+  // One line per cell, status last (review 13 Dec). The room count is left-aligned like its neighbours, so no
+  // right-aligned column sits beside a left-aligned one.
+  const columns: Column<DiscountPackage>[] = [
+    {
+      id: 'package',
+      header: 'Package',
+      cell: (p) => (
+        <span className={styles.packageCell}>
+          <DiscountTile percentage={p.percentage} status={p.status} />
+          <Link
+            className={styles.name}
+            to={pathOf(p.id)}
+            onClick={(e) => {
+              e.preventDefault()
+              open(p.id)
+            }}
+          >
+            {p.name}
+          </Link>
+        </span>
+      ),
+    },
+    {
+      id: 'started',
+      header: 'Started',
+      hideOnPhone: true,
+      cell: (p) => <span className={styles.date}>{formatDate(p.createdAt)}</span>,
+    },
+    {
+      id: 'rooms',
+      header: 'Rooms using it',
+      cell: (p) =>
+        p.status === 'ENDED' ? (
+          <span className={styles.none}>None</span>
+        ) : (
+          plural(p.rooms.length, 'room')
+        ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (p) => <StatusWord status={p.status} endedAt={p.endedAt} />,
+    },
+  ]
+
+  const newButton = (
+    <Button onClick={startNew}>
+      <PlusIcon />
+      New package
+    </Button>
+  )
+
   return (
-    <div>
-      <PageHeader title="Discounts" />
-      <Card>
-        <p>Discount packages for Premium customers and which one applies to each room.</p>
-        <p className="muted">Not built yet.</p>
-      </Card>
+    <div className={styles.page}>
+      <PageHeader
+        title="Premium discounts"
+        description="Packages give Premium customers a lower price on the rooms you choose. A room can have one package."
+        actions={hasPackages ? newButton : null}
+      />
+
+      <div className={[styles.layout, panelOpen && styles.withPanel].filter(Boolean).join(' ')}>
+        <div className={styles.list}>
+          <PagedTable
+            label="Discount packages"
+            queryKey={list.queryKey}
+            loadPage={list.loadPage}
+            columns={columns}
+            getRowKey={(p) => p.id}
+            isSelected={(p) => p.id === packageId}
+            onRowClick={(p) => open(p.id)}
+            empty={
+              <EmptyState
+                picture={<PriceTagPicture />}
+                title="No discount packages"
+                action={newButton}
+              >
+                Create one to give Premium customers a lower price on the rooms you choose.
+              </EmptyState>
+            }
+          />
+        </div>
+        {panelOpen ? (
+          <PackagePanel
+            key={packageId}
+            packageId={selected}
+            editing={editingId !== null && editingId === packageId}
+            onEdit={() => setEditingId(packageId ?? null)}
+            onStopEditing={() => leave(() => setEditingId(null))}
+            onSaved={(saved) => {
+              setEditingId(null)
+              navigate(pathOf(saved.id), { replace: packageId === NEW })
+            }}
+            onClose={close}
+            onDirtyChange={onDirtyChange}
+            askConfirm={confirm.open}
+          />
+        ) : null}
+      </div>
+
+      <ConfirmDialog state={confirm} />
     </div>
   )
 }

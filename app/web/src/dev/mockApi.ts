@@ -16,6 +16,11 @@ import type {
   RoomSummary,
   RoomUpdate,
 } from '@/modules/catalogue/services/catalogueService'
+import type {
+  DiscountPackage,
+  PackageInput,
+  PackageStatus,
+} from '@/modules/discounts/services/discountService'
 import { API_BASE } from '@/shared/config/urls'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
@@ -505,10 +510,152 @@ const archivedRooms: ArchivedRoom[] = [
   },
 ]
 
-const discountPackages = [
-  { id: 'dp-winter', name: 'Winter 10%' },
-  { id: 'dp-long-stay', name: 'Long stay 15%' },
+interface PackageRecord {
+  id: string
+  name: string
+  percentage: number
+  status: PackageStatus
+  createdAt: string
+  endedAt: string | null
+}
+
+// Two active packages with rooms, one active with none yet, and one ended (W-07 states).
+const discountPackages: PackageRecord[] = [
+  {
+    id: 'dp-winter',
+    name: 'Winter 10%',
+    percentage: 10,
+    status: 'ACTIVE',
+    createdAt: '2026-12-01T01:00:00Z',
+    endedAt: null,
+  },
+  {
+    id: 'dp-autumn',
+    name: 'Autumn 8%',
+    percentage: 8,
+    status: 'ACTIVE',
+    createdAt: '2026-11-20T03:30:00Z',
+    endedAt: null,
+  },
+  {
+    id: 'dp-long-stay',
+    name: 'Long stay 15%',
+    percentage: 15,
+    status: 'ACTIVE',
+    createdAt: '2026-10-15T02:00:00Z',
+    endedAt: null,
+  },
+  {
+    id: 'dp-golden-week',
+    name: 'Golden Week 5%',
+    percentage: 5,
+    status: 'ENDED',
+    createdAt: '2026-04-20T00:00:00Z',
+    endedAt: '2026-05-07T09:00:00Z',
+  },
 ]
+
+function packageView(record: PackageRecord): DiscountPackage {
+  return {
+    ...record,
+    rooms: rooms
+      .filter((r) => r.discountPackageId === record.id)
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        branchId: r.branchId,
+        branchName: r.branchName,
+        nightlyPrice: r.nightlyPrice,
+        currency: r.currency,
+        coverPhotoUrl: r.photos[0]?.url ?? null,
+      })),
+  }
+}
+
+/** Active first, newest first within each group. */
+const packageOrder = (a: PackageRecord, b: PackageRecord) =>
+  a.status === b.status ? b.createdAt.localeCompare(a.createdAt) : a.status === 'ACTIVE' ? -1 : 1
+
+/** A room has one package, so the chosen rooms move here and rooms left out lose it. */
+function assignRooms(packageId: string, roomIds: string[]) {
+  for (const room of rooms) {
+    if (roomIds.includes(room.id)) room.discountPackageId = packageId
+    else if (room.discountPackageId === packageId) room.discountPackageId = null
+  }
+}
+
+function packageRoutes(method: string, path: string, params: URLSearchParams, body: unknown) {
+  if (method === 'GET' && path === '/discount-packages') {
+    const list = emptyCatalogue() ? [] : [...discountPackages].sort(packageOrder)
+    if (params.get('status') === 'ACTIVE')
+      return new Reply(200, list.filter((p) => p.status === 'ACTIVE').map(packageView))
+    return new Reply(200, page(list.map(packageView), params))
+  }
+
+  if (method === 'GET' && path === '/discount-packages/rooms')
+    return new Reply(
+      200,
+      emptyCatalogue()
+        ? []
+        : rooms.map((r) => ({
+            id: r.id,
+            name: r.name,
+            branchName: r.branchName,
+            nightlyPrice: r.nightlyPrice,
+            currency: r.currency,
+            packageId: r.discountPackageId,
+            packageName: discountPackages.find((p) => p.id === r.discountPackageId)?.name ?? null,
+          })),
+    )
+
+  const sameName = (name: string, except?: string) =>
+    discountPackages.some(
+      (p) =>
+        p.id !== except && p.status === 'ACTIVE' && p.name.toLowerCase() === name.toLowerCase(),
+    )
+
+  if (method === 'POST' && path === '/discount-packages') {
+    const input = body as PackageInput
+    if (sameName(input.name))
+      return new Reply(409, { message: 'A package with this name already exists.' })
+    const record: PackageRecord = {
+      id: `dp-${slug(input.name)}-${Date.now().toString(36)}`,
+      name: input.name,
+      percentage: input.percentage,
+      status: 'ACTIVE',
+      createdAt: new Date().toISOString(),
+      endedAt: null,
+    }
+    discountPackages.push(record)
+    assignRooms(record.id, input.roomIds)
+    return new Reply(201, packageView(record))
+  }
+
+  const match = path.match(/^\/discount-packages\/([^/]+)(\/end)?$/)
+  if (!match) return null
+  const record = discountPackages.find((p) => p.id === decodeURIComponent(match[1]))
+  if (!record) return new Reply(404, { message: 'Discount package not found' })
+
+  if (method === 'GET' && !match[2]) return new Reply(200, packageView(record))
+  if (method === 'PUT' && !match[2]) {
+    const input = body as PackageInput
+    if (record.status === 'ENDED') return new Reply(409, { message: 'This package has ended.' })
+    if (sameName(input.name, record.id))
+      return new Reply(409, { message: 'A package with this name already exists.' })
+    record.name = input.name
+    record.percentage = input.percentage
+    assignRooms(record.id, input.roomIds)
+    return new Reply(200, packageView(record))
+  }
+  if (method === 'POST' && match[2]) {
+    if (record.status === 'ENDED') return new Reply(409, { message: 'This package has ended.' })
+    assignRooms(record.id, [])
+    record.status = 'ENDED'
+    record.endedAt = new Date().toISOString()
+    return new Reply(200, packageView(record))
+  }
+  return null
+}
 
 const emptyCatalogue = () => sessionStorage.getItem('mock-api-empty') === '1'
 
@@ -774,7 +921,10 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     }
   }
 
-  if (method === 'GET' && path === '/discount-packages') return new Reply(200, discountPackages)
+  if (path.startsWith('/discount-packages')) {
+    const reply = packageRoutes(method, path, params, body)
+    if (reply) return reply
+  }
   if (method === 'GET' && path === '/subscriptions/partner-network')
     return new Reply(200, {
       active: true,
