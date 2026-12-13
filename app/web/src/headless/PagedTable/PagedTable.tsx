@@ -155,7 +155,7 @@ export function PagedTable<T>({
       </table>
       {hasMore ? (
         <div ref={sentinel} className={styles.more}>
-          <Button variant="secondary" onClick={loadMore} busy={table.isLoadingMore}>
+          <Button variant="secondary" size="small" onClick={loadMore} busy={table.isLoadingMore}>
             Load more
           </Button>
         </div>

@@ -122,6 +122,14 @@
   box-shadow: var(--shadow-on-photo);
 }
 
+/* Touch screens: 44px like every other small target (DESIGN.md §8.1). */
+@media (pointer: coarse) {
+  .tools button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
 .tools button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -131,7 +139,7 @@
   width: 100%;
   min-height: 2.25rem;
   padding: 0 var(--space-2);
-  border: 1px solid var(--input);
+  border: 1px solid var(--field);
   border-radius: var(--radius-sm);
   background: var(--card);
   color: var(--sumi);
@@ -140,5 +148,13 @@
 }
 
 .description::placeholder {
-  color: var(--sumi-2);
+  color: var(--placeholder);
+  opacity: 1;
+}
+
+/* Same focus as every field (DESIGN.md §8.3): one 2px indigo border, no ring. */
+.description:focus-visible {
+  outline: none;
+  border-color: var(--field-focus);
+  box-shadow: inset 0 0 0 1px var(--field-focus);
 }

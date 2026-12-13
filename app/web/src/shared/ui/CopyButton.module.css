@@ -17,8 +17,15 @@
 }
 
 .button:hover {
-  background: var(--muted);
+  background: var(--hover-fill);
   color: var(--sumi);
+}
+
+@media (pointer: coarse) {
+  .button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
 }
 
 .tip:not(:empty) {

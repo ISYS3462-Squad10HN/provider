@@ -19,5 +19,5 @@
 }
 
 .button:hover {
-  background: var(--muted);
+  background: var(--hover-fill);
 }

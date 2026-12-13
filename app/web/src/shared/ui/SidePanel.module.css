@@ -32,11 +32,6 @@
   outline: none;
 }
 
-.loading {
-  color: var(--sumi-2);
-  font-size: var(--type-body-sm);
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;

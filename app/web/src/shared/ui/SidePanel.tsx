@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { IconButton } from './IconButton'
+import { LoadingText } from './LoadingText'
 import styles from './SidePanel.module.css'
 
 interface SidePanelProps {
@@ -47,11 +48,5 @@ export function SidePanelActions({ children }: { children: ReactNode }) {
   return <div className={styles.actions}>{children}</div>
 }
 
-/** One line while the panel's data loads. */
-export function SidePanelLoading({ children }: { children: ReactNode }) {
-  return (
-    <div className={styles.loading} role="status">
-      {children}
-    </div>
-  )
-}
+/** One line while the panel's data loads: the shared LoadingText. */
+export const SidePanelLoading = LoadingText

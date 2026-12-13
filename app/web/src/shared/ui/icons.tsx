@@ -78,3 +78,21 @@ export function PlusIcon() {
     </Line>
   )
 }
+
+/** Tick: an item in a list of what something gives you. */
+export function CheckIcon() {
+  return (
+    <Line size={16}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </Line>
+  )
+}
+
+/** Arrow out of a box: the link opens in a new tab (e.g. a payment receipt). */
+export function ExternalIcon() {
+  return (
+    <Line size={14}>
+      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </Line>
+  )
+}

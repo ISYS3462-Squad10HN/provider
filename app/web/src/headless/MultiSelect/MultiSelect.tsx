@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { Button } from '@/shared/ui'
 import styles from './MultiSelect.module.css'
 import { useMultiSelect, type Option } from './useMultiSelect'
 
@@ -45,12 +46,12 @@ export function MultiSelect<V extends string>({
       ) : null}
       {bulk ? (
         <div className={styles.bulk}>
-          <button type="button" onClick={ms.selectAll}>
+          <Button variant="ghost" size="small" onClick={ms.selectAll}>
             Select all
-          </button>
-          <button type="button" onClick={ms.clear}>
+          </Button>
+          <Button variant="ghost" size="small" onClick={ms.clear}>
             Clear
-          </button>
+          </Button>
         </div>
       ) : null}
       <ul className={styles.list}>

@@ -1,0 +1,5 @@
+/* Icon + word, no underline (round 13 option 4B). */
+button.archive {
+  gap: var(--space-1);
+  text-decoration: none;
+}

@@ -96,7 +96,7 @@
 }
 
 .ghost:hover:not(:disabled) {
-  background: var(--muted);
+  background: var(--hover-fill);
 }
 
 /*
@@ -112,7 +112,7 @@
 }
 
 .quiet:hover:not(:disabled) {
-  background: var(--band);
+  background: var(--hover-fill);
 }
 
 /* Touch screens: every tappable control at least 44px tall (DESIGN.md §8.1, §11); mouse sizes stay as drawn. */
