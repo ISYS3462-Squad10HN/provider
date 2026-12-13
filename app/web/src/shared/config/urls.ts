@@ -44,5 +44,9 @@ export const urls = {
   },
   subscription: {
     partnerNetwork: '/subscriptions/partner-network',
+    payments: '/subscriptions/partner-network/payments',
+    checkout: '/subscriptions/partner-network/checkout',
+    checkoutResult: (sessionId: string) =>
+      `/subscriptions/checkouts/${encodeURIComponent(sessionId)}`,
   },
 } as const

@@ -94,7 +94,8 @@ export function AppShell() {
         ) : null}
       </header>
 
-      {renewalDays !== null ? (
+      {/* Not on the Partner network pages themselves: they already show it, with the Renew button. */}
+      {renewalDays !== null && !pathname.startsWith('/subscription') ? (
         <div className={styles.notices}>
           <NoticeCard
             tone="warning"

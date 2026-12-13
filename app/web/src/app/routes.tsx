@@ -3,6 +3,7 @@ import { ArchivedRoomsPage } from '@/pages/ArchivedRoomsPage'
 import { BookingsPage } from '@/pages/BookingsPage'
 import { BranchPage } from '@/pages/BranchPage'
 import { CataloguePage } from '@/pages/CataloguePage'
+import { CheckoutReturnPage } from '@/pages/CheckoutReturnPage'
 import { DiscountsPage } from '@/pages/DiscountsPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ProfilePage } from '@/pages/ProfilePage'
@@ -40,6 +41,7 @@ export const router = createBrowserRouter([
           { path: 'ratings', element: <RatingsPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'subscription', element: <SubscriptionPage /> },
+          { path: 'subscription/return', element: <CheckoutReturnPage /> },
         ],
       },
     ],
@@ -50,6 +52,20 @@ export const router = createBrowserRouter([
         {
           path: '/dev/tokens',
           lazy: async () => ({ Component: (await import('@/dev/TokenSheetPage')).TokenSheetPage }),
+        },
+        {
+          // Stands in for Stripe's receipt page (the Receipt links in W-10's payments).
+          path: '/dev/receipt',
+          lazy: async () => ({
+            Component: (await import('@/dev/SampleReceiptPage')).SampleReceiptPage,
+          }),
+        },
+        {
+          // Stands in for Stripe's payment page when the sample backend runs (npm run dev:mock).
+          path: '/dev/checkout',
+          lazy: async () => ({
+            Component: (await import('@/dev/SampleCheckoutPage')).SampleCheckoutPage,
+          }),
         },
       ]
     : []),

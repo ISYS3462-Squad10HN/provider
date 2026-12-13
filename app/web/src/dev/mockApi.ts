@@ -4,6 +4,9 @@
  * Loaded only when VITE_MOCK_API is "true" in a development build; never part of a production build.
  * Sign in with reception@sakurastay.jp / sakura-demo (any other password shows the wrong-password message).
  * To see a new provider's empty catalogue, run sessionStorage.setItem('mock-api-empty', '1') and reload.
+ * Partner network (W-10) starts "ending in 12 days". To see another state, run
+ * sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'expired' | 'ending'),
+ * sessionStorage.removeItem('mock-partner-network') and reload.
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
@@ -21,6 +24,11 @@ import type {
   PackageInput,
   PackageStatus,
 } from '@/modules/discounts/services/discountService'
+import type {
+  CheckoutStatus,
+  PartnerNetwork,
+  PartnerPayment,
+} from '@/modules/subscription/services/subscriptionService'
 import { API_BASE } from '@/shared/config/urls'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
@@ -709,6 +717,155 @@ function page<T>(rows: T[], params: URLSearchParams) {
   return { items: rows.slice(start, start + PAGE_SIZE), nextCursor: next }
 }
 
+// ---- Partner network (W-10, W-11) ----
+// Paying leaves the app for the payment page and comes back with a full page load, which would reset
+// in-memory data, so this part lives in sessionStorage.
+
+const DAY = 86_400_000
+const PARTNER_KEY = 'mock-partner-network'
+const FEE = 200
+// Stripe takes a moment to confirm; the return page shows "Confirming your payment" meanwhile.
+const CONFIRM_MS = 2500
+
+interface PartnerState {
+  startedAt: string | null
+  endsAt: string | null
+  payments: PartnerPayment[]
+  checkouts: Record<string, { status: CheckoutStatus | 'OPEN'; paidAt?: number }>
+}
+
+/** Midday UTC, so a date never moves a day in Tokyo or Seoul. */
+const midday = (ms: number) => {
+  const d = new Date(ms)
+  d.setUTCHours(12, 0, 0, 0)
+  return d.toISOString()
+}
+const yearAfter = (start: string) => {
+  const d = new Date(start)
+  d.setUTCFullYear(d.getUTCFullYear() + 1)
+  return midday(d.getTime() - DAY)
+}
+
+function payment(start: string): PartnerPayment {
+  return {
+    id: `pay-${start.slice(0, 10)}`,
+    paidAt: midday(Date.parse(start) - 2 * DAY),
+    periodStart: start,
+    periodEnd: yearAfter(start),
+    amount: FEE,
+    currency: 'USD',
+    status: 'PAID',
+    // Stands in for Stripe's receipt page; the details ride in the address because a new tab has its own storage.
+    receiptUrl: `/dev/receipt?${new URLSearchParams({ paid: midday(Date.parse(start) - 2 * DAY), from: start, to: yearAfter(start), amount: String(FEE) })}`,
+  }
+}
+
+function seedPartner(): PartnerState {
+  const kind = sessionStorage.getItem('mock-partner-start') ?? 'ending'
+  if (kind === 'none') return { startedAt: null, endsAt: null, payments: [], checkouts: {} }
+  const endsIn = { ending: 12, active: 200, expired: -20 }[kind] ?? 12
+  const endsAt = midday(Date.now() + endsIn * DAY)
+  const thisYear = midday(Date.parse(endsAt) - 364 * DAY)
+  const lastYear = midday(Date.parse(thisYear) - 365 * DAY)
+  return {
+    startedAt: lastYear,
+    endsAt,
+    payments: [payment(thisYear), payment(lastYear)],
+    checkouts: {},
+  }
+}
+
+function loadPartner(): PartnerState {
+  const raw = sessionStorage.getItem(PARTNER_KEY)
+  return raw ? (JSON.parse(raw) as PartnerState) : seedPartner()
+}
+const savePartner = (state: PartnerState) =>
+  sessionStorage.setItem(PARTNER_KEY, JSON.stringify(state))
+
+const isActive = (state: PartnerState) =>
+  Boolean(state.endsAt && Date.parse(state.endsAt) + DAY > Date.now())
+
+/** A confirmed payment adds a year: from the old end when still active (no lost days), else from today. */
+function settle(state: PartnerState, sessionId: string) {
+  const checkout = state.checkouts[sessionId]
+  if (checkout.status !== 'PENDING' || Date.now() - (checkout.paidAt ?? 0) < CONFIRM_MS) return
+  const start =
+    isActive(state) && state.endsAt ? midday(Date.parse(state.endsAt) + DAY) : midday(Date.now())
+  if (!isActive(state)) state.startedAt = start
+  state.endsAt = yearAfter(start)
+  const paid = payment(start)
+  state.payments.unshift({
+    ...paid,
+    id: `pay-${sessionId}`,
+    paidAt: midday(Date.now()),
+    receiptUrl: paid.receiptUrl!.replace(
+      /paid=[^&]+/,
+      `paid=${encodeURIComponent(midday(Date.now()))}`,
+    ),
+  })
+  checkout.status = 'PAID'
+}
+
+function partnerView(state: PartnerState): PartnerNetwork {
+  const active = isActive(state)
+  const pending = Object.values(state.checkouts).some((c) => c.status === 'PENDING')
+  return {
+    status: pending ? 'PROCESSING' : active ? 'ACTIVE' : state.endsAt ? 'EXPIRED' : 'NONE',
+    active,
+    startedAt: state.startedAt,
+    endsAt: state.endsAt,
+    annualFee: FEE,
+    currency: 'USD',
+    renewFrom: active && state.endsAt ? midday(Date.parse(state.endsAt) - 30 * DAY) : null,
+  }
+}
+
+function partnerRoutes(method: string, path: string): Reply | null {
+  const state = loadPartner()
+  for (const id of Object.keys(state.checkouts)) settle(state, id)
+  const reply = (status: number, body?: unknown) => {
+    savePartner(state)
+    return new Reply(status, body)
+  }
+
+  if (method === 'GET' && path === '/subscriptions/partner-network')
+    return reply(200, partnerView(state))
+  if (method === 'GET' && path === '/subscriptions/partner-network/payments')
+    return reply(200, state.payments)
+
+  if (method === 'POST' && path === '/subscriptions/partner-network/checkout') {
+    if (Object.values(state.checkouts).some((c) => c.status === 'PENDING'))
+      return reply(409, { message: 'A payment is already being confirmed.' })
+    const id = `cs_sample_${Date.now().toString(36)}`
+    state.checkouts[id] = { status: 'OPEN' }
+    return reply(200, { checkoutUrl: `/dev/checkout?session=${id}` })
+  }
+
+  const result = path.match(/^\/subscriptions\/checkouts\/([^/]+)$/)
+  if (method === 'GET' && result) {
+    const checkout = state.checkouts[decodeURIComponent(result[1])]
+    if (!checkout) return reply(404, { message: 'Payment not found' })
+    const status = checkout.status === 'OPEN' ? 'CANCELLED' : checkout.status
+    return reply(200, {
+      status,
+      amount: FEE,
+      currency: 'USD',
+      validUntil: status === 'PAID' ? state.endsAt : null,
+    })
+  }
+
+  // The sample payment page's Pay button (dev only).
+  const pay = path.match(/^\/dev-checkout\/([^/]+)\/pay$/)
+  if (method === 'POST' && pay) {
+    const checkout = state.checkouts[decodeURIComponent(pay[1])]
+    if (!checkout) return reply(404, { message: 'Payment not found' })
+    checkout.status = 'PENDING'
+    checkout.paidAt = Date.now()
+    return reply(204)
+  }
+  return null
+}
+
 class Reply {
   readonly status: number
   readonly body: unknown
@@ -925,11 +1082,10 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     const reply = packageRoutes(method, path, params, body)
     if (reply) return reply
   }
-  if (method === 'GET' && path === '/subscriptions/partner-network')
-    return new Reply(200, {
-      active: true,
-      endsAt: new Date(Date.now() + 12 * 86_400_000).toISOString(),
-    })
+  if (path.startsWith('/subscriptions') || path.startsWith('/dev-checkout')) {
+    const reply = partnerRoutes(method, path)
+    if (reply) return reply
+  }
 
   return new Reply(404, { message: `No sample answer for ${method} ${path}` })
 }
