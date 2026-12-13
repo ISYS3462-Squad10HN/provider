@@ -17,5 +17,15 @@ export const formatDateRange = (from: string, to: string) =>
 export const formatMoney = (amount: number, currency: string) =>
   new Intl.NumberFormat('en', { style: 'currency', currency }).format(amount)
 
+/** "Sakura Stay Co." → "SS": the account circle and the empty logo tile. */
+export function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter((word) => /^[\p{L}\p{N}]/u.test(word))
+    .slice(0, 2)
+    .map((word) => word[0].toUpperCase())
+    .join('')
+}
+
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString('en')} ${n === 1 ? one : many}`

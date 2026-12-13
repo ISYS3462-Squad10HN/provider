@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useSignOut } from '@/modules/auth'
 import { usePendingCount } from '@/modules/bookings'
+import { useProfileLogo } from '@/modules/profile'
 import { useRenewalDaysLeft } from '@/modules/subscription'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { BrandLockup, CalendarPicture, NoticeCard } from '@/shared/ui'
@@ -16,6 +17,7 @@ export function AppShell() {
   const signOut = useSignOut()
   const pending = usePendingCount()
   const renewalDays = useRenewalDaysLeft()
+  const logoUrl = useProfileLogo()
   const { pathname } = useLocation()
   const [lastPath, setLastPath] = useState(pathname)
 
@@ -84,6 +86,7 @@ export function AppShell() {
         <AccountMenu
           company={provider?.companyName ?? ''}
           email={provider?.email ?? ''}
+          logoUrl={logoUrl}
           onSignOut={signOut}
         />
 

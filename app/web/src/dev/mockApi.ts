@@ -7,6 +7,10 @@
  * Partner network (W-10) starts "ending in 12 days". To see another state, run
  * sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'expired' | 'ending'),
  * sessionStorage.removeItem('mock-partner-network') and reload.
+ * Profile (W-09) belongs to a password account. To see a Google account instead, run
+ * sessionStorage.setItem('mock-google', '1') and reload. The current password for D-08 is the demo password.
+ * Loading and error states: sessionStorage.setItem('mock-latency', '4000') slows every answer;
+ * sessionStorage.setItem('mock-fail', '/providers/me') makes the profile fail to load.
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
@@ -24,6 +28,8 @@ import type {
   PackageInput,
   PackageStatus,
 } from '@/modules/discounts/services/discountService'
+import { callingCodes } from '@/modules/auth'
+import type { Profile, ProfileUpdate } from '@/modules/profile/services/profileService'
 import type {
   CheckoutStatus,
   PartnerNetwork,
@@ -35,12 +41,81 @@ import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
 
 const DEMO_EMAIL = 'reception@sakurastay.jp'
-const DEMO_PASSWORD = 'sakura-demo'
+let demoPassword = 'sakura-demo'
 const SESSION_KEY = 'mock-api-signed-in'
 const PAGE_SIZE = 8
 const LATENCY_MS = 350
 
-const provider = { id: 'prov-sakura', email: DEMO_EMAIL, companyName: 'Sakura Stay Co.' }
+// ---- Profile (W-09, D-05, D-08) ----
+const google = () => sessionStorage.getItem('mock-google') === '1'
+
+const profile: Profile = {
+  id: 'prov-sakura',
+  companyName: 'Sakura Stay Co.',
+  category: 'HOTEL',
+  email: google() ? 'sakura.stay.osaka@gmail.com' : DEMO_EMAIL,
+  dialCode: '+81',
+  phoneNumber: '9012345678',
+  address: '2-14-7 Namba, Chuo-ku, Osaka 542-0076',
+  countryCode: 'JP',
+  logoUrl: null,
+  authMethod: google() ? 'GOOGLE' : 'LOCAL',
+}
+
+const provider = () => ({ id: profile.id, email: profile.email, companyName: profile.companyName })
+
+// Country of residence: every country (the account service lists all ISO countries, PR #89).
+const countryList = callingCodes
+  .map(({ country, name }) => ({ code: country, name }))
+  .sort((a, b) => a.name.localeCompare(b.name))
+
+function profileRoutes(method: string, path: string, body: unknown): Reply | null {
+  // sessionStorage 'mock-fail' = '/providers/me' makes that address fail, to look at error states.
+  if (method === 'GET' && path === '/providers/me')
+    return sessionStorage.getItem('mock-fail') === path
+      ? new Reply(503, { detail: 'Account service unavailable' })
+      : new Reply(200, profile)
+  if (method === 'PUT' && path === '/providers/me') {
+    const update = body as ProfileUpdate
+    if (profile.authMethod === 'GOOGLE') update.email = profile.email
+    if (update.email.toLowerCase() === 'taken@sakurastay.jp')
+      return new Reply(409, {
+        detail: 'An account already uses this email.',
+        errors: [{ field: 'email', message: 'Another account already uses this email.' }],
+      })
+    Object.assign(profile, update)
+    return new Reply(200, profile)
+  }
+  if (method === 'POST' && path === '/providers/me/logo') {
+    const file = (body as FormData).get('logo') as File
+    profile.logoUrl = URL.createObjectURL(file)
+    return new Reply(200, profile)
+  }
+  if (method === 'DELETE' && path === '/providers/me/logo') {
+    profile.logoUrl = null
+    return new Reply(200, profile)
+  }
+  if (method === 'POST' && path === '/providers/me/country') {
+    profile.countryCode = (body as { countryCode: string }).countryCode
+    return new Reply(200, profile)
+  }
+  if (method === 'POST' && path === '/providers/me/password') {
+    const { currentPassword, newPassword } = body as {
+      currentPassword: string
+      newPassword: string
+    }
+    if (profile.authMethod === 'GOOGLE')
+      return new Reply(403, { detail: 'This account signs in with Google and has no password.' })
+    if (currentPassword !== demoPassword)
+      return new Reply(422, {
+        detail: 'The current password is wrong.',
+        errors: [{ field: 'currentPassword', message: 'That isn’t your current password.' }],
+      })
+    demoPassword = newPassword
+    return new Reply(204)
+  }
+  return null
+}
 
 const cities: Record<CountryCode, City[]> = {
   JP: ['Tokyo', 'Osaka', 'Kyoto', 'Sapporo', 'Fukuoka', 'Naha'].map((name) => ({
@@ -881,11 +956,13 @@ const inTab = (b: Booking, tab: BookingTab) =>
 
 function route(method: string, path: string, params: URLSearchParams, body: unknown): Reply {
   const signedIn = sessionStorage.getItem(SESSION_KEY) === '1'
-  const session = () => new Reply(200, { accessToken: 'mock-token', provider })
+  const session = () => new Reply(200, { accessToken: 'mock-token', provider: provider() })
 
   if (method === 'POST' && path === '/auth/login') {
     const { identifier, password } = body as { identifier: string; password: string }
-    if (identifier.toLowerCase() !== DEMO_EMAIL || password !== DEMO_PASSWORD) {
+    // The demo email also opens the Google sample account (it stands in for the Google sign-in).
+    const known = [DEMO_EMAIL, profile.email].includes(identifier.trim().toLowerCase())
+    if (!known || password !== demoPassword) {
       return new Reply(401, { message: 'Wrong email or password' })
     }
     sessionStorage.setItem(SESSION_KEY, '1')
@@ -896,6 +973,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     sessionStorage.removeItem(SESSION_KEY)
     return new Reply(204)
   }
+  if (method === 'GET' && path === '/auth/countries') return new Reply(200, countryList)
   if (!signedIn) return new Reply(401)
 
   if (method === 'GET' && path === '/branches')
@@ -1078,6 +1156,10 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     }
   }
 
+  if (path.startsWith('/providers/me')) {
+    const reply = profileRoutes(method, path, body)
+    if (reply) return reply
+  }
   if (path.startsWith('/discount-packages')) {
     const reply = packageRoutes(method, path, params, body)
     if (reply) return reply
@@ -1105,7 +1187,9 @@ export function installMockApi() {
     const method = (init?.method ?? 'GET').toUpperCase()
     const raw = init?.body
     const body = typeof raw === 'string' ? JSON.parse(raw) : raw
-    await new Promise((resolve) => setTimeout(resolve, LATENCY_MS))
+    // sessionStorage 'mock-latency' (ms) slows every answer, to look at loading states.
+    const latency = Number(sessionStorage.getItem('mock-latency')) || LATENCY_MS
+    await new Promise((resolve) => setTimeout(resolve, latency))
 
     const reply = route(method, url.pathname.slice(API_BASE.length), url.searchParams, body)
     return reply.body === undefined || reply.status === 204

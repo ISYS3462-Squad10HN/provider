@@ -22,11 +22,29 @@ interface RequestOptions {
   signal?: AbortSignal
 }
 
+// Reads `message`, or `detail` from Spring's ProblemDetail answers.
 function readMessage(body: unknown): string | undefined {
-  if (body && typeof body === 'object' && 'message' in body && typeof body.message === 'string') {
-    return body.message
-  }
+  if (!body || typeof body !== 'object') return undefined
+  const { message, detail } = body as { message?: unknown; detail?: unknown }
+  if (typeof message === 'string') return message
+  if (typeof detail === 'string') return detail
   return undefined
+}
+
+/**
+ * Field errors from a 400/409/422 answer, keyed by field name: `errors: [{ field, message }]` (asked of the
+ * backend on PR #89). Empty when the answer has none, so the form shows the general message instead.
+ */
+export function fieldErrors(error: unknown): Record<string, string> {
+  if (!(error instanceof HttpError) || !error.body || typeof error.body !== 'object') return {}
+  const list = (error.body as { errors?: unknown }).errors
+  if (!Array.isArray(list)) return {}
+  const found: Record<string, string> = {}
+  for (const item of list) {
+    const { field, message } = (item ?? {}) as { field?: unknown; message?: unknown }
+    if (typeof field === 'string' && typeof message === 'string') found[field] ??= message
+  }
+  return found
 }
 
 function buildUrl(path: string, query?: Record<string, QueryValue>): string {

@@ -71,9 +71,9 @@
   padding: var(--space-2) 0;
 }
 
-/* Active: ink, bold text; the stripe under it is indigo. */
+/* Indigo marks where you are: the active tab's word, icon and stripe (round 26 1B). */
 .active {
-  color: var(--sumi);
+  color: var(--brand-text);
   font-weight: 600;
 }
 
@@ -87,6 +87,18 @@
   height: 3px;
   border-radius: 2px;
   background: var(--brand);
+}
+
+/* Hovering another tab shows a grey stripe where the indigo one would be: grey = you could go here. */
+.nav .link:not(.active):hover::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1.25rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--field);
 }
 
 .count {
@@ -150,7 +162,7 @@
   }
 
   .menuToggle:hover {
-    background: var(--muted);
+    background: var(--hover-fill);
   }
 
   .nav {
@@ -169,21 +181,36 @@
     box-shadow: var(--shadow-float);
   }
 
+  /* Like the wide tabs, turned on their side: the current page has indigo words and a 3px indigo stripe on the
+     left; hovering another row shows a grey stripe there (Minh, 13 Dec: round 26 1A with indigo text). */
   .phoneNav .link {
     justify-content: flex-start;
     gap: var(--space-3);
     min-height: 3rem;
-    padding: 0;
+    padding: 0 var(--space-4);
     font-size: var(--type-body);
-    border-bottom: 1px solid var(--border);
+  }
+
+  .phoneNav .link::before {
+    content: '';
+    position: absolute;
+    top: var(--space-2);
+    bottom: var(--space-2);
+    left: 0;
+    width: 3px;
+    border-radius: 2px;
+  }
+
+  .phoneNav .link:not(.active):hover::before {
+    background: var(--field);
+  }
+
+  .phoneNav .link.active::before {
+    background: var(--brand);
   }
 
   .phoneNav .label {
     flex: 1;
-  }
-
-  .phoneNav .link:last-child {
-    border-bottom: 0;
   }
 
   .phoneNav .active .label {

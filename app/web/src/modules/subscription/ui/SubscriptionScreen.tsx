@@ -1,8 +1,15 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { PagedTable, type Column } from '@/headless/PagedTable'
 import { formatDate } from '@/shared/format'
-import { Alert, Button, CheckIcon, ExternalIcon, PageHeader, LoadingText } from '@/shared/ui'
+import {
+  Alert,
+  Button,
+  CheckIcon,
+  ExternalIcon,
+  LoadingText,
+  PageHeader,
+  PageLink,
+} from '@/shared/ui'
 import {
   daysLeft,
   inRenewalWindow,
@@ -99,9 +106,8 @@ export function SubscriptionScreen() {
                 </li>
               ))}
             </ul>
-            <p className={styles.muted}>
-              You choose which rooms are shared in <Link to="/branches">Branches and rooms</Link>.
-            </p>
+            <p className={styles.muted}>You choose which rooms are shared, room by room.</p>
+            <PageLink to="/branches">Branches and rooms</PageLink>
           </section>
           <section aria-labelledby="if-ends">
             <h2 id="if-ends">If it ends</h2>
@@ -184,7 +190,9 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
         </dl>
         <YearBar used={year.used} total={year.total} ending={renewOpen} />
         <p className={styles.daysLeft}>
-          {year.used} of {year.total} days used, {days} {days === 1 ? 'day' : 'days'} left
+          {year.aheadPaid
+            ? `${year.used} of ${year.total} days of this year used; next year is already paid (${days} days left in all)`
+            : `${year.used} of ${year.total} days used, ${days} ${days === 1 ? 'day' : 'days'} left`}
         </p>
         {renewOpen ? (
           <>

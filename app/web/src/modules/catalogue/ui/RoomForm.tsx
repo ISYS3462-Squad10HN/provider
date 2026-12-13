@@ -10,6 +10,7 @@ import {
   InlineNote,
   LoadingText,
   PageHeader,
+  PageLink,
   SelectField,
   TextAreaField,
   TextField,
@@ -369,9 +370,12 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
             <label htmlFor="room-on-partner-sites">Show this room on partner booking sites</label>
           </div>
           {partnerNetworkActive ? null : (
-            <p id="room-on-partner-sites-hint" className={styles.hint}>
-              Needs a Partner network subscription. <Link to="/subscription">Subscribe</Link>
-            </p>
+            <>
+              <p id="room-on-partner-sites-hint" className={styles.hint}>
+                Needs a Partner network subscription.
+              </p>
+              <PageLink to="/subscription">See Partner network</PageLink>
+            </>
           )}
         </section>
 

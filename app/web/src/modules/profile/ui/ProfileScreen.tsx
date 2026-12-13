@@ -1,13 +1,478 @@
-import { Card, PageHeader } from '@/shared/ui'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useBlocker } from 'react-router'
+import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
+import { callingCodes, countryForCode, EMAIL_MAX, phoneDigits } from '@/modules/auth'
+import { PartnerNetworkSummary } from '@/modules/subscription'
+import { fieldErrors } from '@/shared/http/httpClient'
+import {
+  Alert,
+  Button,
+  InlineNote,
+  LoadingText,
+  PageHeader,
+  PencilIcon,
+  SelectField,
+  TextField,
+  ValueBox,
+} from '@/shared/ui'
+import {
+  useChangeCountry,
+  useCountries,
+  useProfile,
+  useSaveProfile,
+  type LogoChange,
+} from '../hooks/useProfile'
+import type { Profile, ProfileUpdate, ProviderCategory } from '../services/profileService'
+import { LogoField } from './LogoField'
+import { PasswordDialog } from './PasswordDialog'
+import styles from './ProfileScreen.module.css'
+import {
+  ADDRESS_MAX,
+  categories,
+  COMPANY_MAX,
+  validateProfile,
+  type ProfileFieldErrors,
+} from './rules'
 
+const DESCRIPTION = 'Your business details, how to reach you, and how you sign in.'
+
+/** W-09: the provider's profile (PP-PROFILE-S01, M01) with D-05 and D-08. */
 export function ProfileScreen() {
+  const profile = useProfile()
+
+  if (profile.isPending)
+    return (
+      <div className={styles.column}>
+        <PageHeader title="Profile" description={DESCRIPTION} />
+        <LoadingText>Loading your profile…</LoadingText>
+      </div>
+    )
+  if (profile.isError)
+    return (
+      <div className={styles.column}>
+        <PageHeader title="Profile" description={DESCRIPTION} />
+        <Alert
+          tone="error"
+          action={
+            <Button variant="secondary" size="small" onClick={() => void profile.refetch()}>
+              Try again
+            </Button>
+          }
+        >
+          Couldn’t load your profile.
+        </Alert>
+      </div>
+    )
+  return <ProfileForm profile={profile.data} />
+}
+
+function ProfileForm({ profile }: { profile: Profile }) {
+  const { save, saving } = useSaveProfile()
+  const { change: moveAccount, changing } = useChangeCountry()
+  const countries = useCountries()
+  const discard = useConfirmDialog()
+  const move = useConfirmDialog()
+  const formRef = useRef<HTMLFormElement>(null)
+  const google = profile.authMethod === 'GOOGLE'
+
+  // The saved values the form starts from; replaced after each save.
+  const [saved, setSaved] = useState(profile)
+  const [companyName, setCompanyName] = useState(profile.companyName)
+  const [category, setCategory] = useState<ProviderCategory | ''>(profile.category ?? '')
+  const [email, setEmail] = useState(profile.email)
+  // The phone field picks a country (several share +1, +44 …); the saved value is its calling code.
+  const [dialCountry, setDialCountry] = useState(
+    () => countryForCode(profile.dialCode, profile.countryCode) ?? '',
+  )
+  const dialCode = callingCodes.find((c) => c.country === dialCountry)?.code ?? profile.dialCode
+  const [phoneNumber, setPhoneNumber] = useState(profile.phoneNumber)
+  const [address, setAddress] = useState(profile.address)
+  // Country of residence is the account's shard key: changing it moves the account, so Save asks first (round 26 2B).
+  const [country, setCountry] = useState(profile.countryCode)
+  const [logo, setLogo] = useState<LogoChange>({ kind: 'keep' })
+  // Remounts the logo field so it starts again from the saved logo.
+  const [logoKey, setLogoKey] = useState(0)
+
+  const [tried, setTried] = useState(false)
+  const [failedAttempts, setFailedAttempts] = useState(0)
+  const [serverErrors, setServerErrors] = useState<ProfileFieldErrors>({})
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [savedAt, setSavedAt] = useState<string | null>(null)
+
+  const [passwordOpen, setPasswordOpen] = useState(false)
+  const [passwordChanged, setPasswordChanged] = useState(false)
+
+  // A server error (e.g. email already used) goes away once that field is edited.
+  const clearServerError = (key: keyof ProfileFieldErrors) =>
+    setServerErrors((current) => {
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+
+  const fields = { companyName, category, email, dialCode, phoneNumber, address }
+  const errors: ProfileFieldErrors = {
+    ...serverErrors,
+    ...(tried ? validateProfile(fields, !google) : {}),
+  }
+
+  const update: ProfileUpdate = {
+    companyName: companyName.trim(),
+    category: category || null,
+    email: email.trim(),
+    dialCode,
+    phoneNumber: phoneDigits(phoneNumber),
+    address: address.trim(),
+  }
+  const startOf = (p: Profile): ProfileUpdate => ({
+    companyName: p.companyName,
+    category: p.category,
+    email: p.email,
+    dialCode: p.dialCode,
+    phoneNumber: p.phoneNumber,
+    address: p.address,
+  })
+  const fieldsChanged =
+    JSON.stringify(update) !== JSON.stringify(startOf(saved)) || logo.kind !== 'keep'
+  const countryChanged = country !== saved.countryCode
+  const dirty = fieldsChanged || countryChanged
+  const nameOf = (code: string) =>
+    countries.data?.find((c) => c.code === code)?.name ??
+    new Intl.DisplayNames('en', { type: 'region' }).of(code) ??
+    code
+
+  const resetTo = (p: Profile) => {
+    setCompanyName(p.companyName)
+    setCategory(p.category ?? '')
+    setEmail(p.email)
+    setDialCountry(countryForCode(p.dialCode, p.countryCode) ?? '')
+    setPhoneNumber(p.phoneNumber)
+    setAddress(p.address)
+    setCountry(p.countryCode)
+    setLogo({ kind: 'keep' })
+    setTried(false)
+    setServerErrors({})
+    setSaveError(null)
+  }
+
+  // After a save with errors, put the receptionist on the first field that needs fixing.
+  useEffect(() => {
+    if (failedAttempts)
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [failedAttempts])
+
+  // Leaving with unsaved changes asks first, as every form does.
+  const blocker = useBlocker(() => dirty && !saving)
+  const blockerRef = useRef(blocker)
+  useEffect(() => {
+    blockerRef.current = blocker
+  })
+  const { open: askDiscard } = discard
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    askDiscard({
+      title: 'Discard your changes?',
+      message: 'Your profile stays as it was before you started editing.',
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      danger: true,
+      onConfirm: () => blockerRef.current.proceed?.(),
+      onCancel: () => blockerRef.current.reset?.(),
+    })
+  }, [blocker.state, askDiscard])
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  const cancel = () =>
+    askDiscard({
+      title: 'Discard your changes?',
+      message: 'Your profile goes back to what was last saved.',
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      danger: true,
+      onConfirm: () => {
+        resetTo(saved)
+        setLogoKey((k) => k + 1)
+      },
+    })
+  /** Field errors from the server go under their fields; anything else is a message. Returns false if handled. */
+  const showError = (e: unknown) => {
+    const found = fieldErrors(e instanceof Error ? e.cause : undefined) as ProfileFieldErrors
+    if (!Object.keys(found).length) return true
+    setServerErrors(found)
+    setFailedAttempts((n) => n + 1)
+    return false
+  }
+
+  /** Saves the fields and logo (if changed), then moves the account (if the country changed). */
+  const saveAll = async () => {
+    const target = country
+    if (fieldsChanged) {
+      const next = await save(update, logo)
+      setSaved(next)
+      resetTo(next)
+      setCountry(target)
+      setLogoKey((k) => k + 1)
+    }
+    if (target !== saved.countryCode) {
+      const moved = await moveAccount(target)
+      setSaved(moved)
+      resetTo(moved)
+    }
+    setSavedAt(new Date().toISOString())
+  }
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    setSaveError(null)
+    setServerErrors({})
+    setTried(true)
+    if (Object.keys(validateProfile(fields, !google)).length) {
+      setFailedAttempts((n) => n + 1)
+      return
+    }
+    if (countryChanged) {
+      const name = nameOf(country)
+      move.open({
+        title: `Change your country to ${name}?`,
+        message:
+          'We store each account by its country of residence, so saving moves your account to match. It takes a few seconds. You stay signed in, your email and phone still sign you in, and branches, rooms and bookings don’t change.',
+        confirmLabel: 'Save and move',
+        cancelLabel: 'Keep editing',
+        onConfirm: async () => {
+          try {
+            await saveAll()
+          } catch (e) {
+            // Field errors close the question and show under the fields; other problems stay in it.
+            if (showError(e)) throw e
+          }
+        },
+      })
+      return
+    }
+    try {
+      await saveAll()
+    } catch (e) {
+      if (showError(e))
+        setSaveError(e instanceof Error ? e.message : 'Could not save your profile.')
+    }
+  }
+
   return (
-    <div>
-      <PageHeader title="Profile" />
-      <Card>
-        <p>Company details, contact information and logo.</p>
-        <p className="muted">Not built yet.</p>
-      </Card>
+    <div className={styles.column}>
+      <PageHeader title="Profile" description={DESCRIPTION} />
+
+      <form ref={formRef} className={styles.form} onSubmit={onSubmit} noValidate>
+        {saveError ? <Alert tone="error">{saveError}</Alert> : null}
+
+        <section className={styles.section} aria-labelledby="profile-business">
+          <h2 id="profile-business">Business</h2>
+          <p className={styles.hint}>Fields marked * are required.</p>
+          <LogoField
+            key={logoKey}
+            logoUrl={saved.logoUrl}
+            companyName={saved.companyName}
+            onChange={setLogo}
+          />
+          <div className={styles.grid}>
+            <TextField
+              label="Company name"
+              value={companyName}
+              counter={COMPANY_MAX}
+              autoComplete="organization"
+              onChange={(e) => setCompanyName(e.target.value)}
+              error={errors.companyName}
+              required
+            />
+            <SelectField
+              label="Category"
+              value={category}
+              hint="Customers can filter rooms by it."
+              error={errors.category}
+              onChange={(e) => {
+                setCategory(e.target.value as ProviderCategory)
+                clearServerError('category')
+              }}
+              required
+            >
+              <option value="">Choose a category</option>
+              {categories.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          {/* Where the business is: its address and its country of residence (PROVIDER_PROFILE, PROVIDER_ACCOUNT). */}
+          <TextField
+            label="Address"
+            value={address}
+            counter={ADDRESS_MAX}
+            autoComplete="street-address"
+            placeholder="e.g. 2-14-7 Namba, Chuo-ku, Osaka 542-0076"
+            onChange={(e) => setAddress(e.target.value)}
+            error={errors.address}
+            required
+          />
+          <SelectField
+            label="Country of residence"
+            value={country}
+            disabled={!countries.data}
+            hint={
+              countryChanged
+                ? 'Saving moves your account to match its new country. You stay signed in, and branches, rooms and bookings don’t change.'
+                : countries.isError
+                  ? 'Couldn’t load the list of countries. Reload the page to change it.'
+                  : 'Where your business is based. It can differ from your phone’s calling code and from where your branches are.'
+            }
+            onChange={(e) => setCountry(e.target.value)}
+            required
+          >
+            {countries.data ? null : <option value={country}>{nameOf(country)}</option>}
+            {(countries.data ?? []).map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </SelectField>
+        </section>
+
+        <section className={styles.section} aria-labelledby="profile-contact">
+          <h2 id="profile-contact">Contact</h2>
+          {google ? (
+            <ValueBox label="Email" hint="From your Google account, so it can’t be changed here.">
+              {saved.email}
+            </ValueBox>
+          ) : (
+            <TextField
+              label="Email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              maxLength={EMAIL_MAX}
+              value={email}
+              hint="You sign in with this email."
+              onChange={(e) => {
+                setEmail(e.target.value)
+                clearServerError('email')
+              }}
+              error={errors.email}
+              required
+            />
+          )}
+          <fieldset className={styles.phone}>
+            <legend className={styles.label}>
+              Phone
+              <span aria-hidden="true" className={styles.star}>
+                {' '}
+                *
+              </span>
+            </legend>
+            <SelectField
+              label="Calling code"
+              value={dialCountry}
+              className={styles.dial}
+              onChange={(e) => setDialCountry(e.target.value)}
+            >
+              {callingCodes.map((c) => (
+                <option key={c.country} value={c.country}>
+                  {c.name} ({c.code})
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label="Number"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              placeholder="e.g. 90 1234 5678"
+              value={phoneNumber}
+              hint={google ? undefined : 'You can sign in with this number too.'}
+              onChange={(e) => {
+                setPhoneNumber(e.target.value)
+                clearServerError('phoneNumber')
+              }}
+              error={errors.phoneNumber}
+              required
+            />
+          </fieldset>
+        </section>
+
+        <section className={styles.section} aria-labelledby="profile-sign-in">
+          <h2 id="profile-sign-in">How you sign in</h2>
+          {google ? (
+            <p>You sign in with Google ({saved.email}). There’s no password for this account.</p>
+          ) : (
+            <ValueBox
+              label="Password"
+              secret
+              action={
+                <Button
+                  type="button"
+                  variant="quiet"
+                  size="small"
+                  onClick={() => setPasswordOpen(true)}
+                  aria-label="Change password"
+                >
+                  <PencilIcon />
+                  Change
+                </Button>
+              }
+              hint={
+                <>
+                  Used with your email or phone to sign in.
+                  {passwordChanged ? (
+                    <>
+                      {' '}
+                      <InlineNote>Password changed</InlineNote>
+                    </>
+                  ) : null}
+                </>
+              }
+            />
+          )}
+        </section>
+
+        <section className={styles.section} aria-labelledby="profile-partner">
+          {/* A card: it is the subscription's state, kept elsewhere, not a field of this form. */}
+          <div className={styles.card}>
+            <h2 id="profile-partner">Partner network</h2>
+            <PartnerNetworkSummary />
+          </div>
+        </section>
+
+        <div className={styles.saveBar}>
+          <div className={styles.saveInner}>
+            {dirty ? (
+              // Underlined Cancel, the same in every form (Minh, 13 Dec).
+              <Button type="button" variant="ghost" onClick={cancel} disabled={saving}>
+                Cancel
+              </Button>
+            ) : null}
+            <span className={styles.saveState}>
+              {dirty ? 'Unsaved changes' : savedAt ? <InlineNote>Saved just now</InlineNote> : null}
+            </span>
+            <Button type="submit" busy={saving || changing} disabled={!dirty}>
+              Save changes
+            </Button>
+          </div>
+        </div>
+      </form>
+
+      <PasswordDialog
+        open={passwordOpen}
+        onClose={() => setPasswordOpen(false)}
+        onChanged={() => {
+          setPasswordOpen(false)
+          setPasswordChanged(true)
+        }}
+      />
+      <ConfirmDialog state={discard} />
+      <ConfirmDialog state={move} />
     </div>
   )
 }
