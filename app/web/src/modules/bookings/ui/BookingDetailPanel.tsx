@@ -1,11 +1,14 @@
 import type { ConfirmOptions } from '@/headless/ConfirmDialog'
 import {
   Alert,
+  ArchiveButton,
   Button,
   CopyButton,
   SidePanel,
   SidePanelActions,
   SidePanelLoading,
+  StatusMark,
+  type StatusKind,
 } from '@/shared/ui'
 import { useBooking } from '../hooks/useBooking'
 import { useBookingActions, type BookingAction } from '../hooks/useBookingActions'
@@ -28,27 +31,19 @@ interface BookingDetailPanelProps {
   onClose: () => void
 }
 
-const icons: Record<SummaryTone, string> = {
-  waiting: 'M12 7v5l3 2',
-  done: 'm7.5 12.5 3 3 6-6.5',
-  ended: 'M8.5 8.5l7 7M15.5 8.5l-7 7',
-  problem: 'M12 7.5v5.5M12 16.5v.01',
+// The booking's tones on the shared marks (cancelled = grey cross).
+const marks: Record<SummaryTone, StatusKind> = {
+  waiting: 'waiting',
+  done: 'done',
+  ended: 'cancelled',
+  problem: 'problem',
 }
 
 function StatusBlock({ booking }: { booking: Booking }) {
   const summary = statusSummary(booking)
   return (
     <div className={`${styles.statusBlock} ${styles[summary.tone]}`} role="status">
-      <svg
-        className={styles.statusIcon}
-        viewBox="0 0 24 24"
-        width="28"
-        height="28"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="11" />
-        <path d={icons[summary.tone]} />
-      </svg>
+      <StatusMark kind={marks[summary.tone]} size={28} />
       <div>
         <p className={styles.statusTitle}>{summary.title}</p>
         <p className={styles.statusDetail}>
@@ -231,19 +226,23 @@ function Actions({ booking, askConfirm, act }: ActionsProps) {
         </Button>
       ) : null}
       {can.archive ? (
-        <Button
-          variant="secondary"
+        // Same Archive as the room list; the confirm matches "Archive room" (red, names the thing).
+        <ArchiveButton
+          size="medium"
           onClick={() =>
             askConfirm({
-              title: 'Archive booking?',
-              message: 'It moves to the Archived tab. The booking itself does not change.',
-              confirmLabel: 'Archive',
+              title: `Archive ${booking.guestName}’s booking?`,
+              message:
+                'It moves to the Archived tab and can’t be moved back. The booking itself does not change.',
+              confirmLabel: 'Archive booking',
+              cancelLabel: 'Keep booking',
+              danger: true,
               onConfirm: act('archive'),
             })
           }
         >
-          Archive
-        </Button>
+          Archive booking
+        </ArchiveButton>
       ) : null}
     </SidePanelActions>
   )

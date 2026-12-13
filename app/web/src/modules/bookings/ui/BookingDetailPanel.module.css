@@ -7,45 +7,8 @@
   background: var(--band);
 }
 
-.statusIcon {
-  flex: none;
-  fill: none;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.statusIcon circle {
-  stroke: none;
-}
-
-.statusIcon path {
-  stroke: var(--card);
-}
-
-/* Waiting for the provider: gold like the Pending count, with dark hands. */
-.waiting circle {
-  fill: var(--gold);
-}
-
-.waiting path {
-  stroke: var(--on-gold);
-}
-
-.done circle {
-  fill: var(--success-mark);
-}
-
-.ended circle {
-  fill: var(--neutral-mark);
-}
-
 .problem {
   background: var(--error-soft);
-}
-
-.problem circle {
-  fill: var(--error-mark);
 }
 
 .statusTitle {

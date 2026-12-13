@@ -5,7 +5,7 @@ import { PagedTable, type Column } from '@/headless/PagedTable'
 import { formatMoney, plural } from '@/shared/format'
 import {
   Alert,
-  ArchiveIcon,
+  ArchiveButton,
   BedPicture,
   Breadcrumbs,
   Button,
@@ -19,6 +19,7 @@ import {
   PinIcon,
   PlusIcon,
   RoomThumb,
+  LoadingText,
 } from '@/shared/ui'
 import { useArchiveRoom, useBranch, useBranchRooms } from '../hooks/useBranches'
 import type { RoomSummary } from '../services/catalogueService'
@@ -49,9 +50,7 @@ export function BranchDetailScreen() {
     return (
       <>
         <PageHeader title="Branch" above={crumbs} />
-        <p className={styles.loading} role="status">
-          Loading branch…
-        </p>
+        <LoadingText>Loading branch…</LoadingText>
       </>
     )
   }
@@ -173,15 +172,9 @@ export function BranchDetailScreen() {
       header: 'Actions',
       hideHeader: true,
       cell: (r) => (
-        <Button
-          variant="ghost"
-          size="small"
-          className={styles.archive}
-          onClick={() => askArchive(r)}
-        >
-          <ArchiveIcon />
+        <ArchiveButton className={styles.archive} onClick={() => askArchive(r)}>
           Archive<span className="sr-only"> {r.name}</span>
-        </Button>
+        </ArchiveButton>
       ),
     },
   ]
@@ -240,6 +233,7 @@ export function BranchDetailScreen() {
             title="No rooms in this branch yet"
             action={
               <Link className={buttonClassName('primary')} to={newRoomPath}>
+                <PlusIcon />
                 Add room
               </Link>
             }

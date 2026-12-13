@@ -2,6 +2,13 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Alert,
   ArchiveBoxPicture,
+  StatusMark,
+  type StatusKind,
+  CheckIcon,
+  LoadingText,
+  PageMessage,
+  ArchiveButton,
+  ExternalIcon,
   BankCardPicture,
   BellPicture,
   BrokenLinkPicture,
@@ -49,6 +56,9 @@ import {
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
 import { contrastRatio, tokenValue } from './contrast'
+import { NavIcon } from '@/app/NavIcon'
+import { DiscountTile, StatusWord } from '@/modules/discounts/ui/parts'
+import { PaymentStatusWord, PlanStatus, YearBar } from '@/modules/subscription/ui/parts'
 import styles from './TokenSheetPage.module.css'
 
 // Development-only page (/dev/tokens): every design token and shared component in one place.
@@ -262,35 +272,35 @@ const TYPE_SAMPLES = [
 
 const VARIANTS: { variant: ButtonVariant; label: string; use: string }[] = [
   { variant: 'accent', label: 'Approve booking', use: 'the one main action (indigo)' },
-  { variant: 'primary', label: 'Save room', use: 'saving own data (ink)' },
-  { variant: 'secondary', label: 'Not now', use: 'the other choice in a pair' },
-  { variant: 'danger', label: 'Cancel booking', use: 'undoes money or removes' },
-  { variant: 'ghost', label: 'Cancel', use: 'minor actions' },
+  { variant: 'primary', label: 'Save changes', use: 'add or save own data (ink)' },
+  { variant: 'secondary', label: 'Keep booking', use: 'the other choice in a pair' },
+  { variant: 'danger', label: 'Cancel booking', use: 'can’t be undone' },
+  { variant: 'ghost', label: 'Cancel', use: 'Cancel in every form; small: Select all' },
   { variant: 'quiet', label: 'Edit branch', use: 'rare action, place to go' },
 ]
 
 const STATUS_BLOCKS = [
   {
     tone: 'waiting',
-    path: 'M12 7v5l3 2',
+    kind: 'waiting' as StatusKind,
     title: 'Waiting for your approval',
     detail: '¥43,200 is held. Approve to receive it, or cancel to refund the guest.',
   },
   {
     tone: 'done',
-    path: 'm7.5 12.5 3 3 6-6.5',
+    kind: 'done' as StatusKind,
     title: 'Confirmed 12 Jan 2027',
     detail: '¥43,200 paid to you.',
   },
   {
     tone: 'ended',
-    path: 'M8.5 8.5l7 7M15.5 8.5l-7 7',
+    kind: 'cancelled' as StatusKind,
     title: 'Cancelled by the guest 10 Jan 2027',
     detail: '¥31,600 refunded to the guest.',
   },
   {
     tone: 'problem',
-    path: 'M12 7.5v5.5M12 16.5v.01',
+    kind: 'problem' as StatusKind,
     title: 'Cancelled by you 9 Jan 2027',
     detail: 'Refund of ¥75,600 failed: the card has expired.',
   },
@@ -565,6 +575,271 @@ const SIZE_ROWS: { part: string; rule: string; sample: ReactNode }[] = [
 
 type DemoTab = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'ARCHIVED'
 
+// Every kind of button in the app, by what it does (consistency check, 13 Dec). Keep in step with DESIGN.md §8.2.
+const BUTTON_JOBS: { job: string; look: string; sample: ReactNode; where: string }[] = [
+  {
+    job: 'The one main action',
+    look: 'accent (indigo), max one in view',
+    sample: <Button variant="accent">Approve booking</Button>,
+    where: 'Approve booking, Subscribe / Renew for a year, Sign in',
+  },
+  {
+    job: 'Add or save your data',
+    look: 'primary (ink); "+" when it adds',
+    sample: (
+      <>
+        <Button>
+          <PlusIcon />
+          Add room
+        </Button>
+        <Button>Save changes</Button>
+      </>
+    ),
+    where:
+      '+ Add branch, + Add room, + New package (header and empty state); Save, Save changes, Add …',
+  },
+  {
+    job: 'The other choice',
+    look: 'secondary (outline); Cancel in a form is ghost (underlined)',
+    sample: (
+      <>
+        <Button variant="secondary">Keep booking</Button>
+        <Button variant="ghost">Cancel</Button>
+      </>
+    ),
+    where:
+      'Keep … in questions, Continue with Google; Cancel in every form (room form, branch dialog, package form)',
+  },
+  {
+    job: 'Can’t be undone',
+    look: 'danger (red outline, fills red on hover)',
+    sample: <Button variant="danger">Cancel booking</Button>,
+    where: 'Cancel booking, End package, and the red confirm of every question below',
+  },
+  {
+    job: 'Archive',
+    look: 'ArchiveButton: box icon + word, no outline',
+    sample: (
+      <>
+        <ArchiveButton>Archive</ArchiveButton>
+        <ArchiveButton size="medium">Archive booking</ArchiveButton>
+      </>
+    ),
+    where: 'Room list rows (small), booking panel (full size)',
+  },
+  {
+    job: 'Rare action or place to go',
+    look: 'quiet (underlined ink word + icon)',
+    sample: (
+      <>
+        <Button variant="quiet">
+          <PencilIcon />
+          Edit branch
+        </Button>
+        <a className={buttonClassName('quiet')} href="#buttons-by-job">
+          <ArchiveIcon />
+          Archived rooms
+        </a>
+      </>
+    ),
+    where: 'Edit branch, Edit package, Archived rooms',
+  },
+  {
+    job: 'Inside a list or message',
+    look: 'secondary, small (36px; 44px on touch)',
+    sample: (
+      <>
+        <Button variant="secondary" size="small">
+          Try again
+        </Button>
+        <Button variant="secondary" size="small">
+          Clear search
+        </Button>
+        <Button variant="secondary" size="small">
+          Load more
+        </Button>
+        <Button variant="secondary" size="small">
+          Check again
+        </Button>
+      </>
+    ),
+    where: 'Error notes, no search results, end of long tables, payment being confirmed',
+  },
+  {
+    job: 'Small text action',
+    look: 'ghost, small (underlined ink)',
+    sample: (
+      <>
+        <Button variant="ghost" size="small">
+          Select all
+        </Button>
+        <Button variant="ghost" size="small">
+          Clear
+        </Button>
+      </>
+    ),
+    where: 'Room picker in the package form (more than 8 rooms)',
+  },
+  {
+    job: 'Round icon',
+    look: 'no border, grey hover, needs a label',
+    sample: (
+      <>
+        <IconButton label="Close" icon="close" />
+        <CopyButton value="bkg-88990011" label="Copy booking ID" />
+        <SearchField
+          className={styles.jobSearch}
+          label="Search"
+          value="Tanaka"
+          readOnly
+          onClear={() => undefined}
+        />
+      </>
+    ),
+    where: 'Close (panels), Copy (email, booking ID), clear a search',
+  },
+  {
+    job: 'Link inside a sentence',
+    look: 'indigo, underlined, same weight as the text',
+    sample: (
+      <span>
+        Choose rooms in <a href="#buttons-by-job">Branches and rooms</a>.
+      </span>
+    ),
+    where: 'Branches and rooms, Archived rooms (after archiving), Subscribe, Sign in, guest email',
+  },
+  {
+    job: 'Link that is the action',
+    look: 'indigo, semi-bold, underlined',
+    sample: (
+      <>
+        <a href="#buttons-by-job" className={styles.jobAction}>
+          Renew
+        </a>
+        <a href="#buttons-by-job" className={styles.jobAction}>
+          Receipt
+          <ExternalIcon />
+        </a>
+      </>
+    ),
+    where: 'Renew (notice), Receipt (opens a new tab), "2 bookings wait for approval", breadcrumbs',
+  },
+  {
+    job: 'Name in a row',
+    look: 'ink, semi-bold, underlined on hover; the row opens it',
+    sample: (
+      <a href="#buttons-by-job" className={styles.jobName}>
+        Deluxe twin
+      </a>
+    ),
+    where: 'Guest (bookings), room (branch), package (discounts), branch tile name',
+  },
+]
+
+const QUESTIONS = [
+  {
+    title: 'Discard your changes?',
+    text: 'The new room is not added. / Deluxe twin stays as it was before you started editing.',
+    keep: 'Keep editing',
+    go: 'Discard changes',
+    where: 'Leaving the room form, Cancel or Esc in the branch dialog, closing the package form',
+  },
+  {
+    title: 'Archive Deluxe twin?',
+    text: 'Names the room or the guest; says what happens.',
+    keep: 'Keep room',
+    go: 'Archive room',
+    where: 'Room list; booking panel ("Archive booking", "Keep booking")',
+  },
+  {
+    title: 'Cancel booking?',
+    text: 'The rooms are freed and the guest gets a full refund. This can’t be undone.',
+    keep: 'Keep booking',
+    go: 'Cancel booking',
+    where: 'Booking panel',
+  },
+  {
+    title: 'End “Winter 10%”?',
+    text: 'Names the rooms that go back to their normal price.',
+    keep: 'Keep package',
+    go: 'End package',
+    where: 'Package panel',
+  },
+]
+
+const STATUS_MARKS: { kind: StatusKind; meaning: string; word: string; where: string }[] = [
+  {
+    kind: 'done',
+    meaning: 'done or running',
+    word: 'Active',
+    where: 'Confirmed booking, active package, paid',
+  },
+  {
+    kind: 'waiting',
+    meaning: 'needs you / ends soon',
+    word: 'Active, ends in 13 days',
+    where: 'Pending booking, Partner network in its last 30 days',
+  },
+  {
+    kind: 'clock',
+    meaning: 'being confirmed',
+    word: 'Being confirmed',
+    where: 'Payment the provider has not confirmed yet',
+  },
+  { kind: 'cancelled', meaning: 'cancelled', word: 'Cancelled', where: 'Cancelled booking' },
+  {
+    kind: 'ended',
+    meaning: 'no longer running',
+    word: 'Ended',
+    where: 'Ended package, ended subscription, refunded payment',
+  },
+  {
+    kind: 'none',
+    meaning: 'never started',
+    word: 'Not subscribed',
+    where: 'Partner network never bought',
+  },
+  {
+    kind: 'problem',
+    meaning: 'went wrong',
+    word: 'Refund failed',
+    where: 'Failed refund or payment',
+  },
+]
+
+const ICONS: { name: string; icon: ReactNode; where: string }[] = [
+  { name: 'bookings', icon: <NavIcon name="bookings" />, where: 'Tab' },
+  { name: 'rooms', icon: <NavIcon name="rooms" />, where: 'Tab' },
+  { name: 'search', icon: <NavIcon name="search" />, where: 'Tab' },
+  { name: 'discounts', icon: <NavIcon name="discounts" />, where: 'Tab' },
+  { name: 'ratings', icon: <NavIcon name="ratings" />, where: 'Tab' },
+  { name: 'profile', icon: <NavIcon name="profile" size={20} />, where: 'Account menu' },
+  { name: 'partner', icon: <NavIcon name="partner" size={20} />, where: 'Account menu' },
+  { name: 'signOut', icon: <NavIcon name="signOut" size={20} />, where: 'Account menu' },
+  { name: 'Plus', icon: <PlusIcon />, where: 'Add / New buttons' },
+  { name: 'Pencil', icon: <PencilIcon />, where: 'Edit branch, Edit package' },
+  { name: 'Archive', icon: <ArchiveIcon />, where: 'Archive, Archived rooms' },
+  { name: 'Pin', icon: <PinIcon />, where: 'Address fact' },
+  { name: 'Coin', icon: <CoinIcon />, where: 'Currency fact' },
+  { name: 'Globe', icon: <GlobeIcon />, where: 'Partner sites fact' },
+  { name: 'Check', icon: <CheckIcon />, where: 'What you get list' },
+  { name: 'External', icon: <ExternalIcon />, where: 'Receipt (new tab)' },
+]
+
+/** The search box as it behaves: type, and a grey ✕ clears it. */
+function SearchDemo() {
+  const [value, setValue] = useState('')
+  return (
+    <SearchField
+      label="Search bookings"
+      placeholder="Search guest name or booking ID"
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onClear={() => setValue('')}
+    />
+  )
+}
+
 export function TokenSheetPage() {
   const [tab, setTab] = useState<DemoTab>('PENDING')
 
@@ -781,10 +1056,7 @@ export function TokenSheetPage() {
                 <ArchiveIcon />
                 Archived rooms
               </a>
-              <Button variant="ghost" size="small" className={styles.rowAction}>
-                <ArchiveIcon />
-                Archive
-              </Button>
+              <ArchiveButton>Archive</ArchiveButton>
             </div>
             <div className={styles.row}>
               <span className={styles.stateLabel}>Sizes (44px on touch screens)</span>
@@ -808,6 +1080,50 @@ export function TokenSheetPage() {
               <CopyButton value="bkg-88990011" label="Copy booking ID" />
               <a href="#buttons">A text link</a>
             </div>
+          </div>
+        </section>
+
+        <section id="buttons-by-job" className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Buttons by job</h2>
+            <span>
+              One look per job, the same on every screen (consistency check 13 Dec). Hover any of
+              them: borderless buttons share one grey (--hover-fill); rows in lists and menus use
+              the lighter --band.
+            </span>
+          </div>
+          <div className={styles.jobs}>
+            {BUTTON_JOBS.map((j) => (
+              <div key={j.job} className={styles.job}>
+                <div>
+                  <b>{j.job}</b>
+                  <span className={styles.jobLook}>{j.look}</span>
+                </div>
+                <div className={styles.jobSample}>{j.sample}</div>
+                <span className={styles.jobWhere}>{j.where}</span>
+              </div>
+            ))}
+          </div>
+          <div className={styles.sectionHead}>
+            <h2>Before something is lost</h2>
+            <span>
+              Every question names the thing and the result; the red button repeats the verb.
+            </span>
+          </div>
+          <div className={styles.jobs}>
+            {QUESTIONS.map((q) => (
+              <div key={q.title} className={styles.job}>
+                <div>
+                  <b>{q.title}</b>
+                  <span className={styles.jobLook}>{q.text}</span>
+                </div>
+                <div className={styles.jobSample}>
+                  <Button variant="secondary">{q.keep}</Button>
+                  <Button variant="danger">{q.go}</Button>
+                </div>
+                <span className={styles.jobWhere}>{q.where}</span>
+              </div>
+            ))}
           </div>
         </section>
 
@@ -849,7 +1165,12 @@ export function TokenSheetPage() {
               error="Enter an email like name@example.com"
               required
             />
-            <TextField label="Country of residence" defaultValue="Japan" disabled />
+            <TextField
+              label="Email"
+              defaultValue="reception@sakurastay.jp"
+              hint="Signed in with Google, so the email can’t be changed here."
+              disabled
+            />
             <SelectField label="Country" defaultValue="JP" required>
               <option value="JP">Japan (prices in JPY)</option>
               <option value="KR">South Korea (prices in KRW)</option>
@@ -861,7 +1182,15 @@ export function TokenSheetPage() {
               inputMode="numeric"
               required
             />
-            <SearchField label="Search bookings" placeholder="Search guest name or booking ID" />
+            <TextField
+              label="Discount"
+              suffix="%"
+              defaultValue="10"
+              inputMode="numeric"
+              hint="Deluxe twin: ¥16,000 → ¥14,400 a night for Premium customers."
+              required
+            />
+            <SearchDemo />
             <TextAreaField
               label="Description (optional)"
               defaultValue="Quiet room on a high floor."
@@ -890,6 +1219,7 @@ export function TokenSheetPage() {
                 { icon: <GlobeIcon />, text: '3 of 4 rooms shared on partner sites' },
               ]}
             />
+            <LoadingText>Loading branch…</LoadingText>
           </div>
         </section>
 
@@ -966,12 +1296,13 @@ export function TokenSheetPage() {
             {PAGE_MESSAGES.map((m) => (
               <div key={m.id} className={styles.sample}>
                 <span className={styles.sampleId}>{m.id}</span>
-                <div className={styles.message}>
-                  {m.picture}
-                  <b>{m.title}</b>
-                  <span>{m.text}</span>
-                  {m.button ? <Button variant={m.tone}>{m.button}</Button> : null}
-                </div>
+                <PageMessage
+                  picture={m.picture}
+                  title={m.title}
+                  action={m.button ? <Button variant={m.tone}>{m.button}</Button> : undefined}
+                >
+                  {m.text}
+                </PageMessage>
               </div>
             ))}
           </div>
@@ -1012,16 +1343,100 @@ export function TokenSheetPage() {
           <div className={styles.statusGrid}>
             {STATUS_BLOCKS.map((s) => (
               <div key={s.tone} className={`${styles.statusBlock} ${styles[s.tone]}`}>
-                <svg className={styles.statusIcon} viewBox="0 0 24 24" width="24" height="24">
-                  <circle cx="12" cy="12" r="11" />
-                  <path d={s.path} />
-                </svg>
+                <StatusMark kind={s.kind} size={28} />
                 <span>
                   <b>{s.title}</b>
                   <span className={styles.statusDetail}>{s.detail}</span>
                 </span>
               </div>
             ))}
+          </div>
+        </section>
+
+        <section id="status-marks" className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Status marks</h2>
+            <span>
+              One shared StatusMark for every status, always beside a word: 16px in tables, 24px in
+              a card title, 28px in the booking status block.
+            </span>
+          </div>
+          <div className={styles.jobs}>
+            {STATUS_MARKS.map((m) => (
+              <div key={m.kind} className={styles.job}>
+                <div>
+                  <b>
+                    <code>{m.kind}</code>: {m.meaning}
+                  </b>
+                </div>
+                <div className={styles.jobSample}>
+                  <StatusMark kind={m.kind} />
+                  <StatusMark kind={m.kind} size={24} />
+                  <StatusMark kind={m.kind} size={28} />
+                  <span>{m.word}</span>
+                </div>
+                <span className={styles.jobWhere}>{m.where}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="icons" className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Icons</h2>
+            <span>
+              Our own line icons only (stroke 1.6–1.8, round ends). Sizes: 22 tabs, 20 account menu,
+              18 in buttons, 16 in facts and lists, 14 for the new-tab arrow.
+            </span>
+          </div>
+          <div className={styles.iconGrid}>
+            {ICONS.map((i) => (
+              <div key={i.name} className={styles.iconCell}>
+                {i.icon}
+                <span>{i.name}</span>
+                <span className={styles.jobWhere}>{i.where}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="module-parts" className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Discount and Partner network parts</h2>
+            <span>
+              Discount tile (gold while active, outlined once ended, round 23 A); status word; plan
+              card status; year bar (round 24 C, gold in the last 30 days).
+            </span>
+          </div>
+          <div className={styles.row}>
+            <DiscountTile percentage={10} status="ACTIVE" />
+            <DiscountTile percentage={5} status="ENDED" />
+            <DiscountTile percentage={10} status="ACTIVE" large />
+            <StatusWord status="ACTIVE" />
+            <StatusWord status="ENDED" endedAt="2026-05-07T09:00:00Z" />
+          </div>
+          <div className={styles.grid3}>
+            <div className={styles.planDemo}>
+              <PlanStatus kind="done">Active</PlanStatus>
+              <YearBar used={165} total={365} ending={false} />
+              <span className={styles.jobWhere}>165 of 365 days used, 201 days left</span>
+            </div>
+            <div className={styles.planDemo}>
+              <PlanStatus kind="waiting">Active, ends in 13 days</PlanStatus>
+              <YearBar used={353} total={365} ending />
+              <span className={styles.jobWhere}>353 of 365 days used, 13 days left</span>
+            </div>
+            <div className={styles.planDemo}>
+              <PlanStatus kind="ended">Ended 23 Nov 2026</PlanStatus>
+              <PlanStatus kind="none">Not subscribed</PlanStatus>
+              <PlanStatus kind="clock">Confirming your payment</PlanStatus>
+            </div>
+          </div>
+          <div className={styles.row}>
+            <PaymentStatusWord status="PAID" />
+            <PaymentStatusWord status="PENDING" />
+            <PaymentStatusWord status="FAILED" />
+            <PaymentStatusWord status="REFUNDED" />
           </div>
         </section>
 

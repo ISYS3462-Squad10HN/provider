@@ -1,4 +1,5 @@
-export type NavIconName = 'bookings' | 'rooms' | 'search' | 'discounts' | 'ratings'
+export type NavIconName =
+  'bookings' | 'rooms' | 'search' | 'discounts' | 'ratings' | 'profile' | 'partner' | 'signOut'
 
 const paths: Record<NavIconName, string> = {
   bookings:
@@ -9,15 +10,20 @@ const paths: Record<NavIconName, string> = {
   discounts:
     'M3 12V4.5A1.5 1.5 0 0 1 4.5 3H12l9 9-9 9ZM8 6.7a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6Z',
   ratings: 'm12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9Z',
+  // Account menu: a person (Profile), the globe of partner booking sites (as in W-04's facts), a door out.
+  profile: 'M12 4a3.75 3.75 0 1 1 0 7.5A3.75 3.75 0 0 1 12 4ZM4.5 20a7.5 7.5 0 0 1 15 0',
+  partner:
+    'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18ZM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
+  signOut: 'M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 8l-4 4 4 4M6 12h10',
 }
 
-/** 22px line icon beside a top-bar tab. */
-export function NavIcon({ name }: { name: NavIconName }) {
+/** Line icon beside a top-bar tab (22px) or an account menu item (20px). */
+export function NavIcon({ name, size = 22 }: { name: NavIconName; size?: number }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="22"
-      height="22"
+      width={size}
+      height={size}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.6"

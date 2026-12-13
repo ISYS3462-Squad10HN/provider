@@ -1,4 +1,13 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react'
+import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { Alert, Button, SelectField, TextField } from '@/shared/ui'
 import { useCities, useSaveBranch } from '../hooks/useBranches'
 import type { Branch, CountryCode } from '../services/catalogueService'
@@ -59,17 +68,59 @@ function BranchFields({
     cityId !== (branch?.city.id ?? '') ||
     address !== (branch?.address ?? '')
 
-  // Esc closes the dialog unless typing would be lost (DESIGN.md §8.9).
+  // Cancel and Esc close at once when nothing was typed; otherwise they ask first, with the same question as
+  // the room form and the package form (DESIGN.md §8.9).
+  const discard = useConfirmDialog()
+  const { open: askDiscard } = discard
+  const close = useCallback(() => {
+    if (saving) return
+    if (!dirty) return onClose()
+    askDiscard({
+      title: 'Discard your changes?',
+      message: branch
+        ? `${branch.name} stays as it was before you started editing.`
+        : 'The new branch is not added.',
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      danger: true,
+      onConfirm: onClose,
+    })
+  }, [saving, dirty, onClose, askDiscard, branch])
+
   useEffect(() => {
     const el = dialog.current
     if (!el) return
     const onCancel = (event: Event) => {
       event.preventDefault()
-      if (!dirty && !saving) onClose()
+      // The discard question is a dialog of its own; its Esc is handled there.
+      if (event.target === el) close()
     }
     el.addEventListener('cancel', onCancel)
     return () => el.removeEventListener('cancel', onCancel)
-  }, [dialog, dirty, saving, onClose])
+  }, [dialog, close])
+
+  // Chrome blocks Esc only once until the next click or key press, so a second Esc can close the dialog anyway.
+  // With typing still unsaved, open it again at once and keep the discard question on top of it.
+  // (Closing on purpose unmounts this part first, so this never runs then.)
+  const dirtyRef = useRef(dirty)
+  useEffect(() => {
+    dirtyRef.current = dirty
+  }, [dirty])
+  useEffect(() => {
+    const el = dialog.current
+    if (!el) return
+    const onForcedClose = () => {
+      if (!dirtyRef.current) return
+      el.showModal()
+      el.querySelectorAll('dialog[open]').forEach((question) => {
+        const d = question as HTMLDialogElement
+        d.close()
+        d.showModal()
+      })
+    }
+    el.addEventListener('close', onForcedClose)
+    return () => el.removeEventListener('close', onForcedClose)
+  }, [dialog])
 
   const errors = tried ? validateBranch(name, cityId, address) : {}
   const currency = countries.find((c) => c.code === country)!.currency
@@ -170,13 +221,14 @@ function BranchFields({
       />
 
       <div className="dialog__actions">
-        <Button variant="secondary" type="button" onClick={onClose} disabled={saving}>
+        <Button variant="ghost" type="button" onClick={close} disabled={saving}>
           Cancel
         </Button>
         <Button type="submit" busy={saving} disabled={branch ? !dirty : false}>
           {branch ? 'Save changes' : 'Add branch'}
         </Button>
       </div>
+      <ConfirmDialog state={discard} />
     </form>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { MultiSelect } from '@/headless/MultiSelect'
 import { formatMoney } from '@/shared/format'
-import { Alert, Button, SidePanelActions, TextField } from '@/shared/ui'
+import { Alert, Button, SidePanelActions, TextField, LoadingText } from '@/shared/ui'
 import { useRoomChoices, useSavePackage } from '../hooks/useDiscountPackages'
 import type { DiscountPackage } from '../services/discountService'
 import styles from './PackagePanel.module.css'
@@ -123,9 +123,7 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
           Couldn’t load your rooms.
         </Alert>
       ) : choices.isPending ? (
-        <p className={styles.muted} role="status">
-          Loading your rooms…
-        </p>
+        <LoadingText>Loading your rooms…</LoadingText>
       ) : rooms.length === 0 ? (
         <p className={styles.muted}>
           You have no rooms yet. Add rooms in Branches and rooms, then choose them here.
@@ -141,7 +139,7 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
       )}
 
       <SidePanelActions>
-        <Button variant="secondary" type="button" onClick={onCancel} disabled={saving}>
+        <Button variant="ghost" type="button" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
         <Button type="submit" busy={saving} disabled={pkg ? !dirty : false}>

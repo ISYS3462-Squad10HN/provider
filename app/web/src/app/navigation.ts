@@ -19,6 +19,6 @@ export const navItems: NavItem[] = [
 
 // Less frequent: in the account menu.
 export const accountItems: NavItem[] = [
-  { to: '/profile', label: 'Profile' },
-  { to: '/subscription', label: 'Partner network' },
+  { to: '/profile', label: 'Profile', icon: 'profile' },
+  { to: '/subscription', label: 'Partner network', icon: 'partner' },
 ]

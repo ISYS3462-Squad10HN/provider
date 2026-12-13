@@ -201,6 +201,10 @@ export function BookingWorkflowPage() {
           placeholder="Search guest name or booking ID"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onClear={() => {
+            setDraft('')
+            update({ q: null })
+          }}
         />
         <SelectField
           className={styles.branch}

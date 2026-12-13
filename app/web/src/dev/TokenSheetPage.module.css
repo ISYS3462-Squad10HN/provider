@@ -280,25 +280,6 @@
   gap: var(--space-6);
 }
 
-.message {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-3);
-  padding: var(--space-8) var(--space-6);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  text-align: center;
-}
-
-.message b {
-  font-size: var(--type-h3);
-}
-
-.message span {
-  color: var(--ink-2);
-  font-size: var(--type-body-sm);
-}
-
 /* Same look as the booking panel's status block. */
 .statusGrid {
   display: grid;
@@ -326,44 +307,8 @@
   color: var(--ink-2);
 }
 
-.statusIcon {
-  flex: none;
-  fill: none;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.statusIcon circle {
-  stroke: none;
-}
-
-.statusIcon path {
-  stroke: var(--surface);
-}
-
-.waiting circle {
-  fill: var(--gold);
-}
-
-.waiting path {
-  stroke: var(--on-gold);
-}
-
-.done circle {
-  fill: var(--success-mark);
-}
-
-.ended circle {
-  fill: var(--neutral-mark);
-}
-
 .problem {
   background: var(--error-soft);
-}
-
-.problem circle {
-  fill: var(--error-mark);
 }
 
 /* Same look as PagedTable. */
@@ -609,4 +554,87 @@
 
 .sizeSample > svg {
   flex: none;
+}
+
+/* Buttons by job: name and look, live samples, where it is used. */
+.jobs {
+  display: grid;
+  border-top: 1px solid var(--line-strong);
+}
+
+.job {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr) minmax(12rem, 20rem);
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--row-line);
+}
+
+.job b {
+  display: block;
+}
+
+.jobLook,
+.jobWhere {
+  display: block;
+  font-size: var(--type-caption);
+  color: var(--ink-2);
+}
+
+.jobSample {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.jobSearch {
+  width: 14rem;
+}
+
+.jobAction {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+
+.jobName {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.jobName:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 900px) {
+  .job {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.iconGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-4);
+}
+
+.iconCell {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  color: var(--ink);
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+}
+
+.planDemo {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
 }

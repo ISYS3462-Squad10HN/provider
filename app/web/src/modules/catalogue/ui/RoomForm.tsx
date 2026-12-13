@@ -8,10 +8,12 @@ import {
   Breadcrumbs,
   Button,
   InlineNote,
+  LoadingText,
   PageHeader,
   SelectField,
   TextAreaField,
   TextField,
+  buttonClassName,
 } from '@/shared/ui'
 import { useBranch } from '../hooks/useBranches'
 import { useRoomForm, useRoomOptions, useSaveRoom, type RoomDraft } from '../hooks/useRoom'
@@ -26,9 +28,7 @@ function Loading({ title, what }: { title: string; what: string }) {
   return (
     <div className={styles.column}>
       <PageHeader title={title} />
-      <p className={styles.loading} role="status">
-        Loading {what}…
-      </p>
+      <LoadingText>Loading {what}…</LoadingText>
     </div>
   )
 }
@@ -187,11 +187,12 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
   useEffect(() => {
     if (blocker.state !== 'blocked') return
     openLeave({
-      title: 'Leave without saving?',
+      // Same question everywhere typing could be lost (room form, branch dialog, package form).
+      title: 'Discard your changes?',
       message: isNew
-        ? 'This room has not been added yet. What you entered will be lost.'
-        : `Your changes to ${room.name} will be lost.`,
-      confirmLabel: 'Leave without saving',
+        ? 'The new room is not added.'
+        : `${room.name} stays as it was before you started editing.`,
+      confirmLabel: 'Discard changes',
       cancelLabel: 'Keep editing',
       danger: true,
       onConfirm: () => blockerRef.current.proceed?.(),
@@ -376,14 +377,15 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
 
         <div className={styles.saveBar}>
           <div className={styles.saveInner}>
-            <Link to={branchPath} className={styles.cancel}>
+            {/* Underlined Cancel, the same in every form (Minh, 13 Dec). */}
+            <Link to={branchPath} className={buttonClassName('ghost')}>
               Cancel
             </Link>
             <span className={styles.saveState}>
               {dirty ? 'Unsaved changes' : savedAt ? <InlineNote>Saved just now</InlineNote> : null}
             </span>
             <Button type="submit" busy={saving} disabled={!dirty}>
-              {isNew ? 'Add room' : 'Save'}
+              {isNew ? 'Add room' : 'Save changes'}
             </Button>
           </div>
         </div>

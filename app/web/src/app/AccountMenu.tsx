@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { NavLink } from 'react-router'
 import styles from './AccountMenu.module.css'
 import { accountItems } from './navigation'
+import { NavIcon } from './NavIcon'
 
 interface AccountMenuProps {
   company: string
@@ -71,11 +72,13 @@ export function AccountMenu({ company, email, onSignOut }: AccountMenuProps) {
                 className={styles.item}
                 onClick={() => setOpen(false)}
               >
+                {item.icon ? <NavIcon name={item.icon} size={20} /> : null}
                 {item.label}
               </NavLink>
             ))}
           </nav>
           <button type="button" className={`${styles.item} ${styles.signOut}`} onClick={onSignOut}>
+            <NavIcon name="signOut" size={20} />
             Sign out
           </button>
         </div>

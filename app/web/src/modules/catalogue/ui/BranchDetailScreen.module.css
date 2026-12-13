@@ -1,7 +1,3 @@
-.loading {
-  color: var(--ink-2);
-}
-
 .roomCell {
   display: flex;
   align-items: center;
@@ -36,17 +32,6 @@
 
 .none {
   color: var(--ink-2);
-}
-
-/* Archive in a row: icon + word, no underline (round 13 option 4B). */
-button.archive {
-  gap: var(--space-1);
-  text-decoration: none;
-}
-
-/* The row already turns --band on hover, so the button needs a darker fill to show. */
-button.archive:hover:not(:disabled) {
-  background: var(--hover-fill);
 }
 
 .result {
