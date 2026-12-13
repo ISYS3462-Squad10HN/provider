@@ -97,6 +97,11 @@ tbody tr:last-child td {
   padding: var(--space-4);
 }
 
+/* A failed next page: the message spans the table, under the rows already shown. */
+.moreFailed {
+  padding: var(--space-4) 0;
+}
+
 @media (max-width: 1100px) {
   .table .hideOnTablet {
     display: none;

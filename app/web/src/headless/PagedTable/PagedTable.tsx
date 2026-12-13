@@ -47,17 +47,19 @@ export function PagedTable<T>({
 }: PagedTableProps<T>) {
   const table = usePagedTable(args)
   const sentinel = useRef<HTMLDivElement>(null)
-  const { loadMore, hasMore } = table
+  const { loadMore, hasMore, moreFailed } = table
 
+  // Scrolling to the end loads the next page, but not after a failure: otherwise the sentinel, still in view,
+  // would send the same failing request again on every re-render (PR #94 review). Try again restarts it.
   useEffect(() => {
     const el = sentinel.current
-    if (!el || !hasMore) return
+    if (!el || !hasMore || moreFailed) return
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) loadMore()
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasMore, loadMore])
+  }, [hasMore, moreFailed, loadMore])
 
   if (table.isError && table.rows.length === 0) {
     return (
@@ -154,10 +156,28 @@ export function PagedTable<T>({
         </tbody>
       </table>
       {hasMore ? (
-        <div ref={sentinel} className={styles.more}>
-          <Button variant="secondary" size="small" onClick={loadMore} busy={table.isLoadingMore}>
-            Load more
-          </Button>
+        <div ref={sentinel} className={moreFailed ? styles.moreFailed : styles.more}>
+          {moreFailed ? (
+            <Alert
+              tone="error"
+              action={
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={loadMore}
+                  busy={table.isLoadingMore}
+                >
+                  Try again
+                </Button>
+              }
+            >
+              Couldn’t load more {label.toLowerCase()}. The rows above are still up to date.
+            </Alert>
+          ) : (
+            <Button variant="secondary" size="small" onClick={loadMore} busy={table.isLoadingMore}>
+              Load more
+            </Button>
+          )}
         </div>
       ) : null}
     </div>

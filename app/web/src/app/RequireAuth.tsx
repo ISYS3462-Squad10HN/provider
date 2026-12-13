@@ -14,7 +14,9 @@ export function RequireAuth() {
     )
   }
   if (!signedIn) {
-    return <Navigate to="/sign-in" replace state={{ from: location.pathname }} />
+    // The whole address, not just the path: Stripe's return page needs its ?session_id after signing in again.
+    const from = `${location.pathname}${location.search}${location.hash}`
+    return <Navigate to="/sign-in" replace state={{ from }} />
   }
   return <Outlet />
 }
