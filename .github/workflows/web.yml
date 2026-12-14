@@ -1,0 +1,51 @@
+# Checks the frontend (app/web) on every change to it: types, lint, formatting, unit tests, production build.
+name: Web frontend
+
+on:
+  push:
+    branches: ["main", "develop", "feat/**"]
+    paths: ["app/web/**", ".github/workflows/web.yml"]
+  pull_request:
+    branches: ["main", "develop"]
+    paths: ["app/web/**", ".github/workflows/web.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Formatting
+        run: npm run format:check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build

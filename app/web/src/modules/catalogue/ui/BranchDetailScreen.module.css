@@ -1,0 +1,59 @@
+.roomCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.roomName {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.roomName:hover {
+  text-decoration: underline;
+}
+
+.sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}
+
+/* Grey word after the name of a room that is not on partner sites (round 16, C). */
+.notShared {
+  margin-left: var(--space-2);
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.none {
+  color: var(--ink-2);
+}
+
+.result {
+  margin-bottom: var(--space-4);
+}
+
+/* "10" in the table, "10 rooms" in a phone card where there is no column header. */
+.phoneOnly {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .phoneOnly {
+    display: inline;
+  }
+
+  /* Line the underlined word up with the card's text, not the button's padding. */
+  .archive {
+    margin-left: calc(-1 * var(--space-2));
+  }
+}
+
+.archivedName {
+  font-weight: 600;
+}

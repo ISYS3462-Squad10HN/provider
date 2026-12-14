@@ -1,0 +1,43 @@
+.crumbs ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Indigo like every link; a "/" after each crumb says "the page below sits inside this one". */
+.crumbs li::after {
+  content: '/';
+  margin-left: var(--space-2);
+  color: var(--ink-2);
+}
+
+.crumbs a {
+  color: var(--brand-text);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.crumbs a:hover {
+  color: var(--brand-hover);
+  text-decoration-thickness: 2px;
+}
+
+.back {
+  display: none;
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+@media (max-width: 760px) {
+  .crumbs {
+    display: none;
+  }
+
+  .back {
+    display: inline;
+  }
+}

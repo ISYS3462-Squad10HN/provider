@@ -1,0 +1,110 @@
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--band);
+}
+
+.list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--type-body-sm);
+}
+
+.list dt {
+  color: var(--sumi-2);
+}
+
+.list dd {
+  margin: 0;
+}
+
+.section {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.section h3 {
+  font-size: var(--type-body);
+}
+
+.rooms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--type-body-sm);
+}
+
+.rooms li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.roomName {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.branch {
+  display: block;
+  color: var(--sumi-2);
+  font-weight: var(--weight-body);
+}
+
+/* Normal price struck through, Premium price under it in the Premium gold (as in the booking panel). */
+.price {
+  display: grid;
+  justify-items: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.price s {
+  color: var(--sumi-2);
+}
+
+.premiumPrice {
+  color: var(--gold-text);
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--sumi-2);
+  font-size: var(--type-body-sm);
+}
+
+.note {
+  font-size: var(--type-caption);
+  color: var(--ink-2);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form .note {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+/* Up to "100": the box stays short so it reads as a number, not a sentence. */
+.percentage span:has(> input) {
+  max-width: 9rem;
+}
+
+/* The panel already scrolls, so the room list shows in full instead of scrolling inside it. */
+.form fieldset ul {
+  max-height: none;
+  overflow: visible;
+}

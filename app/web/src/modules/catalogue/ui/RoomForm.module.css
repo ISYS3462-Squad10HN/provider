@@ -1,0 +1,107 @@
+.column {
+  max-width: var(--form-max);
+  margin: 0 auto;
+}
+
+.form {
+  display: grid;
+  padding-bottom: 6rem; /* room for the save bar */
+}
+
+.section {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.section:first-of-type {
+  padding-top: var(--space-2);
+}
+
+.section:last-of-type {
+  border-bottom: 0;
+}
+
+.section h2 {
+  font-size: var(--type-h3);
+  letter-spacing: -0.01em;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+
+.narrow {
+  max-width: 20rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.check label {
+  cursor: pointer;
+}
+
+.check input:disabled + label {
+  color: var(--sumi-2);
+  cursor: not-allowed;
+}
+
+.hint {
+  font-size: var(--type-caption);
+  color: var(--sumi-2);
+}
+
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Save bar fixed to the bottom; its contents line up with the form column (as in host listing flows). */
+.saveBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.saveInner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: calc(var(--form-max) + 2 * var(--page-pad-x));
+  margin: 0 auto;
+  padding: var(--space-4) var(--page-pad-x);
+}
+
+.saveInner > :last-child {
+  margin-left: auto;
+}
+
+.saveState {
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}
+
+/* Phones: the save state is left out; the button says enough. */
+@media (max-width: 760px) {
+  .saveState {
+    display: none;
+  }
+
+  .saveInner > :last-child {
+    flex: 1;
+    max-width: 12rem;
+  }
+}

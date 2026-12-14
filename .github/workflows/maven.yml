@@ -3,8 +3,14 @@ name: Java Ultimo Backend CI with Maven
 on:
   push:
     branches: [ "main", "develop" ]
+    paths:
+      - ".github/workflows/maven.yml"
+      - "services/**"
   pull_request:
     branches: [ "main", "develop" ]
+    paths:
+      - ".github/workflows/maven.yml"
+      - "services/**"
   workflow_dispatch:
 
 env:
@@ -14,13 +20,11 @@ env:
 
 jobs:
   build-and-test:
-    name: Build, Test & Package (JDK ${{ env.JAVA_VERSION }})
+    name: Build, Test & Package
     runs-on: ubuntu-latest
 
     permissions:
       contents: read
-      # Required if enabling the optional dependency graph submission step below
-      security-events: write
 
     steps:
       - name: Checkout repository
@@ -34,30 +38,29 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           cache: maven
+          cache-dependency-path: "services/*/pom.xml"
 
-      - name: Validate Maven wrapper or environment
+      - name: Build and test Maven services
+        shell: bash
         run: |
-          if [ -x "./mvnw" ]; then
-            echo "Using ./mvnw"
-            echo "MVN_CMD=./mvnw" >> "$GITHUB_ENV"
-          else
-            echo "Using system mvn"
-            echo "MVN_CMD=mvn" >> "$GITHUB_ENV"
-            mvn --version
+          shopt -s nullglob
+          poms=(services/*/pom.xml)
+          if (( ${#poms[@]} == 0 )); then
+            echo "::error::No Maven service POMs found under services/"
+            exit 1
           fi
 
-      - name: Run unit tests and compile packages
-        run: ${{ env.MVN_CMD }} -B test-compile surefire:test --file pom.xml
-
-      - name: Package backend artifacts
-        run: ${{ env.MVN_CMD }} -B package -DskipTests --file pom.xml
+          for pom in "${poms[@]}"; do
+            echo "Building ${pom%/pom.xml}"
+            mvn -B --no-transfer-progress --file "$pom" clean verify
+          done
 
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: surefire-test-reports
-          path: "**/target/surefire-reports/*.xml"
+          path: "services/*/target/surefire-reports/*.xml"
           if-no-files-found: ignore
 
       - name: Upload built JAR artifacts
@@ -65,11 +68,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pp-backend-jars-${{ github.run_number }}
-          path: "**/target/*.jar"
-          exclude-path: "**/target/original-*.jar"
-          if-no-files-found: ignore
-
-      # Optional: Submit Maven dependency graph to GitHub for Dependabot alerts
-      - name: Submit Maven dependency graph
-        if: false
-        uses: advanced-security/maven-dependency-submission-action@571e99aab1055c2e71a1e2309b9691de18d6b7d6
+          path: |
+            services/*/target/*.jar
+            !services/*/target/original-*.jar
+          if-no-files-found: error

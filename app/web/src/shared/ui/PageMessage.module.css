@@ -1,0 +1,35 @@
+/* A soft card in the middle of the page: picture, title, one grey line, one button (DESIGN.md §6.3, §8.5). */
+.message {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  width: min(30rem, 100%);
+  margin: var(--space-10) auto;
+  padding: var(--space-8) var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  text-align: center;
+}
+
+.title {
+  font-size: var(--type-h3);
+  letter-spacing: -0.02em;
+}
+
+.text {
+  color: var(--ink-2);
+  font-size: var(--type-body-sm);
+  text-wrap: pretty;
+}
+
+.action {
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 760px) {
+  .message {
+    margin-top: var(--space-6);
+    padding: var(--space-6) var(--space-4);
+  }
+}
