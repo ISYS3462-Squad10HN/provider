@@ -1,0 +1,83 @@
+import { urls } from '@/shared/config/urls'
+import { httpClient, type Page } from '@/shared/http/httpClient'
+
+export type BookingTab = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'ARCHIVED'
+export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED'
+export type PaymentStatus = 'HELD' | 'RELEASED' | 'REFUNDED' | 'REFUND_PENDING' | 'FAILED'
+
+export interface BookingEvent {
+  at: string
+  text: string
+}
+
+export interface Booking {
+  /** booking_id: opaque, up to 64 characters (contract PpId). */
+  id: string
+  guestName: string
+  /** Snapshot from the Customer Portal; there is no phone number in the booking. */
+  guestEmail: string
+  premiumMember: boolean
+  branchId: string
+  branchName: string
+  roomName: string
+  /** Cover photo of the room (the first photo in Catalogue), or null when the room has none. */
+  roomPhotoUrl: string | null
+  roomCount: number
+  checkIn: string
+  checkOut: string
+  adults: number
+  children: number
+  status: BookingStatus
+  /** Who cancelled, when status is CANCELLED. */
+  cancelledBy: 'PROVIDER' | 'CUSTOMER' | null
+  /** When the booking was approved or cancelled. */
+  decidedAt: string | null
+  archived: boolean
+  paymentStatus: PaymentStatus
+  /** Why a refund failed, when paymentStatus is FAILED. */
+  refundFailureReason: string | null
+  nightlyPrice: number
+  /** Premium discount applied to the stay, if any. */
+  discount: { name: string; amount: number } | null
+  totalPrice: number
+  currency: string
+  createdAt: string
+  history: BookingEvent[]
+}
+
+export interface BookingListFilter {
+  tab: BookingTab
+  /** Guest name or any part of the booking ID. */
+  search: string
+  branchId: string | null
+}
+
+export type BookingCounts = Record<BookingTab, number>
+
+export interface BranchOption {
+  id: string
+  name: string
+}
+
+// The only part of the bookings module that talks to the backend.
+export const bookingService = {
+  // Pending is sorted newest first by the backend (PP-ROOM-M02).
+  list: ({ tab, search, branchId }: BookingListFilter, cursor: string | null) =>
+    httpClient.get<Page<Booking>>(urls.bookings.list, {
+      query: { tab, q: search, branchId, cursor },
+    }),
+
+  counts: (branchId: string | null) =>
+    httpClient.get<BookingCounts>(urls.bookings.counts, { query: { branchId } }),
+
+  branches: () => httpClient.get<BranchOption[]>(urls.branches.list),
+
+  get: (id: string) => httpClient.get<Booking>(urls.bookings.one(id)),
+
+  approve: (id: string) => httpClient.post<Booking>(urls.bookings.approval(id)),
+
+  cancel: (id: string, reason?: string) =>
+    httpClient.post<Booking>(urls.bookings.cancellation(id), { reason }),
+
+  archive: (id: string) => httpClient.post<Booking>(urls.bookings.archive(id)),
+}

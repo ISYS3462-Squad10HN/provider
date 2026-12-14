@@ -1,0 +1,29 @@
+/* A form dialog: a little wider than a confirmation so the fields breathe (DESIGN.md §8.9). */
+.dialog {
+  width: min(32rem, calc(100vw - 2rem));
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form h2 {
+  font-size: var(--type-h2);
+}
+
+.note {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  font-size: var(--type-caption);
+  color: var(--ink-2);
+}
+
+.readOnly {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+}
