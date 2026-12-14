@@ -249,7 +249,7 @@ Show the end-to-end flow on real partner portals in both directions and link eac
 - [PMS requirements and lecturer guidance](https://github.com/8Knights-Squad-System-Architecture/pms-master/blob/main/assignment-requirements/pms-requirements/01-pms-requirements.md)
 - Common Requirements v1.1, Customer Portal SRS v1.2, Provider Portal SRS v1.0, and Provider Portal M1 contract draft §8.
 
-- [Squad PMS proposal](https://chatgpt.com/library?file_id=libfile_7545661e5c148191b3d0e6a4eceb478f&account_id=personal)
-- [Shared PMS proposal](https://chatgpt.com/library?file_id=libfile_3ca29b335cc481919b7ec919598b00e4&account_id=personal)
+- [Squad 10 PMS proposal, revision 0.5](https://github.com/ISYS3462-Squad10HN/api-contract/blob/main/API%20contracts/pms/squad10-proposal.md)
+- [Shared PMS contract, Proposed 0.1](https://github.com/ISYS3462-Squad10HN/customer/blob/3ed8ae2273953a2723142a2f24863c18f439c6f8/docs/api/pms-contract/00-index.md)
 - [Squad CP–PP AsyncAPI](https://github.com/ISYS3462-Group10HN/api-contract/blob/33a8a900b74683998b40e4f7a44593baaf496880/API%20contracts/customer-provider.asyncapi.yaml)
 - [Squad PMS integration work item](https://github.com/ISYS3462-Group10HN/customer/issues/31)
