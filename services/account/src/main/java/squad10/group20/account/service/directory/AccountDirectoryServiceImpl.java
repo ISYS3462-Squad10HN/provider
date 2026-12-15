@@ -83,6 +83,17 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 	}
 
 	@Override
+	public AccountRoute createLocalAccount(
+			RegistrationFields fields, String passwordHash, String activationTokenHash) {
+		return repository.createLocalAccount(fields, passwordHash, activationTokenHash);
+	}
+
+	@Override
+	public boolean activateLocalAccount(String activationTokenHash) {
+		return repository.activateLocalAccount(activationTokenHash);
+	}
+
+	@Override
 	public void cacheRoute(String identifierType, String identifier, AccountRoute route) {
 		routeCache.put(identifierType, normalize(identifierType, identifier), route);
 	}

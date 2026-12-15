@@ -20,5 +20,9 @@ public interface AccountDirectoryService {
 
 	AccountRoute createSsoAccount(SsoIdentity identity, RegistrationFields fields);
 
+	AccountRoute createLocalAccount(RegistrationFields fields, String passwordHash, String activationTokenHash);
+
+	boolean activateLocalAccount(String activationTokenHash);
+
 	void cacheRoute(String identifierType, String identifier, AccountRoute route);
 }

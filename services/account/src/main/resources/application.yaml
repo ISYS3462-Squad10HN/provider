@@ -12,6 +12,11 @@ spring:
       host: ${ACCOUNT_REDIS_HOST:localhost}
       port: ${ACCOUNT_REDIS_PORT:6379}
       password: ${ACCOUNT_REDIS_PASSWORD:}
+  session:
+    store-type: redis
+    timeout: 30m
+    redis:
+      namespace: account:sessions
   jackson:
     default-property-inclusion: non_null
   mvc:

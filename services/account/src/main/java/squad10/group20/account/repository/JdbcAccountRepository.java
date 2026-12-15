@@ -115,6 +115,77 @@ public class JdbcAccountRepository implements AccountRepository {
 		}
 	}
 
+	@Override
+	public AccountRoute createLocalAccount(
+			RegistrationFields fields, String passwordHash, String activationTokenHash) {
+		String countryCode = fields.countryCode().toUpperCase(Locale.ROOT);
+		String shardId = shardResolver.resolve(countryCode);
+		String email = fields.email().trim().toLowerCase(Locale.ROOT);
+		String phone = fields.phone().trim();
+		String providerId = UUID.randomUUID().toString();
+		Instant createdAt = Instant.now();
+		JdbcTemplate directory = databases.directory();
+		try {
+			directory.update("""
+					INSERT INTO provider_account_route(provider_id, shard_id, country_code, status, created_at)
+					VALUES (?, ?, ?, 'PENDING', ?)
+					""", providerId, shardId, countryCode, Timestamp.from(createdAt));
+			insertIdentifier(directory, "EMAIL", email, providerId, shardId);
+			insertIdentifier(directory, "PHONE", phone, providerId, shardId);
+			databases.shard(shardId).update("""
+					INSERT INTO provider_account(
+						provider_id, email, phone, country_code, company_name, address, role,
+						auth_method, password_hash, sso_provider, sso_subject, sso_email, sso_display_name, created_at
+					) VALUES (?, ?, ?, ?, ?, ?, 'PROVIDER_RECEPTIONIST', 'LOCAL', ?, NULL, NULL, NULL, NULL, ?)
+					""",
+					providerId, email, phone, countryCode, fields.companyName().trim(),
+					fields.address().trim(), passwordHash, Timestamp.from(createdAt));
+			directory.update("""
+					INSERT INTO provider_account_activation(activation_token_hash, provider_id, expires_at)
+					VALUES (?, ?, ?)
+					""", activationTokenHash, providerId, Timestamp.from(createdAt.plus(Duration.ofHours(24))));
+			return new AccountRoute(providerId, shardId);
+		} catch (DuplicateKeyException exception) {
+			cleanupPartialRegistration(directory, providerId, shardId, exception);
+			throw new AccountConflictException("Email or phone is already registered");
+		} catch (DataAccessException exception) {
+			cleanupPartialRegistration(directory, providerId, shardId, exception);
+			throw exception;
+		}
+	}
+
+	@Override
+	public boolean activateLocalAccount(String activationTokenHash) {
+		JdbcTemplate directory = databases.directory();
+		var activation = directory.query("""
+				SELECT provider_id, expires_at
+				FROM provider_account_activation
+				WHERE activation_token_hash = ?
+				""", (rs, rowNum) -> new ActivationRecord(
+						rs.getString("provider_id"),
+						rs.getTimestamp("expires_at").toInstant()),
+				activationTokenHash);
+		if (activation.isEmpty()) {
+			return false;
+		}
+		ActivationRecord record = activation.getFirst();
+		if (record.expiresAt().isBefore(Instant.now())) {
+			directory.update(
+					"DELETE FROM provider_account_activation WHERE activation_token_hash = ?",
+					activationTokenHash);
+			return false;
+		}
+		int activated = directory.update(
+				"UPDATE provider_account_route SET status = 'ACTIVE' WHERE provider_id = ? AND status = 'PENDING'",
+				record.providerId());
+		if (activated == 1) {
+			directory.update(
+					"DELETE FROM provider_account_activation WHERE activation_token_hash = ?",
+					activationTokenHash);
+		}
+		return activated == 1;
+	}
+
 	private Optional<AccountRoute> recoverPendingSsoAccount(
 			SsoIdentity identity,
 			RegistrationFields fields,
@@ -247,3 +318,5 @@ public class JdbcAccountRepository implements AccountRepository {
 record PendingAccountRoute(String providerId, String shardId, Instant createdAt) {
 }
 
+record ActivationRecord(String providerId, Instant expiresAt) {
+}

@@ -10,5 +10,7 @@ public interface RefreshSessionService {
 
 	Optional<String> findOwner(String refreshToken);
 
+	void delete(String refreshToken);
+
 	AuthResponse rotate(String oldToken, AccountSession session);
 }

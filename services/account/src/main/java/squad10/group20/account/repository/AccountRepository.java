@@ -17,4 +17,8 @@ public interface AccountRepository {
 	Optional<AccountRecord> findAccount(AccountRoute route);
 
 	AccountRoute createSsoAccount(SsoIdentity identity, RegistrationFields fields);
+
+	AccountRoute createLocalAccount(RegistrationFields fields, String passwordHash, String activationTokenHash);
+
+	boolean activateLocalAccount(String activationTokenHash);
 }

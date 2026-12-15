@@ -1,0 +1,47 @@
+package squad10.group20.account.controller;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+
+import squad10.group20.account.service.AccountLockedException;
+import squad10.group20.account.service.InvalidCredentialsException;
+
+class AccountExceptionHandlerTest {
+	private final AccountExceptionHandler handler = new AccountExceptionHandler();
+
+	@Test
+	void lockedAndInvalidCredentialsReturnIdenticalUnauthorizedProblem() throws NoSuchMethodException {
+		ExceptionHandler mapping = AccountExceptionHandler.class.getMethod("invalidCredentials")
+				.getAnnotation(ExceptionHandler.class);
+		var response = handler.invalidCredentials();
+
+		assertTrue(List.of(mapping.value()).containsAll(List.of(
+				InvalidCredentialsException.class, AccountLockedException.class)));
+		assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+		assertEquals("Invalid credentials", response.getBody().getDetail());
+	}
+
+	@Test
+	void validationResponseNamesFieldsWithoutEchoingSubmittedValues() {
+		BeanPropertyBindingResult result = new BeanPropertyBindingResult(new Object(), "request");
+		result.addError(new FieldError("request", "email", "Sensitive submitted value"));
+		MethodArgumentNotValidException exception = new MethodArgumentNotValidException(null, result);
+
+		ProblemDetail response = handler.validation(exception).getBody();
+
+		assertEquals(List.of(Map.of("field", "email", "message", "Invalid value")),
+				response.getProperties().get("errors"));
+		assertEquals("Invalid request", response.getDetail());
+	}
+}

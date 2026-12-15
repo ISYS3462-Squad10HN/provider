@@ -38,6 +38,13 @@ public class AccountSchemaInitializer implements ApplicationRunner {
 				CREATE INDEX IF NOT EXISTS idx_provider_login_identifier_provider
 				ON provider_login_identifier(provider_id)
 				""");
+		directory.execute("""
+				CREATE TABLE IF NOT EXISTS provider_account_activation (
+					activation_token_hash VARCHAR(64) PRIMARY KEY,
+					provider_id VARCHAR(36) NOT NULL REFERENCES provider_account_route(provider_id) ON DELETE CASCADE,
+					expires_at TIMESTAMP WITH TIME ZONE NOT NULL
+				)
+				""");
 		databases.shards().values().forEach(this::initializeAccountShard);
 	}
 

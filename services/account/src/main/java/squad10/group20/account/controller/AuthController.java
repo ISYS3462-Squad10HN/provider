@@ -3,6 +3,9 @@ package squad10.group20.account.controller;
 import squad10.group20.account.model.AuthResponse;
 import squad10.group20.account.model.CountryOption;
 import squad10.group20.account.model.LoginRequest;
+import squad10.group20.account.model.LocalRegistrationRequest;
+import squad10.group20.account.model.LocalRegistrationResponse;
+import squad10.group20.account.model.LogoutRequest;
 import squad10.group20.account.model.RefreshRequest;
 import squad10.group20.account.model.SsoExchangeResponse;
 import squad10.group20.account.model.SsoRegistrationRequest;
@@ -46,6 +49,21 @@ public class AuthController {
 	@PostMapping("/login")
 	public AuthResponse login(@Valid @RequestBody LoginRequest request) {
 		return authService.login(request);
+	}
+
+	@PostMapping("/register/local")
+	public LocalRegistrationResponse registerLocal(@Valid @RequestBody LocalRegistrationRequest request) {
+		return authService.registerLocal(request);
+	}
+
+	@PostMapping("/activate")
+	public void activateLocal(@Valid @RequestBody java.util.Map<String, String> request) {
+		authService.activateLocal(request.get("activationToken"));
+	}
+
+	@PostMapping("/logout")
+	public void logout(@Valid @RequestBody LogoutRequest request) {
+		authService.logout(request);
 	}
 
 	@PostMapping("/refresh")

@@ -5,6 +5,9 @@ import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.AccountSession;
 import squad10.group20.account.model.AuthResponse;
 import squad10.group20.account.model.LoginRequest;
+import squad10.group20.account.model.LocalRegistrationRequest;
+import squad10.group20.account.model.LocalRegistrationResponse;
+import squad10.group20.account.model.LogoutRequest;
 import squad10.group20.account.model.RefreshRequest;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoAuthenticationRequest;
@@ -19,6 +22,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.Arrays;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -27,6 +38,9 @@ import org.springframework.stereotype.Service;
 import squad10.group20.account.service.*;
 import squad10.group20.account.service.directory.AccountDirectoryService;
 import squad10.group20.account.service.refresh.RefreshSessionService;
+import squad10.group20.account.repository.LoginSecurityRepository;
+import squad10.group20.account.service.AccessTokenService;
+import squad10.group20.account.model.VerifiedAccessToken;
 
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -37,18 +51,24 @@ public class AuthServiceImpl implements AuthService {
 	private final RefreshSessionService refreshSessions;
 	private final PasswordEncoder passwordEncoder;
 	private final ClientRegistrationRepository registrations;
+	private final LoginSecurityRepository loginSecurity;
+	private final AccessTokenService accessTokens;
 
 	public AuthServiceImpl(
 			AccountDirectoryService directory,
 			SsoTicketRepository tickets,
 			RefreshSessionService refreshSessions,
 			PasswordEncoder passwordEncoder,
-			ClientRegistrationRepository registrations) {
+			ClientRegistrationRepository registrations,
+			LoginSecurityRepository loginSecurity,
+			AccessTokenService accessTokens) {
 		this.directory = directory;
 		this.tickets = tickets;
 		this.refreshSessions = refreshSessions;
 		this.passwordEncoder = passwordEncoder;
 		this.registrations = registrations;
+		this.loginSecurity = loginSecurity;
+		this.accessTokens = accessTokens;
 	}
 
 	@Override
@@ -87,12 +107,54 @@ public class AuthServiceImpl implements AuthService {
 		String identifierType = identifier.indexOf('@') >= 0 ? "EMAIL" : "PHONE";
 		AccountRecord account = directory.findAccountByIdentifier(identifierType, identifier)
 				.orElseThrow(InvalidCredentialsException::new);
+		if (loginSecurity.isLocked(account.providerId())) {
+			throw new AccountLockedException();
+		}
 		if (!"LOCAL".equals(account.authMethod())
 				|| account.passwordHash() == null
 				|| !passwordEncoder.matches(request.password(), account.passwordHash())) {
+			if (loginSecurity.recordFailure(account.providerId(), Duration.ofSeconds(60), Duration.ofMinutes(5))) {
+				throw new AccountLockedException();
+			}
 			throw new InvalidCredentialsException();
 		}
+		loginSecurity.clearFailures(account.providerId());
 		return refreshSessions.issue(sessionFor(account));
+	}
+
+	@Override
+	public LocalRegistrationResponse registerLocal(LocalRegistrationRequest request) {
+		validateLocalRegistration(request);
+		String activationToken = randomToken();
+		RegistrationFields fields = new RegistrationFields(
+				request.email(), request.phone(), request.countryCode(),
+				request.companyName(), request.address());
+		AccountRoute route = directory.createLocalAccount(
+				fields, passwordEncoder.encode(request.password()), hash(activationToken));
+		return new LocalRegistrationResponse("ACTIVATION_REQUIRED", activationToken);
+	}
+
+	@Override
+	public void activateLocal(String activationToken) {
+		if (activationToken == null || activationToken.isBlank()
+				|| !directory.activateLocalAccount(hash(activationToken))) {
+			throw new InvalidCredentialsException();
+		}
+	}
+
+	@Override
+	public void logout(LogoutRequest request) {
+		VerifiedAccessToken accessToken = accessTokens.verify(request.accessToken());
+		String refreshOwner = refreshSessions.findOwner(request.refreshToken())
+				.orElseThrow(InvalidCredentialsException::new);
+		if (!accessToken.session().providerId().equals(refreshOwner)) {
+			throw new InvalidCredentialsException();
+		}
+		Duration remaining = Duration.between(java.time.Instant.now(), accessToken.expiresAt());
+		refreshSessions.delete(request.refreshToken());
+		loginSecurity.revokeAccessToken(
+				accessToken.tokenId(),
+				remaining.isNegative() || remaining.isZero() ? Duration.ofSeconds(1) : remaining);
 	}
 
 	@Override
@@ -186,6 +248,46 @@ public class AuthServiceImpl implements AuthService {
 				|| !identity.provider().equals(account.ssoProvider())
 				|| !identity.subject().equals(account.ssoSubject())) {
 			throw new InvalidCredentialsException();
+		}
+	}
+
+	private static void validateLocalRegistration(LocalRegistrationRequest request) {
+		if (!request.password().equals(request.repeatPassword())) {
+			throw new FieldValidationException("repeatPassword");
+		}
+		if (request.password().length() < 8
+				|| !request.password().matches(".*[0-9].*")
+				|| !request.password().matches(".*[^A-Za-z0-9].*")
+				|| !request.password().matches(".*[A-Z].*")) {
+			throw new FieldValidationException("password");
+		}
+		String email = request.email().trim();
+		if (email.length() >= 255 || email.indexOf('@') != email.lastIndexOf('@')
+				|| !email.matches("^[A-Za-z0-9_-]+@[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+$")) {
+			throw new FieldValidationException("email");
+		}
+		if (!request.phone().matches("^\\+[1-9][0-9]{1,11}$")) {
+			throw new FieldValidationException("phone");
+		}
+		String countryCode = request.countryCode().toUpperCase(Locale.ROOT);
+		if (!Arrays.asList(Locale.getISOCountries()).contains(countryCode)) {
+			throw new FieldValidationException("countryCode");
+		}
+	}
+
+	private static String randomToken() {
+		byte[] bytes = new byte[32];
+		new SecureRandom().nextBytes(bytes);
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+	}
+
+	private static String hash(String value) {
+		try {
+			byte[] digest = MessageDigest.getInstance("SHA-256")
+					.digest(value.getBytes(StandardCharsets.UTF_8));
+			return java.util.HexFormat.of().formatHex(digest);
+		} catch (NoSuchAlgorithmException exception) {
+			throw new IllegalStateException("SHA-256 is required", exception);
 		}
 	}
 

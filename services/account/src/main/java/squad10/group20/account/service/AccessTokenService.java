@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import squad10.group20.account.repository.LoginSecurityRepository;
 
 import com.nimbusds.jose.EncryptionMethod;
 import com.nimbusds.jose.JWEAlgorithm;
@@ -30,6 +32,7 @@ public class AccessTokenService {
 	private static final String ISSUER = "roomscanner-provider-account";
 	private final byte[] key;
 	private final Duration ttl;
+	private LoginSecurityRepository loginSecurity;
 
 	public AccessTokenService(AccountProperties properties) {
 		if (properties.getJweKey() == null || properties.getJweKey().isBlank()) {
@@ -47,6 +50,12 @@ public class AccessTokenService {
 		if (ttl.isNegative() || ttl.isZero()) {
 			throw new IllegalStateException("Access-token TTL must be positive");
 		}
+	}
+
+	@Autowired
+	public AccessTokenService(AccountProperties properties, LoginSecurityRepository loginSecurity) {
+		this(properties);
+		this.loginSecurity = loginSecurity;
 	}
 
 	public IssuedAccessToken issue(AccountSession session) {
@@ -104,6 +113,9 @@ public class AccessTokenService {
 			if (isBlank(subject) || isBlank(role) || isBlank(provider) || isBlank(tokenId)) {
 				throw new InvalidCredentialsException();
 			}
+			if (loginSecurity != null && loginSecurity.isAccessTokenRevoked(tokenId)) {
+				throw new InvalidCredentialsException();
+			}
 			return new VerifiedAccessToken(
 					new AccountSession(subject, role, email, provider, identitySubject,
 							stringClaim(identity, "email"), name),
@@ -136,4 +148,3 @@ public class AccessTokenService {
 		return ttl;
 	}
 }
-

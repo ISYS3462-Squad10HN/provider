@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,12 +15,18 @@ import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.AccountSession;
 import squad10.group20.account.model.AuthResponse;
 import squad10.group20.account.model.LoginRequest;
+import squad10.group20.account.model.LocalRegistrationRequest;
+import squad10.group20.account.model.LocalRegistrationResponse;
+import squad10.group20.account.model.LogoutRequest;
 import squad10.group20.account.model.SsoExchangeResponse;
 import squad10.group20.account.model.SsoIdentity;
 import squad10.group20.account.model.SsoRegistrationRequest;
 import squad10.group20.account.model.SsoTicket;
 import squad10.group20.account.model.SsoTicketRequest;
+import squad10.group20.account.model.VerifiedAccessToken;
 import squad10.group20.account.repository.SsoTicketRepository;
+import squad10.group20.account.repository.LoginSecurityRepository;
+import squad10.group20.account.service.AccessTokenService;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -53,11 +60,19 @@ class AuthServiceTest {
 	@Mock
 	private ClientRegistrationRepository registrations;
 
+	@Mock
+	private LoginSecurityRepository loginSecurity;
+
+	@Mock
+	private AccessTokenService accessTokens;
+
 	private AuthServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
-		service = new AuthServiceImpl(directory, tickets, refreshSessions, passwordEncoder, registrations);
+		service = new AuthServiceImpl(
+				directory, tickets, refreshSessions, passwordEncoder, registrations,
+				loginSecurity, accessTokens);
 	}
 
 	@Test
@@ -119,5 +134,75 @@ class AuthServiceTest {
 		assertEquals("google", session.getValue().authProvider());
 		assertEquals("subject-3", session.getValue().identitySubject());
 		verify(passwordEncoder, never()).encode(any(CharSequence.class));
+	}
+
+	@Test
+	void rejectsInvalidLocalPasswordAndEmailBeforeRegistration() {
+		FieldValidationException exception = assertThrows(FieldValidationException.class, () -> service.registerLocal(
+				new LocalRegistrationRequest(
+						"invalid email", "+821012345678", "KR", "Company", "Address",
+						"weak", "weak")));
+		assertEquals("password", exception.getField());
+		verify(directory, never()).createLocalAccount(any(), anyString(), anyString());
+	}
+
+	@Test
+	void localRegistrationCreatesPendingAccountAndReturnsActivationToken() {
+		AccountRoute route = new AccountRoute("provider-local", "shard-0");
+		when(directory.createLocalAccount(any(), anyString(), anyString())).thenReturn(route);
+		when(passwordEncoder.encode("Password1!")).thenReturn("argon2-hash");
+
+		LocalRegistrationResponse response = service.registerLocal(
+				new LocalRegistrationRequest(
+						"provider@example.com", "+821012345678", "KR", "Company", "Address",
+						"Password1!", "Password1!"));
+
+		assertEquals("ACTIVATION_REQUIRED", response.status());
+		assertEquals(43, response.activationToken().length());
+	}
+
+	@Test
+	void fifthFailedLoginLocksAccount() {
+		AccountRecord account = new AccountRecord(
+				"provider-1", "provider@example.com", "+821012345678", "KR", "Company", "Address",
+				"PROVIDER_RECEPTIONIST", "LOCAL", "argon2-hash", null, null, null, null, Instant.now());
+		when(directory.findAccountByIdentifier("EMAIL", "provider@example.com"))
+				.thenReturn(Optional.of(account));
+		when(passwordEncoder.matches("Wrong1!", "argon2-hash")).thenReturn(false);
+		when(loginSecurity.recordFailure(anyString(), any(), any())).thenReturn(true);
+
+		assertThrows(AccountLockedException.class,
+				() -> service.login(new LoginRequest("provider@example.com", "Wrong1!")));
+		verify(loginSecurity).recordFailure(
+				eq("provider-1"), eq(java.time.Duration.ofSeconds(60)), eq(java.time.Duration.ofMinutes(5)));
+		verify(refreshSessions, never()).issue(any());
+	}
+
+	@Test
+	void logoutDeletesOnlyRefreshSessionOwnedByAccessTokenAccount() {
+		Instant expiry = Instant.now().plusSeconds(600);
+		AccountSession session = new AccountSession(
+				"provider-1", "PROVIDER_RECEPTIONIST", "provider@example.com", "local", null, null, null);
+		when(accessTokens.verify("access")).thenReturn(new VerifiedAccessToken(session, "token-id", expiry));
+		when(refreshSessions.findOwner("refresh")).thenReturn(Optional.of("provider-1"));
+
+		service.logout(new LogoutRequest("access", "refresh"));
+
+		verify(loginSecurity).revokeAccessToken(eq("token-id"), any());
+		verify(refreshSessions).delete("refresh");
+	}
+
+	@Test
+	void logoutRejectsRefreshSessionOwnedByAnotherAccount() {
+		AccountSession session = new AccountSession(
+				"provider-1", "PROVIDER_RECEPTIONIST", "provider@example.com", "local", null, null, null);
+		when(accessTokens.verify("access"))
+				.thenReturn(new VerifiedAccessToken(session, "token-id", Instant.now().plusSeconds(600)));
+		when(refreshSessions.findOwner("refresh")).thenReturn(Optional.of("provider-2"));
+
+		assertThrows(InvalidCredentialsException.class,
+				() -> service.logout(new LogoutRequest("access", "refresh")));
+		verify(refreshSessions, never()).delete(anyString());
+		verify(loginSecurity, never()).revokeAccessToken(anyString(), any());
 	}
 }

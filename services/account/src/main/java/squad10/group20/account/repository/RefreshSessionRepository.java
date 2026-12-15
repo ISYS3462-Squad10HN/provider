@@ -8,5 +8,7 @@ public interface RefreshSessionRepository {
 
 	Optional<String> findOwner(String token);
 
+	void delete(String token);
+
 	boolean rotate(String oldToken, String newToken, String providerId, Duration ttl);
 }

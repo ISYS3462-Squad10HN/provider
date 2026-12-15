@@ -49,6 +49,11 @@ public class RefreshSessionServiceImpl implements RefreshSessionService {
 	}
 
 	@Override
+	public void delete(String refreshToken) {
+		repository.delete(refreshToken);
+	}
+
+	@Override
 	public AuthResponse rotate(String oldToken, AccountSession session) {
 		String newRefreshToken = generateToken();
 		IssuedAccessToken accessToken = accessTokens.issue(session);

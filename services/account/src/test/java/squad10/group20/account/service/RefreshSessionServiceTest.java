@@ -44,4 +44,14 @@ class RefreshSessionServiceTest {
 
 		verify(repository, never()).create(anyString(), anyString(), any());
 	}
+
+	@Test
+	void deletesRefreshSessionFromRepository() {
+		RefreshSessionService service = new RefreshSessionServiceImpl(
+				repository, new AccountProperties(), accessTokens);
+
+		service.delete("refresh-token");
+
+		verify(repository).delete("refresh-token");
+	}
 }

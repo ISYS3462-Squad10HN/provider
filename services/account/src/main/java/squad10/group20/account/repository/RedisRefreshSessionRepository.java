@@ -42,6 +42,11 @@ public class RedisRefreshSessionRepository implements RefreshSessionRepository {
 	}
 
 	@Override
+	public void delete(String token) {
+		redis.delete(key(token));
+	}
+
+	@Override
 	public boolean rotate(String oldToken, String newToken, String providerId, Duration ttl) {
 		Long rotated = redis.execute(
 				ROTATE_SCRIPT,
