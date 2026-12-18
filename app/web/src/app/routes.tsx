@@ -11,6 +11,7 @@ import { RatingsPage } from '@/pages/RatingsPage'
 import { RoomEditPage } from '@/pages/RoomEditPage'
 import { RoomNewPage } from '@/pages/RoomNewPage'
 import { RoomSearchPage } from '@/pages/RoomSearchPage'
+import { ActivatePage } from '@/pages/ActivatePage'
 import { RegisterPage } from '@/pages/RegisterPage'
 import { SignInPage } from '@/pages/SignInPage'
 import { SubscriptionPage } from '@/pages/SubscriptionPage'
@@ -21,6 +22,7 @@ import { RequireAuth } from './RequireAuth'
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignInPage /> },
   { path: '/register', element: <RegisterPage /> },
+  { path: '/activate', element: <ActivatePage /> },
   {
     element: <RequireAuth />,
     children: [

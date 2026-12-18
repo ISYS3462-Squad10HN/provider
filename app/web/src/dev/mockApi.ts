@@ -8,6 +8,8 @@
  * sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'expired' | 'ending'),
  * sessionStorage.removeItem('mock-partner-network') and reload.
  */
+import type { RegistrationRequest } from '@/modules/auth/services/registrationService'
+import { callingCodes } from '@/modules/auth/ui/rules'
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
   ArchivedRoom,
@@ -29,7 +31,7 @@ import type {
   PartnerNetwork,
   PartnerPayment,
 } from '@/modules/subscription/services/subscriptionService'
-import { API_BASE } from '@/shared/config/urls'
+import { API_BASE, urls } from '@/shared/config/urls'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
@@ -41,6 +43,10 @@ const PAGE_SIZE = 8
 const LATENCY_MS = 350
 
 const provider = { id: 'prov-sakura', email: DEMO_EMAIL, companyName: 'Sakura Stay Co.' }
+const activationValidityMs = 30 * 60_000
+const registrationCountries = callingCodes
+  .map(({ country: code, name }) => ({ code, name }))
+  .sort((left, right) => left.name.localeCompare(right.name))
 
 const cities: Record<CountryCode, City[]> = {
   JP: ['Tokyo', 'Osaka', 'Kyoto', 'Sapporo', 'Fukuoka', 'Naha'].map((name) => ({
@@ -876,6 +882,34 @@ class Reply {
   }
 }
 
+function createRegistrationRoutes() {
+  const knownEmails = new Set([DEMO_EMAIL])
+  const pendingActivations = new Map<string, number>()
+
+  return (method: string, path: string, body: unknown) => {
+    if (method === 'GET' && path === urls.auth.countries) {
+      return new Reply(200, registrationCountries)
+    }
+    if (method === 'POST' && path === urls.auth.register) {
+      const email = (body as RegistrationRequest).email.trim().toLowerCase()
+      if (knownEmails.has(email)) return new Reply(409, { message: 'Email already registered' })
+      const previewToken = crypto.randomUUID()
+      knownEmails.add(email)
+      pendingActivations.set(previewToken, Date.now() + activationValidityMs)
+      return new Reply(201, { previewToken })
+    }
+    if (method === 'POST' && path === urls.auth.activation) {
+      const { token } = body as { token: string }
+      if (token === 'expired-sample') return new Reply(410, { message: 'Activation link expired' })
+      const validUntil = pendingActivations.get(token)
+      if (validUntil === undefined) return new Reply(404, { message: 'Invalid activation link' })
+      pendingActivations.delete(token)
+      if (Date.now() >= validUntil) return new Reply(410, { message: 'Activation link expired' })
+      return new Reply(204)
+    }
+  }
+}
+
 const inTab = (b: Booking, tab: BookingTab) =>
   tab === 'ARCHIVED' ? b.archived : !b.archived && b.status === tab
 
@@ -1093,6 +1127,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
 /** Answers API calls in the browser instead of sending them to the gateway. */
 export function installMockApi() {
   const realFetch = window.fetch.bind(window)
+  const registrationReply = createRegistrationRoutes()
 
   window.fetch = async (input, init) => {
     const url = new URL(
@@ -1107,7 +1142,9 @@ export function installMockApi() {
     const body = typeof raw === 'string' ? JSON.parse(raw) : raw
     await new Promise((resolve) => setTimeout(resolve, LATENCY_MS))
 
-    const reply = route(method, url.pathname.slice(API_BASE.length), url.searchParams, body)
+    const path = url.pathname.slice(API_BASE.length)
+    const reply =
+      registrationReply(method, path, body) ?? route(method, path, url.searchParams, body)
     return reply.body === undefined || reply.status === 204
       ? new Response(null, { status: reply.status })
       : new Response(JSON.stringify(reply.body), {

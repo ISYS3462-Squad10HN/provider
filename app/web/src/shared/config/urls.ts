@@ -7,6 +7,8 @@ export const urls = {
     refresh: '/auth/refresh',
     logout: '/auth/logout',
     register: '/auth/registration',
+    activation: '/auth/activation',
+    countries: '/auth/countries',
     google: '/auth/oauth2/google',
   },
   profile: {

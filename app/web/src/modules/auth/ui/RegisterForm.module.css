@@ -1,0 +1,24 @@
+.form,
+.fields {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.phone {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+}
+
+@media (max-width: 380px) {
+  .phone {
+    grid-template-columns: 1fr;
+  }
+}
