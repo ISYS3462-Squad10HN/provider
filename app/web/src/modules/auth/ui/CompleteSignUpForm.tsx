@@ -97,6 +97,7 @@ function Form({
   const formRef = useRef<HTMLFormElement>(null)
   const countries = useCountries()
   const complete = useCompleteSignUp()
+  const [retrying, setRetrying] = useState(false)
   const navigate = useNavigate()
 
   const shownDialCountry = dialCountry || values.countryCode
@@ -143,6 +144,36 @@ function Form({
           }
         },
       },
+    )
+  }
+
+  // The account was created, but signing in after it failed: only that is retried, the form is done.
+  if (complete.accountCreated && (complete.isError || retrying)) {
+    return (
+      <div className={signIn.page}>
+        <div className={signIn.card}>
+          <BrandLockup size="large" />
+          <div className={signIn.intro}>
+            <h1>Your account is ready</h1>
+            <p role="status">
+              {retrying ? 'Signing you in…' : 'We couldn’t sign you in yet. Try again in a minute.'}
+            </p>
+          </div>
+          <Button
+            variant="accent"
+            busy={complete.isPending}
+            onClick={() => {
+              setRetrying(true)
+              complete.mutate(complete.variables!, {
+                onSuccess: () => navigate('/bookings', { replace: true }),
+                onSettled: () => setRetrying(false),
+              })
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      </div>
     )
   }
 

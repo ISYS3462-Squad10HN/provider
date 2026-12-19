@@ -122,6 +122,30 @@ describe('F-05 finish Google sign-up', () => {
     expect(useSessionStore.getState().accessToken).toBe('jwe-2')
   })
 
+  it('keeps the new account when only the sign-in after it fails, and retries just that', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
+    const register = vi
+      .spyOn(authService, 'ssoRegister')
+      .mockResolvedValue({ accessToken: 'jwe-2' })
+    const me = vi.mocked(authService.me)
+    const profile = await me()
+    me.mockClear()
+    me.mockRejectedValueOnce(new HttpError(503, null)).mockResolvedValueOnce(profile)
+    renderAt('/register/complete?ticket=t-1')
+
+    await fillIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+
+    expect(await screen.findByRole('heading', { name: 'Your account is ready' })).toBeTruthy()
+    expect(screen.getByText('We couldn’t sign you in yet. Try again in a minute.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText('bookings page')).toBeTruthy()
+    expect(register).toHaveBeenCalledTimes(1)
+    expect(me).toHaveBeenCalledTimes(2)
+    expect(useSessionStore.getState().provider?.id).toBe(profile.id)
+  })
+
   it('asks for an email when Google gave none', async () => {
     vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider(null))
     renderAt('/register/complete?ticket=t-1')
