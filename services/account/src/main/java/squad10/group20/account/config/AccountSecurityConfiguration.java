@@ -1,6 +1,7 @@
 package squad10.group20.account.config;
 
 import squad10.group20.account.controller.BearerJweFilter;
+import squad10.group20.account.controller.SsoAuthenticationFailureHandler;
 import squad10.group20.account.controller.SsoAuthenticationSuccessHandler;
 
 import java.util.List;
@@ -41,6 +42,7 @@ public class AccountSecurityConfiguration {
 		configuration.setAllowedOrigins(List.of(properties.getFrontendOrigin()));
 		configuration.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
 		configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+		configuration.setAllowCredentials(true);
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
 		source.registerCorsConfiguration("/**", configuration);
 		return source;
@@ -51,6 +53,7 @@ public class AccountSecurityConfiguration {
 			HttpSecurity http,
 			BearerJweFilter accessTokenFilter,
 			SsoAuthenticationSuccessHandler successHandler,
+			SsoAuthenticationFailureHandler failureHandler,
 			CorsConfigurationSource corsConfigurationSource) throws Exception {
 		http
 				.csrf(csrf -> csrf.disable())
@@ -58,7 +61,9 @@ public class AccountSecurityConfiguration {
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers("/api/auth/**", "/oauth2/**", "/login/oauth2/**", "/actuator/health").permitAll()
 						.anyRequest().authenticated())
-				.oauth2Login(oauth -> oauth.successHandler(successHandler))
+				.oauth2Login(oauth -> oauth
+						.successHandler(successHandler)
+						.failureHandler(failureHandler))
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
 				.exceptionHandling(exception -> exception.authenticationEntryPoint(
 						(request, response, cause) -> response.sendError(401)))

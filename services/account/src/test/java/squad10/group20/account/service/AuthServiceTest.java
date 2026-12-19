@@ -13,11 +13,12 @@ import static org.mockito.Mockito.when;
 import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.AccountSession;
+import squad10.group20.account.model.ActivationResendRequest;
 import squad10.group20.account.model.AuthResponse;
+import squad10.group20.account.model.IssuedAuthResult;
 import squad10.group20.account.model.LoginRequest;
 import squad10.group20.account.model.LocalRegistrationRequest;
 import squad10.group20.account.model.LocalRegistrationResponse;
-import squad10.group20.account.model.LogoutRequest;
 import squad10.group20.account.model.SsoExchangeResponse;
 import squad10.group20.account.model.SsoIdentity;
 import squad10.group20.account.model.SsoRegistrationRequest;
@@ -40,6 +41,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import squad10.group20.account.service.auth.AuthServiceImpl;
+import squad10.group20.account.service.auth.ActivationEmailSender;
 import squad10.group20.account.service.directory.AccountDirectoryService;
 import squad10.group20.account.service.refresh.RefreshSessionService;
 
@@ -66,13 +68,16 @@ class AuthServiceTest {
 	@Mock
 	private AccessTokenService accessTokens;
 
+	@Mock
+	private ActivationEmailSender activationEmails;
+
 	private AuthServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new AuthServiceImpl(
 				directory, tickets, refreshSessions, passwordEncoder, registrations,
-				loginSecurity, accessTokens);
+				loginSecurity, accessTokens, activationEmails);
 	}
 
 	@Test
@@ -93,7 +98,7 @@ class AuthServiceTest {
 		SsoIdentity identity = new SsoIdentity("google", "subject-1", "provider@example.com", "Provider");
 		when(tickets.get("ticket-1")).thenReturn(Optional.of(new SsoTicket("REGISTER", identity, null)));
 
-		SsoExchangeResponse response = service.exchangeSsoTicket(new SsoTicketRequest("ticket-1"));
+		SsoExchangeResponse response = service.exchangeSsoTicket(new SsoTicketRequest("ticket-1")).response();
 
 		assertEquals("REGISTRATION_REQUIRED", response.status());
 		assertEquals("provider@example.com", response.email());
@@ -118,14 +123,15 @@ class AuthServiceTest {
 				"provider-3", "provider@example.com", "+821012345678", "KR", "Company", "Address",
 				"PROVIDER_RECEPTIONIST", "SSO", null, "google", "subject-3",
 				"provider@example.com", "Provider", Instant.now());
-		AuthResponse expected = new AuthResponse("access", "refresh", "Bearer", Instant.now().plusSeconds(600));
+		AuthResponse authResponse = new AuthResponse("access", "Bearer", Instant.now().plusSeconds(600));
+		IssuedAuthResult expected = new IssuedAuthResult(authResponse, "refresh");
 		when(tickets.get("ticket-3")).thenReturn(Optional.of(ticket));
 		when(directory.createSsoAccount(any(), any())).thenReturn(route);
 		when(directory.findAccount(route)).thenReturn(Optional.of(account));
 		when(tickets.consume("ticket-3")).thenReturn(Optional.of(ticket));
 		when(refreshSessions.issue(any())).thenReturn(expected);
 
-		AuthResponse response = service.registerSso(new SsoRegistrationRequest(
+		IssuedAuthResult response = service.registerSso(new SsoRegistrationRequest(
 				"ticket-3", "provider@example.com", "+821012345678", "KR", "Company", "Address"));
 
 		assertSame(expected, response);
@@ -147,7 +153,7 @@ class AuthServiceTest {
 	}
 
 	@Test
-	void localRegistrationCreatesPendingAccountAndReturnsActivationToken() {
+	void localRegistrationSendsActivationTokenWithoutReturningIt() {
 		AccountRoute route = new AccountRoute("provider-local", "shard-0");
 		when(directory.createLocalAccount(any(), anyString(), anyString())).thenReturn(route);
 		when(passwordEncoder.encode("Password1!")).thenReturn("argon2-hash");
@@ -158,7 +164,39 @@ class AuthServiceTest {
 						"Password1!", "Password1!"));
 
 		assertEquals("ACTIVATION_REQUIRED", response.status());
-		assertEquals(43, response.activationToken().length());
+		ArgumentCaptor<String> activationTokenHash = ArgumentCaptor.forClass(String.class);
+		ArgumentCaptor<String> activationToken = ArgumentCaptor.forClass(String.class);
+		verify(directory).createLocalAccount(any(), anyString(), activationTokenHash.capture());
+		verify(activationEmails).sendActivationEmail(eq("provider@example.com"), activationToken.capture());
+		assertEquals(64, activationTokenHash.getValue().length());
+		assertEquals(43, activationToken.getValue().length());
+	}
+
+	@Test
+	void resendReplacesPendingTokenAndEmailsTheNewToken() {
+		when(directory.refreshLocalActivation(eq("provider@example.com"), anyString(), any())).thenReturn(true);
+
+		service.resendActivation(new ActivationResendRequest("Provider@Example.com"));
+
+		ArgumentCaptor<String> activationTokenHash = ArgumentCaptor.forClass(String.class);
+		ArgumentCaptor<java.time.Instant> expiresAt = ArgumentCaptor.forClass(java.time.Instant.class);
+		ArgumentCaptor<String> activationToken = ArgumentCaptor.forClass(String.class);
+		verify(directory).refreshLocalActivation(
+				eq("provider@example.com"), activationTokenHash.capture(), expiresAt.capture());
+		verify(activationEmails).sendActivationEmail(eq("provider@example.com"), activationToken.capture());
+		assertEquals(64, activationTokenHash.getValue().length());
+		assertEquals(43, activationToken.getValue().length());
+		org.junit.jupiter.api.Assertions.assertTrue(
+				expiresAt.getValue().isAfter(Instant.now().plusSeconds(86_000)));
+	}
+
+	@Test
+	void resendDoesNotRevealOrSendForNonPendingAccounts() {
+		when(directory.refreshLocalActivation(eq("unknown@example.com"), anyString(), any())).thenReturn(false);
+
+		service.resendActivation(new ActivationResendRequest("unknown@example.com"));
+
+		verify(activationEmails, never()).sendActivationEmail(anyString(), anyString());
 	}
 
 	@Test
@@ -186,7 +224,7 @@ class AuthServiceTest {
 		when(accessTokens.verify("access")).thenReturn(new VerifiedAccessToken(session, "token-id", expiry));
 		when(refreshSessions.findOwner("refresh")).thenReturn(Optional.of("provider-1"));
 
-		service.logout(new LogoutRequest("access", "refresh"));
+		service.logout("access", "refresh");
 
 		verify(loginSecurity).revokeAccessToken(eq("token-id"), any());
 		verify(refreshSessions).delete("refresh");
@@ -201,8 +239,30 @@ class AuthServiceTest {
 		when(refreshSessions.findOwner("refresh")).thenReturn(Optional.of("provider-2"));
 
 		assertThrows(InvalidCredentialsException.class,
-				() -> service.logout(new LogoutRequest("access", "refresh")));
+				() -> service.logout("access", "refresh"));
 		verify(refreshSessions, never()).delete(anyString());
+		verify(loginSecurity, never()).revokeAccessToken(anyString(), any());
+	}
+
+	@Test
+	void logoutDeletesRefreshSessionWhenAccessTokenCannotBeVerified() {
+		when(accessTokens.verify("expired")).thenThrow(new InvalidCredentialsException());
+		when(refreshSessions.findOwner("refresh")).thenReturn(Optional.of("provider-1"));
+
+		service.logout("expired", "refresh");
+
+		verify(refreshSessions).delete("refresh");
+		verify(loginSecurity, never()).revokeAccessToken(anyString(), any());
+	}
+
+	@Test
+	void logoutCanUseRefreshSessionWithoutAnAccessToken() {
+		when(refreshSessions.findOwner("refresh")).thenReturn(Optional.of("provider-1"));
+
+		service.logout(null, "refresh");
+
+		verify(refreshSessions).delete("refresh");
+		verify(accessTokens, never()).verify(anyString());
 		verify(loginSecurity, never()).revokeAccessToken(anyString(), any());
 	}
 }

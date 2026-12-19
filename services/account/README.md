@@ -29,6 +29,12 @@ ACCOUNT_POSTGRES_PASSWORD=<local-dev-password>
 ACCOUNT_JWE_KEY=<generated-key>
 GOOGLE_CLIENT_ID=<google-client-id>
 GOOGLE_CLIENT_SECRET=<google-client-secret>
+ACCOUNT_SMTP_HOST=<smtp-host>
+ACCOUNT_SMTP_PORT=587
+ACCOUNT_SMTP_USERNAME=<smtp-username>
+ACCOUNT_SMTP_PASSWORD=<smtp-password>
+ACCOUNT_SMTP_AUTH=true
+ACCOUNT_SMTP_STARTTLS=true
 ```
 
 Generate a valid 32-byte key and replace the placeholder:
@@ -37,7 +43,10 @@ Generate a valid 32-byte key and replace the placeholder:
 openssl rand -base64 32
 ```
 
-Spring imports this file for local runs. Compose reads it with `--env-file`; do not commit it.
+Spring imports this file for local runs. Compose reads it with `--env-file`; do not commit it. Set `ACCOUNT_ACTIVATION_URL` to the frontend route that reads the `activationToken` query parameter; it defaults to `http://localhost:5173/activate`. Set `ACCOUNT_MAIL_FROM` to a sender accepted by the SMTP provider.
+If SMTP delivery fails after registration, the account remains pending; the user can request another link through the resend endpoint.
+
+Redis persistence integration tests cover lockout, access-token revocation, and refresh-token rotation. Start the Compose Redis service, then run `mvn -f services/account/pom.xml -Dredis.integration=true test`.
 
 ```sh
 docker compose --env-file services/account/.env -f services/account/compose.yaml up --build -d
@@ -55,15 +64,20 @@ Do not expose unauthenticated Redis or use sample credentials in production. Rem
 - `GET /api/auth/sso/providers` returns supported choices. Start SSO at `/oauth2/authorization/{google|microsoft|facebook}`.
 - `GET /api/auth/countries` returns ISO country codes and names for the residence-country selector.
 - OAuth callback redirects to `ACCOUNT_FRONTEND_CALLBACK` with a short-lived, one-time ticket. The frontend posts it to `POST /api/auth/sso/exchange`.
+- OAuth authentication failures, including provider cancellation, redirect to `ACCOUNT_FRONTEND_CALLBACK` with the fixed `error=oauth_failed` value; provider error details are not forwarded.
 - A new provider identity receives `REGISTRATION_REQUIRED` with missing fields. Submit the ticket and missing fields to `POST /api/auth/sso/register`; use the provider's email when available.
 - `POST /api/auth/login` authenticates `LOCAL` accounts by email or international phone and password. Five failed attempts within 60 seconds lock the account for five minutes. Invalid and locked attempts share the same generic 401 response.
-- `POST /api/auth/register/local` creates a pending local account and returns a one-time activation token. `POST /api/auth/activate` with `{"activationToken":"..."}` activates it for password login.
-- `POST /api/auth/logout` with the access and matching refresh tokens revokes the access JWE and deletes the refresh session from Redis.
-- `POST /api/auth/refresh` rotates a refresh token. Access tokens are encrypted JWE; refresh tokens are opaque, stored by hash in Redis, and single-use.
+- `POST /api/auth/register/local` creates a pending local account and emails a one-time activation link. Its response contains only `{"status":"ACTIVATION_REQUIRED"}`; the token is never returned by the API. The frontend activation page posts `{"activationToken":"..."}` from the link query string to `POST /api/auth/activate`.
+- Local route, identifier, and activation records are reserved in one directory transaction. Shard persistence is separate; an interrupted pending registration can be retried after its recovery window.
+- `POST /api/auth/activation/resend` with `{"email":"..."}` replaces the pending account's token and sends a fresh 24-hour link. It returns `{"status":"ACTIVATION_EMAIL_SENT"}` for pending, active, and unknown addresses to avoid account enumeration.
+- `POST /api/auth/logout` revokes the refresh session identified by a valid refresh-token cookie even when the access token has expired or cannot be verified. A verified access token must belong to that refresh session and is revoked too; on success the cookie expires.
+- `POST /api/auth/refresh` rotates the refresh-token cookie and returns a new access token. Access tokens are encrypted JWE; refresh tokens are opaque, stored by hash in Redis, single-use, and never included in JSON responses. Login, authenticated SSO exchange, SSO registration, and refresh set the cookie.
 - `GET /api/providers/me` returns the authenticated provider's profile. Send the access JWE as `Authorization: Bearer <accessToken>`.
 - Invalid login and registration requests return generic messages. Validation responses include `errors: [{field, message}]` without exposing whether an account exists.
 
-Requests use JSON. Login body: `{"identifier":"user@example.com","password":"..."}`. Refresh body: `{"refreshToken":"..."}`. Registration uses the SSO email when provided; otherwise, the request must include an email. SSO email values have no format validation. Phone must use `+` followed by 2–15 digits. Country must be an ISO 3166-1 alpha-2 code.
+The refresh cookie is `refresh_token` with `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`, and `Max-Age` matching `ACCOUNT_REFRESH_TOKEN_TTL`. The access token remains in the JSON response and should be kept in memory and sent as a bearer token. Login body: `{"identifier":"user@example.com","password":"..."}`. Refresh has no JSON body; logout has no JSON body and requires the refresh cookie; its access-token header is optional, but a verified token must belong to the same session. Registration uses the SSO email when provided; otherwise, the request must include an email. SSO email values have no format validation. Phone must use `+` followed by 2–15 digits. Country must be an ISO 3166-1 alpha-2 code.
+
+Browser requests from a separate frontend origin must include credentials (for example, `fetch(..., { credentials: "include" })`) so the browser stores and sends the refresh cookie; the account service allows credentialed CORS only for `ACCOUNT_FRONTEND_ORIGIN`. `SameSite=Strict` requires the frontend and API gateway to be same-site. A future API gateway must route `/api/auth` without changing the cookie path, preserve incoming `Cookie` and outgoing `Set-Cookie` headers, and expose the service over HTTPS. Local browser testing should also use HTTPS or a trusted local TLS proxy because the refresh cookie is always `Secure`.
 
 ## Sharding and routing
 

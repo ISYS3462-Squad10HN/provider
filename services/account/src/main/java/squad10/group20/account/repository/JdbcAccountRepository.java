@@ -91,13 +91,16 @@ public class JdbcAccountRepository implements AccountRepository {
 		JdbcTemplate directory = databases.directory();
 
 		try {
-			directory.update("""
-					INSERT INTO provider_account_route(provider_id, shard_id, country_code, status, created_at)
-					VALUES (?, ?, ?, 'PENDING', ?)
-					""", providerId, shardId, countryCode, Timestamp.from(createdAt));
-			insertIdentifier(directory, "EMAIL", email, providerId, shardId);
-			insertIdentifier(directory, "PHONE", phone, providerId, shardId);
-			insertIdentifier(directory, "SSO", subjectIdentifier, providerId, shardId);
+			databases.inDirectoryTransaction(transaction -> {
+				directory.update("""
+						INSERT INTO provider_account_route(provider_id, shard_id, country_code, status, created_at)
+						VALUES (?, ?, ?, 'PENDING', ?)
+						""", providerId, shardId, countryCode, Timestamp.from(createdAt));
+				insertIdentifier(directory, "EMAIL", email, providerId, shardId);
+				insertIdentifier(directory, "PHONE", phone, providerId, shardId);
+				insertIdentifier(directory, "SSO", subjectIdentifier, providerId, shardId);
+				return null;
+			});
 			insertAccount(databases.shard(shardId), providerId, identity, fields, email, phone, countryCode, createdAt);
 			int activated = directory.update(
 					"UPDATE provider_account_route SET status = 'ACTIVE' WHERE provider_id = ? AND status = 'PENDING'",
@@ -122,16 +125,25 @@ public class JdbcAccountRepository implements AccountRepository {
 		String shardId = shardResolver.resolve(countryCode);
 		String email = fields.email().trim().toLowerCase(Locale.ROOT);
 		String phone = fields.phone().trim();
+		Optional<AccountRoute> recovered = recoverPendingLocalAccount(
+				fields, email, phone, activationTokenHash);
+		if (recovered.isPresent()) {
+			return recovered.get();
+		}
 		String providerId = UUID.randomUUID().toString();
 		Instant createdAt = Instant.now();
 		JdbcTemplate directory = databases.directory();
 		try {
-			directory.update("""
-					INSERT INTO provider_account_route(provider_id, shard_id, country_code, status, created_at)
-					VALUES (?, ?, ?, 'PENDING', ?)
-					""", providerId, shardId, countryCode, Timestamp.from(createdAt));
-			insertIdentifier(directory, "EMAIL", email, providerId, shardId);
-			insertIdentifier(directory, "PHONE", phone, providerId, shardId);
+			databases.inDirectoryTransaction(transaction -> {
+				directory.update("""
+						INSERT INTO provider_account_route(provider_id, shard_id, country_code, status, created_at)
+						VALUES (?, ?, ?, 'PENDING', ?)
+						""", providerId, shardId, countryCode, Timestamp.from(createdAt));
+				insertIdentifier(directory, "EMAIL", email, providerId, shardId);
+				insertIdentifier(directory, "PHONE", phone, providerId, shardId);
+				insertActivation(directory, providerId, activationTokenHash, createdAt.plus(Duration.ofHours(24)));
+				return null;
+			});
 			databases.shard(shardId).update("""
 					INSERT INTO provider_account(
 						provider_id, email, phone, country_code, company_name, address, role,
@@ -140,10 +152,6 @@ public class JdbcAccountRepository implements AccountRepository {
 					""",
 					providerId, email, phone, countryCode, fields.companyName().trim(),
 					fields.address().trim(), passwordHash, Timestamp.from(createdAt));
-			directory.update("""
-					INSERT INTO provider_account_activation(activation_token_hash, provider_id, expires_at)
-					VALUES (?, ?, ?)
-					""", activationTokenHash, providerId, Timestamp.from(createdAt.plus(Duration.ofHours(24))));
 			return new AccountRoute(providerId, shardId);
 		} catch (DuplicateKeyException exception) {
 			cleanupPartialRegistration(directory, providerId, shardId, exception);
@@ -184,6 +192,117 @@ public class JdbcAccountRepository implements AccountRepository {
 					activationTokenHash);
 		}
 		return activated == 1;
+	}
+
+	@Override
+	public boolean refreshLocalActivation(String email, String activationTokenHash, Instant expiresAt) {
+		JdbcTemplate directory = databases.directory();
+		var pending = directory.query("""
+				SELECT route.provider_id, route.shard_id
+				FROM provider_account_route route
+				JOIN provider_login_identifier identifier ON identifier.provider_id = route.provider_id
+				WHERE identifier.identifier_type = 'EMAIL'
+				  AND identifier.normalized_value = ?
+				  AND route.status = 'PENDING'
+				""", (rs, rowNum) -> new AccountRoute(rs.getString("provider_id"), rs.getString("shard_id")),
+				email.trim().toLowerCase(Locale.ROOT));
+		if (pending.isEmpty()) {
+			return false;
+		}
+
+		AccountRoute route = pending.getFirst();
+		Boolean localAccount = databases.shard(route.shardId()).queryForObject("""
+				SELECT EXISTS (
+					SELECT 1 FROM provider_account
+					WHERE provider_id = ? AND auth_method = 'LOCAL'
+				)
+				""", Boolean.class, route.providerId());
+		if (!Boolean.TRUE.equals(localAccount)) {
+			return false;
+		}
+
+		return directory.update("""
+				INSERT INTO provider_account_activation(activation_token_hash, provider_id, expires_at)
+				SELECT ?, provider_id, ?
+				FROM provider_account_route
+				WHERE provider_id = ? AND status = 'PENDING'
+				FOR UPDATE
+				ON CONFLICT (provider_id) DO UPDATE
+				SET activation_token_hash = EXCLUDED.activation_token_hash,
+				    expires_at = EXCLUDED.expires_at
+				""",
+				activationTokenHash, Timestamp.from(expiresAt), route.providerId()) == 1;
+	}
+
+	private Optional<AccountRoute> recoverPendingLocalAccount(
+			RegistrationFields fields,
+			String email,
+			String phone,
+			String activationTokenHash) {
+		JdbcTemplate directory = databases.directory();
+		var pending = directory.query("""
+				SELECT route.provider_id, route.shard_id, route.created_at
+				FROM provider_account_route route
+				JOIN provider_login_identifier email
+				  ON email.provider_id = route.provider_id
+				 AND email.identifier_type = 'EMAIL'
+				 AND email.normalized_value = ?
+				JOIN provider_login_identifier phone
+				  ON phone.provider_id = route.provider_id
+				 AND phone.identifier_type = 'PHONE'
+				 AND phone.normalized_value = ?
+				WHERE route.status = 'PENDING'
+				""",
+				(rs, rowNum) -> new PendingAccountRoute(
+						rs.getString("provider_id"),
+						rs.getString("shard_id"),
+						rs.getTimestamp("created_at").toInstant()),
+				email,
+				phone);
+		if (pending.isEmpty()) {
+			return Optional.empty();
+		}
+
+		PendingAccountRoute candidate = pending.getFirst();
+		if (candidate.createdAt().plus(Duration.ofMinutes(10)).isAfter(Instant.now())) {
+			throw new AccountConflictException("Local registration is already in progress; retry shortly");
+		}
+
+		AccountRoute route = new AccountRoute(candidate.providerId(), candidate.shardId());
+		Optional<AccountRecord> existing = findAccount(route);
+		if (existing.isEmpty()) {
+			directory.update(
+					"DELETE FROM provider_account_route WHERE provider_id = ? AND status = 'PENDING'",
+					candidate.providerId());
+			return Optional.empty();
+		}
+		AccountRecord account = existing.get();
+		if (!"LOCAL".equals(account.authMethod())
+				|| !account.email().equals(email)
+				|| !account.phone().equals(phone)
+				|| !account.countryCode().equals(fields.countryCode().toUpperCase(Locale.ROOT))
+				|| !account.companyName().equals(fields.companyName().trim())
+				|| !account.address().equals(fields.address().trim())) {
+			throw new AccountConflictException("Local registration already exists; use its activation email");
+		}
+
+		databases.inDirectoryTransaction(transaction -> {
+			insertActivation(
+					directory, candidate.providerId(), activationTokenHash, Instant.now().plus(Duration.ofHours(24)));
+			return null;
+		});
+		return Optional.of(route);
+	}
+
+	private void insertActivation(
+			JdbcTemplate directory, String providerId, String activationTokenHash, Instant expiresAt) {
+		directory.update("""
+				INSERT INTO provider_account_activation(activation_token_hash, provider_id, expires_at)
+				VALUES (?, ?, ?)
+				ON CONFLICT (provider_id) DO UPDATE
+				SET activation_token_hash = EXCLUDED.activation_token_hash,
+				    expires_at = EXCLUDED.expires_at
+				""", activationTokenHash, providerId, Timestamp.from(expiresAt));
 	}
 
 	private Optional<AccountRoute> recoverPendingSsoAccount(

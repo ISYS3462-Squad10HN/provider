@@ -3,15 +3,15 @@ package squad10.group20.account.service.auth;
 import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.AccountSession;
-import squad10.group20.account.model.AuthResponse;
+import squad10.group20.account.model.ActivationResendRequest;
+import squad10.group20.account.model.IssuedAuthResult;
 import squad10.group20.account.model.LoginRequest;
 import squad10.group20.account.model.LocalRegistrationRequest;
 import squad10.group20.account.model.LocalRegistrationResponse;
-import squad10.group20.account.model.LogoutRequest;
-import squad10.group20.account.model.RefreshRequest;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoAuthenticationRequest;
 import squad10.group20.account.model.SsoExchangeResponse;
+import squad10.group20.account.model.SsoExchangeResult;
 import squad10.group20.account.model.SsoIdentity;
 import squad10.group20.account.model.SsoRegistrationRequest;
 import squad10.group20.account.model.SsoTicket;
@@ -27,6 +27,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.Arrays;
@@ -53,6 +54,7 @@ public class AuthServiceImpl implements AuthService {
 	private final ClientRegistrationRepository registrations;
 	private final LoginSecurityRepository loginSecurity;
 	private final AccessTokenService accessTokens;
+	private final ActivationEmailSender activationEmails;
 
 	public AuthServiceImpl(
 			AccountDirectoryService directory,
@@ -61,7 +63,8 @@ public class AuthServiceImpl implements AuthService {
 			PasswordEncoder passwordEncoder,
 			ClientRegistrationRepository registrations,
 			LoginSecurityRepository loginSecurity,
-			AccessTokenService accessTokens) {
+			AccessTokenService accessTokens,
+			ActivationEmailSender activationEmails) {
 		this.directory = directory;
 		this.tickets = tickets;
 		this.refreshSessions = refreshSessions;
@@ -69,6 +72,7 @@ public class AuthServiceImpl implements AuthService {
 		this.registrations = registrations;
 		this.loginSecurity = loginSecurity;
 		this.accessTokens = accessTokens;
+		this.activationEmails = activationEmails;
 	}
 
 	@Override
@@ -102,7 +106,7 @@ public class AuthServiceImpl implements AuthService {
 	}
 
 	@Override
-	public AuthResponse login(LoginRequest request) {
+	public IssuedAuthResult login(LoginRequest request) {
 		String identifier = request.identifier().trim();
 		String identifierType = identifier.indexOf('@') >= 0 ? "EMAIL" : "PHONE";
 		AccountRecord account = directory.findAccountByIdentifier(identifierType, identifier)
@@ -129,9 +133,9 @@ public class AuthServiceImpl implements AuthService {
 		RegistrationFields fields = new RegistrationFields(
 				request.email(), request.phone(), request.countryCode(),
 				request.companyName(), request.address());
-		AccountRoute route = directory.createLocalAccount(
-				fields, passwordEncoder.encode(request.password()), hash(activationToken));
-		return new LocalRegistrationResponse("ACTIVATION_REQUIRED", activationToken);
+		directory.createLocalAccount(fields, passwordEncoder.encode(request.password()), hash(activationToken));
+		activationEmails.sendActivationEmail(request.email().trim(), activationToken);
+		return new LocalRegistrationResponse("ACTIVATION_REQUIRED");
 	}
 
 	@Override
@@ -143,43 +147,63 @@ public class AuthServiceImpl implements AuthService {
 	}
 
 	@Override
-	public void logout(LogoutRequest request) {
-		VerifiedAccessToken accessToken = accessTokens.verify(request.accessToken());
-		String refreshOwner = refreshSessions.findOwner(request.refreshToken())
-				.orElseThrow(InvalidCredentialsException::new);
-		if (!accessToken.session().providerId().equals(refreshOwner)) {
-			throw new InvalidCredentialsException();
+	public void resendActivation(ActivationResendRequest request) {
+		String email = request.email().trim().toLowerCase(Locale.ROOT);
+		String activationToken = randomToken();
+		if (directory.refreshLocalActivation(
+				email, hash(activationToken), Instant.now().plus(Duration.ofHours(24)))) {
+			activationEmails.sendActivationEmail(email, activationToken);
 		}
-		Duration remaining = Duration.between(java.time.Instant.now(), accessToken.expiresAt());
-		refreshSessions.delete(request.refreshToken());
-		loginSecurity.revokeAccessToken(
-				accessToken.tokenId(),
-				remaining.isNegative() || remaining.isZero() ? Duration.ofSeconds(1) : remaining);
 	}
 
 	@Override
-	public AuthResponse refresh(RefreshRequest request) {
-		String providerId = refreshSessions.findOwner(request.refreshToken())
+	public void logout(String accessTokenValue, String refreshToken) {
+		String refreshOwner = refreshSessions.findOwner(refreshToken)
+				.orElseThrow(InvalidCredentialsException::new);
+		VerifiedAccessToken accessToken = null;
+		if (accessTokenValue != null && !accessTokenValue.isBlank()) {
+			try {
+				accessToken = accessTokens.verify(accessTokenValue);
+			} catch (InvalidCredentialsException ignored) {
+				// The valid refresh session remains sufficient authority to log out.
+				accessToken = null;
+			}
+		}
+		if (accessToken != null && !accessToken.session().providerId().equals(refreshOwner)) {
+			throw new InvalidCredentialsException();
+		}
+		refreshSessions.delete(refreshToken);
+		if (accessToken != null) {
+			Duration remaining = Duration.between(Instant.now(), accessToken.expiresAt());
+			loginSecurity.revokeAccessToken(
+					accessToken.tokenId(),
+					remaining.isNegative() || remaining.isZero() ? Duration.ofSeconds(1) : remaining);
+		}
+	}
+
+	@Override
+	public IssuedAuthResult refresh(String refreshToken) {
+		String providerId = refreshSessions.findOwner(refreshToken)
 				.orElseThrow(InvalidCredentialsException::new);
 		AccountRoute route = directory.findRouteByProviderId(providerId)
 				.orElseThrow(InvalidCredentialsException::new);
 		AccountRecord account = directory.findAccount(route).orElseThrow(InvalidCredentialsException::new);
-		return refreshSessions.rotate(request.refreshToken(), sessionFor(account));
+		return refreshSessions.rotate(refreshToken, sessionFor(account));
 	}
 
 	@Override
-	public SsoExchangeResponse exchangeSsoTicket(SsoTicketRequest request) {
+	public SsoExchangeResult exchangeSsoTicket(SsoTicketRequest request) {
 		SsoTicket ticket = tickets.get(request.ticket()).orElseThrow(InvalidCredentialsException::new);
 		if ("REGISTER".equals(ticket.type())) {
 			List<String> missing = missingFields(ticket.identity());
-			return new SsoExchangeResponse(
+			return new SsoExchangeResult(new SsoExchangeResponse(
 					"REGISTRATION_REQUIRED",
 					request.ticket(),
 					missing,
 					null,
 					ticket.identity().email(),
 					ticket.identity().name(),
-					ticket.identity().provider());
+					ticket.identity().provider()), null);
 		}
 		if (!"LOGIN".equals(ticket.type())) {
 			throw new InvalidCredentialsException();
@@ -189,18 +213,19 @@ public class AuthServiceImpl implements AuthService {
 		AccountRecord account = directory.findAccount(route).orElseThrow(InvalidCredentialsException::new);
 		verifySsoIdentity(account, ticket.identity());
 		tickets.consume(request.ticket()).orElseThrow(InvalidCredentialsException::new);
-		return new SsoExchangeResponse(
+		IssuedAuthResult issued = refreshSessions.issue(sessionFor(account, ticket.identity()));
+		return new SsoExchangeResult(new SsoExchangeResponse(
 				"AUTHENTICATED",
 				null,
 				List.of(),
-				refreshSessions.issue(sessionFor(account, ticket.identity())),
+				issued.response(),
 				null,
 				null,
-				null);
+				null), issued.refreshToken());
 	}
 
 	@Override
-	public AuthResponse registerSso(SsoRegistrationRequest request) {
+	public IssuedAuthResult registerSso(SsoRegistrationRequest request) {
 		SsoTicket ticket = tickets.get(request.ticket()).orElseThrow(InvalidCredentialsException::new);
 		if (!"REGISTER".equals(ticket.type())) {
 			throw new InvalidCredentialsException();

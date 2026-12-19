@@ -11,6 +11,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.mail.MailException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -49,6 +50,15 @@ public class AccountExceptionHandler {
 				.body(ProblemDetail.forStatusAndDetail(
 						HttpStatus.SERVICE_UNAVAILABLE,
 						"Authentication storage is temporarily unavailable"));
+	}
+
+	@ExceptionHandler(MailException.class)
+	public ResponseEntity<ProblemDetail> mailUnavailable() {
+		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+				.header(HttpHeaders.RETRY_AFTER, "10")
+				.body(ProblemDetail.forStatusAndDetail(
+						HttpStatus.SERVICE_UNAVAILABLE,
+						"Activation email delivery is temporarily unavailable"));
 	}
 
 	@ExceptionHandler(IllegalArgumentException.class)

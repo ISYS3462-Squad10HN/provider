@@ -9,6 +9,7 @@ import squad10.group20.account.repository.AccountRouteCache;
 
 import java.util.Locale;
 import java.util.Optional;
+import java.time.Instant;
 
 import org.springframework.stereotype.Service;
 import squad10.group20.account.service.LoginCircuitBreakers;
@@ -91,6 +92,11 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 	@Override
 	public boolean activateLocalAccount(String activationTokenHash) {
 		return repository.activateLocalAccount(activationTokenHash);
+	}
+
+	@Override
+	public boolean refreshLocalActivation(String email, String activationTokenHash, Instant expiresAt) {
+		return repository.refreshLocalActivation(email, activationTokenHash, expiresAt);
 	}
 
 	@Override

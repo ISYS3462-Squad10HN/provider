@@ -6,7 +6,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -17,12 +20,14 @@ import jakarta.annotation.PreDestroy;
 public class AccountDataSourceRegistry {
 	private final HikariDataSource directoryDataSource;
 	private final JdbcTemplate directory;
+	private final TransactionTemplate directoryTransaction;
 	private final Map<String, HikariDataSource> shardDataSources = new LinkedHashMap<>();
 	private final Map<String, JdbcTemplate> shards = new LinkedHashMap<>();
 
 	public AccountDataSourceRegistry(AccountProperties properties) {
 		this.directoryDataSource = createDataSource("account-directory", properties.getDatasource().getDirectory());
 		this.directory = new JdbcTemplate(directoryDataSource);
+		this.directoryTransaction = new TransactionTemplate(new DataSourceTransactionManager(directoryDataSource));
 		properties.getDatasource().getShards().forEach((shardId, database) -> {
 			HikariDataSource dataSource = createDataSource("account-" + shardId, database);
 			shardDataSources.put(shardId, dataSource);
@@ -35,6 +40,10 @@ public class AccountDataSourceRegistry {
 
 	public JdbcTemplate directory() {
 		return directory;
+	}
+
+	public <T> T inDirectoryTransaction(TransactionCallback<T> action) {
+		return directoryTransaction.execute(action);
 	}
 
 	public JdbcTemplate shard(String shardId) {

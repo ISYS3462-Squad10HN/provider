@@ -11,6 +11,8 @@ public class AccountProperties {
 	private String frontendCallback;
 	private String frontendOrigin;
 	private String jweKey;
+	private String activationUrl;
+	private String mailFrom;
 	private Duration accessTokenTtl = Duration.ofMinutes(10);
 	private Duration refreshTokenTtl = Duration.ofDays(30);
 	private Duration ssoTicketTtl = Duration.ofMinutes(10);
@@ -40,6 +42,22 @@ public class AccountProperties {
 
 	public void setJweKey(String jweKey) {
 		this.jweKey = jweKey;
+	}
+
+	public String getActivationUrl() {
+		return activationUrl;
+	}
+
+	public void setActivationUrl(String activationUrl) {
+		this.activationUrl = activationUrl;
+	}
+
+	public String getMailFrom() {
+		return mailFrom;
+	}
+
+	public void setMailFrom(String mailFrom) {
+		this.mailFrom = mailFrom;
 	}
 
 	public Duration getAccessTokenTtl() {

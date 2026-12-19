@@ -3,6 +3,7 @@ package squad10.group20.account.service.refresh;
 import squad10.group20.account.config.AccountProperties;
 import squad10.group20.account.model.AccountSession;
 import squad10.group20.account.model.AuthResponse;
+import squad10.group20.account.model.IssuedAuthResult;
 import squad10.group20.account.model.IssuedAccessToken;
 import squad10.group20.account.repository.RefreshSessionRepository;
 
@@ -36,7 +37,7 @@ public class RefreshSessionServiceImpl implements RefreshSessionService {
 	}
 
 	@Override
-	public AuthResponse issue(AccountSession session) {
+	public IssuedAuthResult issue(AccountSession session) {
 		String refreshToken = generateToken();
 		IssuedAccessToken accessToken = accessTokens.issue(session);
 		repository.create(refreshToken, session.providerId(), ttl);
@@ -54,7 +55,7 @@ public class RefreshSessionServiceImpl implements RefreshSessionService {
 	}
 
 	@Override
-	public AuthResponse rotate(String oldToken, AccountSession session) {
+	public IssuedAuthResult rotate(String oldToken, AccountSession session) {
 		String newRefreshToken = generateToken();
 		IssuedAccessToken accessToken = accessTokens.issue(session);
 		if (!repository.rotate(oldToken, newRefreshToken, session.providerId(), ttl)) {
@@ -63,8 +64,10 @@ public class RefreshSessionServiceImpl implements RefreshSessionService {
 		return response(accessToken, newRefreshToken);
 	}
 
-	private AuthResponse response(IssuedAccessToken accessToken, String refreshToken) {
-		return new AuthResponse(accessToken.compactToken(), refreshToken, "Bearer", accessToken.expiresAt());
+	private IssuedAuthResult response(IssuedAccessToken accessToken, String refreshToken) {
+		return new IssuedAuthResult(
+				new AuthResponse(accessToken.compactToken(), "Bearer", accessToken.expiresAt()),
+				refreshToken);
 	}
 
 	private static String generateToken() {

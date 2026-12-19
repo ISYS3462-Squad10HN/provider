@@ -1,16 +1,16 @@
 package squad10.group20.account.service.refresh;
 
 import squad10.group20.account.model.AccountSession;
-import squad10.group20.account.model.AuthResponse;
+import squad10.group20.account.model.IssuedAuthResult;
 
 import java.util.Optional;
 
 public interface RefreshSessionService {
-	AuthResponse issue(AccountSession session);
+	IssuedAuthResult issue(AccountSession session);
 
 	Optional<String> findOwner(String refreshToken);
 
 	void delete(String refreshToken);
 
-	AuthResponse rotate(String oldToken, AccountSession session);
+	IssuedAuthResult rotate(String oldToken, AccountSession session);
 }

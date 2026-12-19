@@ -45,6 +45,10 @@ public class AccountSchemaInitializer implements ApplicationRunner {
 					expires_at TIMESTAMP WITH TIME ZONE NOT NULL
 				)
 				""");
+		directory.execute("""
+				CREATE UNIQUE INDEX IF NOT EXISTS idx_provider_account_activation_provider
+				ON provider_account_activation(provider_id)
+				""");
 		databases.shards().values().forEach(this::initializeAccountShard);
 	}
 

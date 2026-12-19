@@ -17,6 +17,17 @@ spring:
     timeout: 30m
     redis:
       namespace: account:sessions
+  mail:
+    host: ${ACCOUNT_SMTP_HOST:localhost}
+    port: ${ACCOUNT_SMTP_PORT:25}
+    username: ${ACCOUNT_SMTP_USERNAME:}
+    password: ${ACCOUNT_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${ACCOUNT_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${ACCOUNT_SMTP_STARTTLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   jackson:
     default-property-inclusion: non_null
   mvc:
@@ -36,6 +47,8 @@ server:
 account:
   frontend-callback: ${ACCOUNT_FRONTEND_CALLBACK:http://localhost:5173/auth/callback}
   frontend-origin: ${ACCOUNT_FRONTEND_ORIGIN:http://localhost:5173}
+  activation-url: ${ACCOUNT_ACTIVATION_URL:http://localhost:5173/activate}
+  mail-from: ${ACCOUNT_MAIL_FROM:no-reply@localhost}
   jwe-key: ${ACCOUNT_JWE_KEY:}
   sso:
     google:
