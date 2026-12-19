@@ -2,6 +2,7 @@ import { Link, useSearchParams } from 'react-router'
 import { formatDate } from '@/shared/format'
 import {
   BrokenLinkPicture,
+  Button,
   buttonClassName,
   HourglassPicture,
   PageMessage,
@@ -42,7 +43,8 @@ export function CheckoutReturnScreen() {
     )
   }
 
-  if (!sessionId || result.isError) {
+  // Only a definite "not known" (4xx) or a missing id: a failed check is not an answer, so it keeps confirming.
+  if (!sessionId || result.notFound) {
     return (
       <PageMessage
         picture={<BrokenLinkPicture size={64} />}
@@ -55,8 +57,28 @@ export function CheckoutReturnScreen() {
     )
   }
 
+  if (result.gaveUp) {
+    return (
+      <PageMessage
+        picture={<HourglassPicture size={64} />}
+        title="This is taking longer than usual"
+        action={
+          <div className={styles.actions}>
+            <Button variant="secondary" busy={result.checking} onClick={result.checkAgain}>
+              Check again
+            </Button>
+            {back('primary')}
+          </div>
+        }
+      >
+        Your payment is still being confirmed, so you don’t need to pay again. Your subscription
+        shows on the Partner network page once it’s confirmed.
+      </PageMessage>
+    )
+  }
+
   const data = result.data
-  if (!data || data.status === 'PENDING') {
+  if (!data) {
     return (
       <div role="status" aria-live="polite">
         <PageMessage picture={<HourglassPicture size={64} />} title="Confirming your payment">
