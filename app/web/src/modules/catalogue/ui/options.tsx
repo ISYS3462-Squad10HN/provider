@@ -2,9 +2,10 @@ import type { Option } from '@/headless/MultiSelect'
 import type { Amenity, CountryCode, ProviderCategory, RoomType } from '../services/catalogueService'
 import { AmenityIcon as Icon } from './AmenityIcon'
 
-/** Stored as the data model's room_type; shown as the bed, which is what it describes. */
+/** The room type, shown as the bed, which is what it describes. Single and twin are separate (see RoomType). */
 export const bedTypes: Option<RoomType>[] = [
-  { value: 'SINGLE_TWIN_BED', label: 'Single beds' },
+  { value: 'SINGLE_BED', label: 'Single bed' },
+  { value: 'TWIN_BED', label: 'Twin beds' },
   { value: 'DOUBLE_BED', label: 'Double bed' },
   { value: 'BUNK_BED', label: 'Bunk beds' },
 ]

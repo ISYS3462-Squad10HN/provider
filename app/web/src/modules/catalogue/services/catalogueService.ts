@@ -1,7 +1,12 @@
 import { urls } from '@/shared/config/urls'
 import { httpClient, type Page } from '@/shared/http/httpClient'
 
-export type RoomType = 'BUNK_BED' | 'SINGLE_TWIN_BED' | 'DOUBLE_BED'
+/**
+ * PP's own room types: single and twin are separate (Minh, 19 Dec). The CP–PP contract and the M1 data model have
+ * one SINGLE_TWIN_BED; the Catalogue service sends both as SINGLE_TWIN_BED to CP, and a CP search for
+ * SINGLE_TWIN_BED matches both (OPEN_POINTS F41).
+ */
+export type RoomType = 'SINGLE_BED' | 'TWIN_BED' | 'DOUBLE_BED' | 'BUNK_BED'
 
 /** The 7 amenities of the data model. The CP contract lists the first 4 so far. */
 export type Amenity =
@@ -175,6 +180,8 @@ export interface ProviderRoom {
   nightlyPrice: number
   currency: string
   photos: { url: string; description: string }[]
+  /** The branch the room is in (contract ProviderRoomsReply `branchAddress`). */
+  branchAddress: string
 }
 
 /** The three criteria customers rate (PP-RATE), each out of 5. */
