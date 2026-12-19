@@ -1,0 +1,227 @@
+import { useId, useState, type FormEvent } from 'react'
+import { MultiSelect } from '@/headless/MultiSelect'
+import { Button, SelectField, TextField } from '@/shared/ui'
+import type { CityGroup } from '../hooks/useRoomSearch'
+import { amenities, bedTypes, categories } from './options'
+import styles from './RoomSearchForm.module.css'
+import {
+  filterCount,
+  searchSummary,
+  validateSearch,
+  type SearchDraft,
+  type SearchErrors,
+} from './searchRules'
+
+interface RoomSearchFormProps {
+  /** The search in the URL; the form starts again from it when it changes (Back, a new search). */
+  initial: SearchDraft
+  cityGroups: CityGroup[]
+  citiesPending: boolean
+  today: string
+  onSearch: (draft: SearchDraft) => void
+}
+
+/**
+ * W-12's search: term, city, dates, guests and rooms, then the three filters (any of the chosen values match).
+ * Phones fold everything under the term into one summary button (lo-fi W-12).
+ */
+export function RoomSearchForm({
+  initial,
+  cityGroups,
+  citiesPending,
+  today,
+  onSearch,
+}: RoomSearchFormProps) {
+  const [draft, setDraft] = useState(initial)
+  // A search from the URL with a problem (an old or hand-edited link) shows what to fix straight away.
+  const [errors, setErrors] = useState<SearchErrors>(() =>
+    initial.cityId ? validateSearch(initial, today) : {},
+  )
+  const [filtersOpen, setFiltersOpen] = useState(filterCount(initial) > 0)
+  // Phones only: the details under the term start folded once a search has run.
+  const [detailsOpen, setDetailsOpen] = useState(
+    () => !initial.cityId || Object.keys(validateSearch(initial, today)).length > 0,
+  )
+  const detailsId = useId()
+  const filtersId = useId()
+
+  const set = <K extends keyof SearchDraft>(key: K, value: SearchDraft[K]) => {
+    setDraft((d) => ({ ...d, [key]: value }))
+    if (key in errors) setErrors((e) => ({ ...e, [key]: undefined }))
+  }
+
+  const cityName = cityGroups
+    .flatMap((group) => group.cities)
+    .find((city) => city.id === draft.cityId)?.name
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const found = validateSearch(draft, today)
+    setErrors(found)
+    if (Object.keys(found).length > 0) {
+      setDetailsOpen(true)
+      const first = Object.keys(found)[0]
+      document.getElementById(`search-${first}`)?.focus()
+      return
+    }
+    setDetailsOpen(false)
+    onSearch(draft)
+  }
+
+  const count = filterCount(draft)
+
+  return (
+    <form className={styles.form} onSubmit={submit} noValidate role="search">
+      <TextField
+        id="search-q"
+        className={styles.term}
+        type="search"
+        label="Search"
+        placeholder="homestay free wifi"
+        hint="Matches property names, room types, categories and amenities."
+        value={draft.q}
+        error={errors.q}
+        onChange={(e) => set('q', e.target.value)}
+      />
+
+      <button
+        type="button"
+        className={styles.summary}
+        aria-expanded={detailsOpen}
+        aria-controls={detailsId}
+        onClick={() => setDetailsOpen((open) => !open)}
+      >
+        <span className={styles.summaryText}>{searchSummary(draft, cityName)}</span>
+        <span aria-hidden="true" className={styles.summaryChevron}>
+          ▾
+        </span>
+      </button>
+
+      <div id={detailsId} className={styles.details} data-open={detailsOpen}>
+        <div className={styles.stayRow}>
+          <SelectField
+            id="search-cityId"
+            label="City"
+            required
+            value={draft.cityId}
+            error={errors.cityId}
+            disabled={citiesPending}
+            onChange={(e) => set('cityId', e.target.value)}
+          >
+            <option value="">{citiesPending ? 'Loading cities…' : 'Choose a city'}</option>
+            {cityGroups.map((group) => (
+              <optgroup key={group.countryCode} label={group.countryName}>
+                {group.cities.map((city) => (
+                  <option key={city.id} value={city.id}>
+                    {city.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </SelectField>
+          <TextField
+            id="search-checkIn"
+            type="date"
+            label="Check-in"
+            required
+            min={today}
+            value={draft.checkIn}
+            error={errors.checkIn}
+            onChange={(e) => set('checkIn', e.target.value)}
+          />
+          <TextField
+            id="search-checkOut"
+            type="date"
+            label="Check-out"
+            required
+            min={draft.checkIn || today}
+            value={draft.checkOut}
+            error={errors.checkOut}
+            onChange={(e) => set('checkOut', e.target.value)}
+          />
+          <TextField
+            id="search-adults"
+            className={styles.count}
+            type="number"
+            inputMode="numeric"
+            label="Adults"
+            min={1}
+            value={draft.adults}
+            error={errors.adults}
+            onChange={(e) => set('adults', e.target.value)}
+          />
+          <TextField
+            id="search-children"
+            className={styles.count}
+            type="number"
+            inputMode="numeric"
+            label="Children"
+            min={0}
+            value={draft.children}
+            error={errors.children}
+            onChange={(e) => set('children', e.target.value)}
+          />
+          <TextField
+            id="search-rooms"
+            className={styles.count}
+            type="number"
+            inputMode="numeric"
+            label="Rooms"
+            min={1}
+            value={draft.rooms}
+            error={errors.rooms}
+            onChange={(e) => set('rooms', e.target.value)}
+          />
+        </div>
+
+        <div className={styles.filterBar}>
+          <Button
+            variant="quiet"
+            size="small"
+            aria-expanded={filtersOpen}
+            aria-controls={filtersId}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            {count > 0 ? `Filters (${count})` : 'Filters'}
+          </Button>
+          {count > 0 ? (
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={() =>
+                setDraft((d) => ({ ...d, categories: [], roomTypes: [], amenities: [] }))
+              }
+            >
+              Clear filters
+            </Button>
+          ) : null}
+        </div>
+
+        <div id={filtersId} className={styles.filters} hidden={!filtersOpen}>
+          <MultiSelect
+            label="Category"
+            options={categories}
+            value={draft.categories}
+            onChange={(value) => set('categories', value)}
+          />
+          <MultiSelect
+            label="Room type"
+            options={bedTypes}
+            value={draft.roomTypes}
+            onChange={(value) => set('roomTypes', value)}
+          />
+          <MultiSelect
+            label="Amenities"
+            options={amenities}
+            value={draft.amenities}
+            onChange={(value) => set('amenities', value)}
+          />
+        </div>
+      </div>
+
+      <div className={styles.actions}>
+        <Button type="submit">Search</Button>
+      </div>
+    </form>
+  )
+}
