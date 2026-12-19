@@ -11,6 +11,7 @@
  * sessionStorage.setItem('mock-google', '1') and reload. The current password for D-08 is the demo password.
  * Loading and error states: sessionStorage.setItem('mock-latency', '4000') slows every answer;
  * sessionStorage.setItem('mock-fail', '/providers/me') makes the profile fail to load.
+ * sessionStorage.setItem('mock-fail', '/providers/me/logo') makes the logo upload fail after the fields save.
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
@@ -87,6 +88,9 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
     return new Reply(200, profile)
   }
   if (method === 'POST' && path === '/providers/me/logo') {
+    // 'mock-fail' = '/providers/me/logo': the fields save, then the logo fails.
+    if (sessionStorage.getItem('mock-fail') === path)
+      return new Reply(503, { detail: 'Logo storage unavailable' })
     const file = (body as FormData).get('logo') as File
     profile.logoUrl = URL.createObjectURL(file)
     return new Reply(200, profile)

@@ -21,6 +21,7 @@ import {
   useProfile,
   useSaveProfile,
   type LogoChange,
+  type SaveError,
 } from '../hooks/useProfile'
 import type { Profile, ProfileUpdate, ProviderCategory } from '../services/profileService'
 import { LogoField } from './LogoField'
@@ -141,7 +142,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
     new Intl.DisplayNames('en', { type: 'region' }).of(code) ??
     code
 
-  const resetTo = (p: Profile) => {
+  const resetTo = (p: Profile, { keepLogo = false } = {}) => {
     setCompanyName(p.companyName)
     setCategory(p.category ?? '')
     setEmail(p.email)
@@ -149,7 +150,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
     setPhoneNumber(p.phoneNumber)
     setAddress(p.address)
     setCountry(p.countryCode)
-    setLogo({ kind: 'keep' })
+    if (!keepLogo) setLogo({ kind: 'keep' })
     setTried(false)
     setServerErrors({})
     setSaveError(null)
@@ -212,7 +213,19 @@ function ProfileForm({ profile }: { profile: Profile }) {
   const saveAll = async () => {
     const target = country
     if (fieldsChanged) {
-      const next = await save(update, logo)
+      let next: Profile
+      try {
+        next = await save(update, logo)
+      } catch (e) {
+        // The fields got through but the logo didn't: they count as saved; the logo stays to retry.
+        const partial = (e as SaveError).saved
+        if (partial) {
+          setSaved(partial)
+          resetTo(partial, { keepLogo: true })
+          setCountry(target)
+        }
+        throw e
+      }
       setSaved(next)
       resetTo(next)
       setCountry(target)

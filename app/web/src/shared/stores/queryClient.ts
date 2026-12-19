@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
+import { useSessionStore } from './sessionStore'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -11,4 +12,10 @@ export const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
     },
   },
+})
+
+// Data belongs to the provider who loaded it. Whenever that provider signs out (the button, or an
+// expired session) or another one takes their place, nothing loaded before is kept.
+useSessionStore.subscribe((state, previous) => {
+  if (previous.provider && state.provider?.id !== previous.provider.id) queryClient.clear()
 })

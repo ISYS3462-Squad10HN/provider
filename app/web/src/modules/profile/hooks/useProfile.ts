@@ -5,20 +5,29 @@ import { profileService, type Profile, type ProfileUpdate } from '../services/pr
 import { shrinkLogo } from './shrinkLogo'
 
 export const profileKeys = {
-  me: ['profile', 'me'] as const,
+  // Kept per provider, so one account's profile is never shown to the next one signed in.
+  me: (providerId: string | null) => ['profile', 'me', providerId] as const,
   countries: ['profile', 'countries'] as const,
 }
 
+const signedInId = () => useSessionStore.getState().provider?.id ?? null
+
+function useProfileQuery() {
+  const providerId = useSessionStore((s) => s.provider?.id ?? null)
+  return {
+    queryKey: profileKeys.me(providerId),
+    queryFn: profileService.get,
+    enabled: !!providerId,
+  }
+}
+
 export function useProfile() {
-  return useQuery({ queryKey: profileKeys.me, queryFn: profileService.get })
+  return useQuery(useProfileQuery())
 }
 
 /** The saved logo for the account circle in the top bar; null while loading or when there is none. */
 export function useProfileLogo() {
-  return (
-    useQuery({ queryKey: profileKeys.me, queryFn: profileService.get, select: (p) => p.logoUrl })
-      .data ?? null
-  )
+  return useQuery({ ...useProfileQuery(), select: (p) => p.logoUrl }).data ?? null
 }
 
 /** Country of residence choices; the list rarely changes, so it is kept for the session. */
@@ -40,11 +49,15 @@ function saveMessage(error: unknown) {
   return 'Could not reach the server. Your changes are still here; check your connection and try again.'
 }
 
-/** Keeps the saved profile and the account menu (company name, email) in step. */
+/**
+ * Keeps the saved profile and the account menu (company name, email) in step. A save that ends
+ * after its provider signed out (or another one signed in) changes nothing.
+ */
 function useKeepSaved() {
   const queryClient = useQueryClient()
-  return (profile: Profile) => {
-    queryClient.setQueryData(profileKeys.me, profile)
+  return (providerId: string | null, profile: Profile) => {
+    if (!providerId || signedInId() !== providerId) return
+    queryClient.setQueryData(profileKeys.me(providerId), profile)
     const session = useSessionStore.getState()
     if (session.provider && session.accessToken)
       session.signIn(session.accessToken, {
@@ -57,24 +70,62 @@ function useKeepSaved() {
 
 export type LogoChange = { kind: 'keep' } | { kind: 'remove' } | { kind: 'upload'; file: File }
 
+/** The fields were saved, but the logo step after them failed. */
+class LogoNotSaved extends Error {
+  readonly saved: Profile
+  constructor(saved: Profile, cause: unknown) {
+    super('Logo not saved', { cause })
+    this.saved = saved
+  }
+}
+
+function logoMessage(error: unknown) {
+  if (error instanceof HttpError && error.status === 413)
+    return 'Your other changes are saved, but the logo is too large. It can be up to 5 MB.'
+  return 'Your other changes are saved, but the logo wasn’t. Try again.'
+}
+
+/** A save that failed part-way; `saved` is what the server now holds, when the fields got through. */
+export type SaveError = Error & { saved?: Profile }
+
 /** Saves the fields, then the logo if it changed: one Save for the whole page. */
 export function useSaveProfile() {
   const keepSaved = useKeepSaved()
   const mutation = useMutation({
-    mutationFn: async ({ update, logo }: { update: ProfileUpdate; logo: LogoChange }) => {
-      let saved = await profileService.update(update)
-      if (logo.kind === 'upload')
-        saved = await profileService.uploadLogo(await shrinkLogo(logo.file))
-      if (logo.kind === 'remove') saved = await profileService.removeLogo()
-      return saved
+    mutationFn: async ({
+      update,
+      logo,
+    }: {
+      update: ProfileUpdate
+      logo: LogoChange
+      providerId: string | null
+    }) => {
+      const fields = await profileService.update(update)
+      try {
+        if (logo.kind === 'upload')
+          return await profileService.uploadLogo(await shrinkLogo(logo.file))
+        if (logo.kind === 'remove') return await profileService.removeLogo()
+      } catch (error) {
+        throw new LogoNotSaved(fields, error)
+      }
+      return fields
     },
-    onSuccess: keepSaved,
+    onSuccess: (profile, { providerId }) => keepSaved(providerId, profile),
   })
   return {
     save: async (update: ProfileUpdate, logo: LogoChange) => {
+      const providerId = signedInId()
       try {
-        return await mutation.mutateAsync({ update, logo })
+        return await mutation.mutateAsync({ update, logo, providerId })
       } catch (error) {
+        if (error instanceof LogoNotSaved) {
+          // The fields are on the server now: show them as saved, and keep the logo change to retry.
+          keepSaved(providerId, error.saved)
+          throw Object.assign(new Error(logoMessage(error.cause)), {
+            cause: error.cause,
+            saved: error.saved,
+          })
+        }
         // The HttpError rides along so the form can place field errors; the message is plain words.
         throw Object.assign(new Error(saveMessage(error)), { cause: error })
       }
@@ -87,13 +138,14 @@ export function useSaveProfile() {
 export function useChangeCountry() {
   const keepSaved = useKeepSaved()
   const mutation = useMutation({
-    mutationFn: profileService.changeCountry,
-    onSuccess: keepSaved,
+    mutationFn: ({ countryCode }: { countryCode: string; providerId: string | null }) =>
+      profileService.changeCountry(countryCode),
+    onSuccess: (profile, { providerId }) => keepSaved(providerId, profile),
   })
   return {
     change: async (countryCode: string) => {
       try {
-        return await mutation.mutateAsync(countryCode)
+        return await mutation.mutateAsync({ countryCode, providerId: signedInId() })
       } catch {
         throw new Error('Your account wasn’t moved. Nothing changed; try again.')
       }
