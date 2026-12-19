@@ -25,6 +25,7 @@ replay_pid*
 
 # Maven and Spring Boot
 target/
+.env
 
 # Vite and React
 node_modules/
@@ -35,3 +36,6 @@ coverage/
 
 # IDE ignore
 .vscode/
+AGENT.md
+*.pdf
+.idea/

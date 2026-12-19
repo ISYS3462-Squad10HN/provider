@@ -1,0 +1,63 @@
+package squad10.group20.account.repository;
+
+import java.time.Duration;
+import java.util.List;
+
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class RedisLoginSecurityRepository implements LoginSecurityRepository {
+	private static final String FAILURE_PREFIX = "account:login-failures:";
+	private static final String LOCK_PREFIX = "account:login-lock:";
+	private static final String ACCESS_PREFIX = "account:revoked-access:";
+	private static final DefaultRedisScript<Long> FAILURE_SCRIPT = new DefaultRedisScript<>("""
+			local count = redis.call('INCR', KEYS[1])
+			if count == 1 then
+			  redis.call('EXPIRE', KEYS[1], ARGV[1])
+			end
+			if count >= 5 then
+			  redis.call('SET', KEYS[2], '1', 'EX', ARGV[2])
+			  redis.call('DEL', KEYS[1])
+			  return 1
+			end
+			return 0
+			""", Long.class);
+
+	private final StringRedisTemplate redis;
+
+	public RedisLoginSecurityRepository(StringRedisTemplate redis) {
+		this.redis = redis;
+	}
+
+	@Override
+	public boolean isLocked(String providerId) {
+		return Boolean.TRUE.equals(redis.hasKey(LOCK_PREFIX + providerId));
+	}
+
+	@Override
+	public boolean recordFailure(String providerId, Duration attemptWindow, Duration lockDuration) {
+		Long locked = redis.execute(FAILURE_SCRIPT,
+				List.of(FAILURE_PREFIX + providerId, LOCK_PREFIX + providerId),
+				Long.toString(attemptWindow.getSeconds()),
+				Long.toString(lockDuration.getSeconds()));
+		return Long.valueOf(1).equals(locked);
+	}
+
+	@Override
+	public void clearFailures(String providerId) {
+		redis.delete(List.of(FAILURE_PREFIX + providerId, LOCK_PREFIX + providerId));
+	}
+
+	@Override
+	public void revokeAccessToken(String tokenId, Duration ttl) {
+		redis.opsForValue().set(ACCESS_PREFIX + tokenId, "1", ttl);
+	}
+
+	@Override
+	public boolean isAccessTokenRevoked(String tokenId) {
+		return Boolean.TRUE.equals(redis.hasKey(ACCESS_PREFIX + tokenId));
+	}
+
+}
