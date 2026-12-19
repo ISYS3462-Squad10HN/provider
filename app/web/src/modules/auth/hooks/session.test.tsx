@@ -79,6 +79,42 @@ describe('session after a reload', () => {
   })
 })
 
+describe('session after a reload, when the account service has a brief outage', () => {
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('keeps the token when only "who am I" fails, and retries just that', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ accessToken: 'jwe-2' })) // refresh
+      .mockResolvedValueOnce(json({}, 503)) // who am I
+      .mockResolvedValueOnce(json(me)) // who am I, on Try again
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useRestoreSession(), { wrapper })
+
+    await waitFor(() => expect(result.current.unavailable).toBe(true))
+    expect(result.current.signedIn).toBe(false)
+    expect(useSessionStore.getState().expired).toBe(false)
+
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.signedIn).toBe(true))
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/refresh')),
+    ).toHaveLength(1)
+    expect(useSessionStore.getState()).toMatchObject({ accessToken: 'jwe-2', provider: me })
+  })
+
+  it('says the service is unavailable, not signed out, when the refresh itself fails briefly', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    const { result } = renderHook(() => useRestoreSession(), { wrapper })
+
+    await waitFor(() => expect(result.current.unavailable).toBe(true))
+    expect(result.current.signedIn).toBe(false)
+  })
+})
+
 describe('sign-out', () => {
   it('tells the service, then clears the session and every cached answer', async () => {
     useSessionStore.getState().signIn('jwe-3', me)
