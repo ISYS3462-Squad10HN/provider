@@ -15,8 +15,8 @@
   --ink: #222222; /* main text, primary buttons: 15.9:1 on white */
   --ink-hover: #000000; /* primary button hover */
   --ink-2: #4a4a4a; /* secondary text: 8.9:1 on white, 8.3:1 on band (12 Dec: a step darker) */
-  --line: #ebebeb; /* dividers */
-  --row-line: #e3e3e3; /* lines between table rows: a little stronger than --line so long lists stay easy to follow */
+  --line: #e3e3e3; /* every line: dividers, card sections, table rows (one value since 19 Dec, round 28) */
+  --row-line: var(--line); /* lines between table rows: same as every other line */
   --line-strong: #dddddd; /* outlines of cards and menus */
   --field: #8a8a8a; /* input borders: 3.5:1 on white */
   --overlay: rgb(0 0 0 / 0.4);
