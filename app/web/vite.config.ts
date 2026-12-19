@@ -13,6 +13,10 @@ export default defineConfig(({ mode }) => {
       // In development the gateway runs separately; /api calls are forwarded to it.
       proxy: {
         '/api': { target: env.VITE_GATEWAY_URL ?? 'http://localhost:8080', changeOrigin: true },
+        // Google sign-in pages of the account service (outside /api). xfwd keeps this address in its links,
+        // so Google returns to the same origin.
+        '/oauth2': { target: env.VITE_GATEWAY_URL ?? 'http://localhost:8080', xfwd: true },
+        '/login/oauth2': { target: env.VITE_GATEWAY_URL ?? 'http://localhost:8080', xfwd: true },
       },
     },
   }

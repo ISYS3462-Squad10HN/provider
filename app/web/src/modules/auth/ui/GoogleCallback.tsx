@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
-import { useFinishSignIn, useSsoExchange } from '../hooks/useGoogleSignIn'
+import { useFinishSignIn } from '../hooks/useFinishSignIn'
+import { useSsoExchange } from '../hooks/useGoogleSignIn'
 import { GoogleProblem } from './GoogleProblem'
 
 // Google sends the browser here with a one-time ticket. A known provider is signed in; a new one finishes

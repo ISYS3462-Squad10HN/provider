@@ -77,8 +77,6 @@ const profile: Profile = {
   authMethod: google() ? 'GOOGLE' : 'LOCAL',
 }
 
-const provider = () => ({ id: profile.id, email: profile.email, companyName: profile.companyName })
-
 // Country of residence: every country (the account service lists all ISO countries, PR #89).
 const countryList = callingCodes
   .map(({ country, name }) => ({ code: country, name }))
@@ -1455,7 +1453,8 @@ const inTab = (b: Booking, tab: BookingTab) =>
 
 function route(method: string, path: string, params: URLSearchParams, body: unknown): Reply {
   const signedIn = sessionStorage.getItem(SESSION_KEY) === '1'
-  const session = () => new Reply(200, { accessToken: 'mock-token', provider: provider() })
+  // Tokens only, as the account service answers (PR #89); the app then asks /providers/me.
+  const session = () => new Reply(200, ssoTokens())
 
   if (method === 'POST' && path === '/auth/login') {
     const { identifier, password } = body as { identifier: string; password: string }

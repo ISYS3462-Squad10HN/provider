@@ -4,27 +4,32 @@ import { authService } from '../services/authService'
 
 // Tries the refresh cookie once when there is no token in memory (e.g. after a reload).
 export function useRestoreSession() {
-  const accessToken = useSessionStore((s) => s.accessToken)
+  // Signed in means both: the token and who it belongs to (the token comes first, then /providers/me).
+  const provider = useSessionStore((s) => s.provider)
   const signIn = useSessionStore((s) => s.signIn)
 
   const query = useQuery({
     queryKey: ['session', 'restore'],
     queryFn: async () => {
       try {
-        const data = await authService.restore()
-        signIn(data.accessToken, data.provider)
+        const { accessToken } = await authService.restore()
+        // The refresh answer carries tokens only, so ask who this is with the new token.
+        useSessionStore.getState().setAccessToken(accessToken)
+        const me = await authService.me()
+        signIn(accessToken, { id: me.id, email: me.email, companyName: me.companyName })
         return true
       } catch {
+        useSessionStore.getState().signOut()
         return false
       }
     },
-    enabled: accessToken === null,
+    enabled: provider === null,
     retry: false,
     staleTime: Infinity,
   })
 
   return {
-    signedIn: accessToken !== null,
-    checking: accessToken === null && query.isPending,
+    signedIn: provider !== null,
+    checking: provider === null && query.isPending,
   }
 }

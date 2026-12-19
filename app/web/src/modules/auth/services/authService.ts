@@ -1,4 +1,4 @@
-import { API_BASE, urls } from '@/shared/config/urls'
+import { GOOGLE_SIGN_IN_URL, urls } from '@/shared/config/urls'
 import { httpClient } from '@/shared/http/httpClient'
 import type { SignedInProvider } from '@/shared/stores/sessionStore'
 
@@ -6,11 +6,6 @@ export interface SignInRequest {
   // Email or phone number; the backend accepts either (PP-LOGIN-S01).
   identifier: string
   password: string
-}
-
-export interface SignInResponse {
-  accessToken: string
-  provider: SignedInProvider
 }
 
 /** What the account service answers after a Google sign-in or sign-up (AuthResponse in PR #89). */
@@ -49,16 +44,19 @@ export interface Country {
 }
 
 export const authService = {
-  signIn: (request: SignInRequest) => httpClient.post<SignInResponse>(urls.auth.login, request),
+  /** Tokens only; who signed in comes from `me` (AuthResponse in PR #89). */
+  signIn: (request: SignInRequest) => httpClient.post<AuthTokens>(urls.auth.login, request),
 
-  signOut: () => httpClient.post<void>(urls.auth.logout),
+  // The service also wants the refresh token in the body; that waits on where it lives (cookie or body, #89).
+  signOut: (accessToken: string | null) =>
+    httpClient.post<void>(urls.auth.logout, accessToken ? { accessToken } : undefined),
 
   // Used after a page reload: the refresh cookie gives a new access token.
-  restore: () => httpClient.post<SignInResponse>(urls.auth.refresh),
+  restore: () => httpClient.post<AuthTokens>(urls.auth.refresh),
 
   googleSignInUrl: () =>
     // The sample backend can't stand in for Google's own pages, so a dev page does (like /dev/checkout).
-    import.meta.env.VITE_MOCK_API === 'true' ? '/dev/google' : `${API_BASE}${urls.auth.google}`,
+    import.meta.env.VITE_MOCK_API === 'true' ? '/dev/google' : GOOGLE_SIGN_IN_URL,
 
   /** Swaps the one-time ticket from the Google callback: signed in, or sign-up still needs fields (F-05). */
   ssoExchange: (ticket: string) => httpClient.post<SsoExchange>(urls.auth.ssoExchange, { ticket }),
