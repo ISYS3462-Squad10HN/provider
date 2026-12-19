@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { isUnavailable } from '@/shared/http/httpClient'
 import { Alert, BrandLockup, Button, TextField, buttonClassName } from '@/shared/ui'
 import { signInErrorMessage, useSignIn } from '../hooks/useSignIn'
+import { returnFromState, rememberReturn } from '../returnTo'
 import { authService } from '../services/authService'
 import styles from './SignInForm.module.css'
 
@@ -54,7 +55,7 @@ export function SignInForm() {
   const signIn = useSignIn()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = (location.state as { from?: string } | null)?.from ?? '/bookings'
+  const from = returnFromState(location.state)
 
   // After a try with missing or wrong input, put the cursor on the first field to fix.
   useEffect(() => {
@@ -121,7 +122,12 @@ export function SignInForm() {
           or
         </div>
 
-        <a className={buttonClassName('secondary')} href={authService.googleSignInUrl()}>
+        {/* Google takes the browser out of the app; the page to come back to is kept for the trip. */}
+        <a
+          className={buttonClassName('secondary')}
+          href={authService.googleSignInUrl()}
+          onClick={() => rememberReturn(from)}
+        >
           <GoogleMark />
           Continue with Google
         </a>

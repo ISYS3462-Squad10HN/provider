@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpError } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { rememberReturn } from '../returnTo'
 import { authService, type SsoExchange } from '../services/authService'
 import { CompleteSignUpForm } from './CompleteSignUpForm'
 import { GoogleCallback } from './GoogleCallback'
@@ -24,6 +25,11 @@ const newProvider = (email: string | null): SsoExchange => ({
   ],
 })
 
+function ReturnPage() {
+  const location = useLocation()
+  return <p>back at {location.pathname + location.search}</p>
+}
+
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -33,6 +39,7 @@ function renderAt(path: string) {
           <Route path="/auth/callback" element={<GoogleCallback />} />
           <Route path="/register/complete" element={<CompleteSignUpForm />} />
           <Route path="/bookings" element={<p>bookings page</p>} />
+          <Route path="/subscription/return" element={<ReturnPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -78,6 +85,27 @@ describe('Google callback', () => {
       accessToken: 'jwe-1',
       provider: { id: 'p-9' },
     })
+  })
+
+  it('comes back to the full address the person was signing in from (PR #94 case, through Google)', async () => {
+    rememberReturn('/subscription/return?session_id=cs_1')
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue({
+      status: 'AUTHENTICATED',
+      tokens: { accessToken: 'jwe-1' },
+    })
+    renderAt('/auth/callback?ticket=t-0')
+    expect(await screen.findByText('back at /subscription/return?session_id=cs_1')).toBeTruthy()
+    expect(sessionStorage.getItem('sign-in-return')).toBeNull()
+  })
+
+  it('never follows an address outside the app', async () => {
+    sessionStorage.setItem('sign-in-return', '//evil.example/x')
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue({
+      status: 'AUTHENTICATED',
+      tokens: { accessToken: 'jwe-1' },
+    })
+    renderAt('/auth/callback?ticket=t-0')
+    expect(await screen.findByText('bookings page')).toBeTruthy()
   })
 
   it('sends a new provider to F-05', async () => {
