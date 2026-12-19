@@ -1,13 +1,240 @@
-import { Card, PageHeader } from '@/shared/ui'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useLocation, useNavigationType, useSearchParams } from 'react-router'
+import { plural } from '@/shared/format'
+import { HttpError, isUnavailable } from '@/shared/http/httpClient'
+import { useSessionStore } from '@/shared/stores/sessionStore'
+import {
+  Alert,
+  Button,
+  ClosedSignPicture,
+  EmptyState,
+  LoadingText,
+  MagnifierPicture,
+  PageHeader,
+  PageMessage,
+  SignpostPicture,
+} from '@/shared/ui'
+import { useRoomSearch, useSearchCities, useToday } from '../hooks/useRoomSearch'
+import { RoomSearchForm } from './RoomSearchForm'
+import styles from './RoomSearchScreen.module.css'
+import { draftFromParams, draftToParams, filterCount, toQuery } from './searchRules'
+import { SearchResultCard } from './SearchResultCard'
 
+/** The search sits in the URL, so Back from a provider (W-13) and reloads come back to the same results. */
 export function RoomSearchScreen() {
+  const [params, setParams] = useSearchParams()
+  const today = useToday()
+  const cities = useSearchCities()
+  const draft = useMemo(() => draftFromParams(params, today), [params, today])
+
+  const countryOf = (cityId: string) =>
+    cities.groups.find((group) => group.cities.some((city) => city.id === cityId))?.countryCode
+  const query = toQuery(draft, today, countryOf)
+  // A city in the URL that isn't in the list: the market isn't covered (ERR_INVALID_LOCATION).
+  const unknownCity =
+    !cities.isPending && !cities.isError && draft.cityId !== '' && !countryOf(draft.cityId)
+
   return (
     <div>
-      <PageHeader title="Room search" />
-      <Card>
-        <p>Search rooms across your branches by name, type and amenities.</p>
-        <p className="muted">Not built yet.</p>
-      </Card>
+      <PageHeader title="Room search" description="Search rooms across all providers" />
+      <RoomSearchForm
+        // Start the form again when the URL's search changes (Back/Forward), not on every keystroke.
+        key={params.toString()}
+        initial={draft}
+        cityGroups={cities.groups}
+        citiesPending={cities.isPending}
+        today={today}
+        onSearch={(next) => setParams(draftToParams(next))}
+      />
+      {cities.isError ? (
+        <Alert
+          tone="error"
+          action={
+            <Button variant="secondary" size="small" onClick={cities.refetch}>
+              Try again
+            </Button>
+          }
+        >
+          The list of cities didn't load.
+        </Alert>
+      ) : unknownCity ? (
+        <NotCovered />
+      ) : query ? (
+        <Results query={query} filtered={filterCount(draft) > 0} />
+      ) : !draft.cityId ? (
+        <EmptyState picture={<MagnifierPicture />} title="See what customers find">
+          Choose a city and dates, then search. Your own rooms show too, marked “You”.
+        </EmptyState>
+      ) : null}
     </div>
   )
+}
+
+function NotCovered() {
+  return (
+    <EmptyState picture={<SignpostPicture />} title="We don't cover that city yet">
+      Choose one of the cities in the list.
+    </EmptyState>
+  )
+}
+
+type Query = NonNullable<ReturnType<typeof toQuery>>
+
+function Results({ query, filtered }: { query: Query; filtered: boolean }) {
+  const search = useRoomSearch(query)
+  const ownId = useSessionStore((s) => s.provider?.id)
+  const location = useLocation()
+  const items = useMemo(() => search.data?.pages.flatMap((page) => page.items) ?? [], [search.data])
+  const partial = search.data?.pages.some((page) => page.partial) ?? false
+  useKeepScroll(location.key, items.length > 0)
+
+  // Loads the next page as the end of the list comes into view (PP-SEARCH-M02); the button does the same.
+  const more = useRef<HTMLDivElement>(null)
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = search
+  useEffect(() => {
+    const target = more.current
+    if (!target || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return
+    if (typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage()
+      },
+      { rootMargin: '400px' },
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
+
+  if (search.isPending) return <LoadingText>Searching…</LoadingText>
+
+  if (search.isError) {
+    if (isUnavailable(search.error))
+      return (
+        <PageMessage
+          level={2}
+          picture={<ClosedSignPicture />}
+          title="Back in a moment"
+          action={<Button onClick={() => void search.refetch()}>Try again</Button>}
+        >
+          Room search can't be reached right now. Try again in a few minutes.
+        </PageMessage>
+      )
+    if (isInvalidLocation(search.error)) return <NotCovered />
+    return (
+      <Alert
+        tone="error"
+        action={
+          <Button variant="secondary" size="small" onClick={() => void search.refetch()}>
+            Try again
+          </Button>
+        }
+      >
+        The search didn't work. Try again.
+      </Alert>
+    )
+  }
+
+  const sharedPath = `?${location.search.slice(1)}`
+  const countLine = hasNextPage
+    ? `${plural(items.length, 'provider')} so far`
+    : plural(items.length, 'provider')
+
+  return (
+    <section aria-labelledby="results-title">
+      <h2 id="results-title" className="sr-only">
+        Results
+      </h2>
+      {partial ? (
+        <div className={styles.partial}>
+          <Alert
+            tone="warning"
+            action={
+              <Button variant="secondary" size="small" onClick={() => void search.refetch()}>
+                Try again
+              </Button>
+            }
+          >
+            Part of the search didn't answer, so some providers may be missing. Try again in a few
+            minutes.
+          </Alert>
+        </div>
+      ) : null}
+      {items.length === 0 ? (
+        partial ? null : (
+          <EmptyState picture={<MagnifierPicture />} title="No providers match">
+            Try fewer filters or another city.
+          </EmptyState>
+        )
+      ) : (
+        <>
+          <p className={styles.count} role="status">
+            {countLine}
+            {filtered ? ' · filters match any of the chosen values' : ''}
+          </p>
+          <ul className={styles.list}>
+            {items.map((item) => (
+              <li key={`${item.providerId}-${item.city}`}>
+                <SearchResultCard
+                  result={item}
+                  isYou={item.providerId === ownId}
+                  to={`/room-search/providers/${encodeURIComponent(item.providerId)}${sharedPath}`}
+                />
+              </li>
+            ))}
+          </ul>
+          <div ref={more} className={styles.more}>
+            {isFetchNextPageError ? (
+              <Alert
+                tone="error"
+                action={
+                  <Button variant="secondary" size="small" onClick={() => void fetchNextPage()}>
+                    Try again
+                  </Button>
+                }
+              >
+                More providers didn't load.
+              </Alert>
+            ) : isFetchingNextPage ? (
+              <LoadingText>Loading more providers…</LoadingText>
+            ) : hasNextPage ? (
+              <Button variant="secondary" onClick={() => void fetchNextPage()}>
+                Show more providers
+              </Button>
+            ) : (
+              <p className={styles.end}>That's every provider for this search.</p>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function isInvalidLocation(error: unknown) {
+  if (!(error instanceof HttpError) || (error.status !== 400 && error.status !== 422)) return false
+  const body = error.body as { errorCode?: unknown } | undefined
+  return body?.errorCode === 'ERR_INVALID_LOCATION'
+}
+
+/**
+ * Remembers how far down the list was scrolled for this history entry, and goes back there on Back, once the
+ * cached results are on screen again.
+ */
+function useKeepScroll(entryKey: string, ready: boolean) {
+  const navigationType = useNavigationType()
+  const storageKey = `room-search-scroll:${entryKey}`
+
+  useLayoutEffect(() => {
+    // 'default' is the first page load, which every tab shares: nothing to come back to.
+    if (!ready || navigationType !== 'POP' || entryKey === 'default') return
+    const saved = Number(sessionStorage.getItem(storageKey))
+    if (saved > 0) window.scrollTo(0, saved)
+  }, [ready, storageKey, navigationType, entryKey])
+
+  useEffect(() => {
+    if (entryKey === 'default') return
+    const save = () => sessionStorage.setItem(storageKey, String(Math.round(window.scrollY)))
+    window.addEventListener('scroll', save, { passive: true })
+    return () => window.removeEventListener('scroll', save)
+  }, [storageKey, entryKey])
 }

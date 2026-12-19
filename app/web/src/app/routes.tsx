@@ -9,6 +9,7 @@ import { DiscountsPage } from '@/pages/DiscountsPage'
 import { GoogleCallbackPage } from '@/pages/GoogleCallbackPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ProfilePage } from '@/pages/ProfilePage'
+import { ProviderRoomsPage } from '@/pages/ProviderRoomsPage'
 import { RatingsPage } from '@/pages/RatingsPage'
 import { RoomEditPage } from '@/pages/RoomEditPage'
 import { RoomNewPage } from '@/pages/RoomNewPage'
@@ -42,6 +43,7 @@ export const router = createBrowserRouter([
           { path: 'branches/:branchId/rooms/new', element: <RoomNewPage /> },
           { path: 'branches/:branchId/rooms/:roomId/edit', element: <RoomEditPage /> },
           { path: 'room-search', element: <RoomSearchPage /> },
+          { path: 'room-search/providers/:providerId', element: <ProviderRoomsPage /> },
           { path: 'discounts', element: <DiscountsPage /> },
           { path: 'discounts/:packageId', element: <DiscountsPage /> },
           { path: 'ratings', element: <RatingsPage /> },

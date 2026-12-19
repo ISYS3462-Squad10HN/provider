@@ -1,5 +1,5 @@
 import type { Option } from '@/headless/MultiSelect'
-import type { Amenity, CountryCode, RoomType } from '../services/catalogueService'
+import type { Amenity, CountryCode, ProviderCategory, RoomType } from '../services/catalogueService'
 import { AmenityIcon as Icon } from './AmenityIcon'
 
 /** Stored as the data model's room_type; shown as the bed, which is what it describes. */
@@ -61,3 +61,20 @@ export const countries: { code: CountryCode; name: string; currency: string }[] 
   { code: 'JP', name: 'Japan', currency: 'JPY' },
   { code: 'KR', name: 'South Korea', currency: 'KRW' },
 ]
+
+/** The SRS's four provider categories (§2.3), as W-12 filters by them. */
+export const categories: Option<ProviderCategory>[] = [
+  { value: 'RESORT', label: 'Resort' },
+  { value: 'HOTEL', label: 'Hotel' },
+  { value: 'MOTEL_HOSTEL', label: 'Motel/Hostel' },
+  { value: 'HOMESTAY', label: 'Homestay' },
+]
+
+const labelOf = <V extends string>(options: Option<V>[], value: V) =>
+  options.find((option) => option.value === value)?.label ?? value
+
+export const categoryLabel = (value: ProviderCategory) => labelOf(categories, value)
+export const bedTypeLabel = (value: RoomType) => labelOf(bedTypes, value)
+export const amenityLabel = (value: Amenity) => labelOf(amenities, value)
+export const countryName = (code: CountryCode) =>
+  countries.find((country) => country.code === code)?.name ?? code
