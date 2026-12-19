@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService, type AuthTokens, type SsoRegistration } from '../services/authService'
@@ -47,10 +48,23 @@ export function useFinishSignIn() {
   }
 }
 
+/**
+ * F-05 in two steps: create the account (the ticket works once), then ask who signed in. The first step's tokens
+ * are kept, so when only the second step fails (say a 503 from the profile service), trying again repeats only
+ * that lookup and never sends the used ticket again. `accountCreated` tells the form the account exists.
+ */
 export function useCompleteSignUp() {
   const finish = useFinishSignIn()
-  return useMutation({
-    mutationFn: async (registration: SsoRegistration) =>
-      finish(await authService.ssoRegister(registration)),
+  const registered = useRef<AuthTokens | null>(null)
+  const [accountCreated, setAccountCreated] = useState(false)
+  const mutation = useMutation({
+    mutationFn: async (registration: SsoRegistration) => {
+      if (!registered.current) {
+        registered.current = await authService.ssoRegister(registration)
+        setAccountCreated(true)
+      }
+      await finish(registered.current)
+    },
   })
+  return { ...mutation, accountCreated }
 }
