@@ -55,6 +55,30 @@
   margin-bottom: var(--space-3);
 }
 
+.roomHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+/* Price on the right of the name, like the result cards on W-12. */
+.roomHead .price {
+  flex: none;
+  white-space: nowrap;
+}
+
+.forStay {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-5);
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}
+
+.forStay strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .roomName {
   margin: 0;
   font-size: var(--type-h3);
@@ -62,7 +86,6 @@
 }
 
 .price,
-.facts,
 .free,
 .none,
 .quiet {
@@ -173,4 +196,37 @@
   .head > :first-child {
     display: none; /* phones: the title needs the width */
   }
+}
+
+/* Header facts and room facts: each piece with its icon, no separators (round 28). */
+.headFacts,
+.amenities {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+  row-gap: var(--space-1);
+  margin: 0;
+}
+
+.headFacts {
+  column-gap: var(--space-5);
+}
+
+.fact {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--type-body-sm);
+  color: var(--ink);
+}
+
+.fact svg {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.amenity svg {
+  width: 16px;
+  height: 16px;
 }

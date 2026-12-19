@@ -60,7 +60,7 @@ export function RoomSearchScreen() {
       ) : unknownCity ? (
         <NotCovered />
       ) : query ? (
-        <Results query={query} filtered={filterCount(draft) > 0} />
+        <Results query={query} ranked={filterCount(draft) > 0 || draft.q.trim() !== ''} />
       ) : !draft.cityId ? (
         <EmptyState picture={<MagnifierPicture />} title="See what customers find">
           Choose a city and dates, then search. Your own rooms show too, marked “You”.
@@ -80,7 +80,11 @@ function NotCovered() {
 
 type Query = NonNullable<ReturnType<typeof toQuery>>
 
-function Results({ query, filtered }: { query: Query; filtered: boolean }) {
+/**
+ * `ranked`: a term or filters were given. Any of them is enough to match (PP-SEARCH-M01 OR); providers that match
+ * more of them come first (OPEN_POINTS F40).
+ */
+function Results({ query, ranked }: { query: Query; ranked: boolean }) {
   const search = useRoomSearch(query)
   const ownId = useSessionStore((s) => s.provider?.id)
   const location = useLocation()
@@ -162,14 +166,14 @@ function Results({ query, filtered }: { query: Query; filtered: boolean }) {
       {items.length === 0 ? (
         partial ? null : (
           <EmptyState picture={<MagnifierPicture />} title="No providers match">
-            Try fewer filters or another city.
+            Try other words or filters, or another city.
           </EmptyState>
         )
       ) : (
         <>
           <p className={styles.count} role="status">
             {countLine}
-            {filtered ? ' · filters match any of the chosen values' : ''}
+            {ranked ? '. Best matches first.' : null}
           </p>
           <ul className={styles.list}>
             {items.map((item) => (

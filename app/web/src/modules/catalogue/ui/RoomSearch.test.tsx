@@ -77,9 +77,7 @@ describe('W-12 room search', () => {
       )
     renderAt(`/room-search?city=ct-osaka&${stay}&amenity=FREE_WIFI`)
 
-    expect(
-      await screen.findByText('2 providers · filters match any of the chosen values'),
-    ).toBeTruthy()
+    expect(await screen.findByText('2 providers. Best matches first.')).toBeTruthy()
     expect(search).toHaveBeenCalledWith(
       expect.objectContaining({ cityId: 'ct-osaka', countryCode: 'JP', amenities: ['FREE_WIFI'] }),
       null,
@@ -173,6 +171,7 @@ describe('W-13 provider rooms', () => {
           { url: '/a.jpg', description: 'Bed by the window' },
           { url: '/b.jpg', description: '' },
         ],
+        branchAddress: '1-2-3 Tenma, Kita-ku',
       },
     ],
     ratings: { overall: 4.6, count: 52, service: 4.7, friendliness: 4.8, room: 4.4 },
@@ -190,6 +189,9 @@ describe('W-13 provider rooms', () => {
       'ct-osaka',
     )
     expect(screen.getByText('3 of 4 rooms free for these dates')).toBeTruthy()
+    // One branch: its address goes in the header, next to the city.
+    expect(screen.getByText(/1-2-3 Tenma, Kita-ku, Osaka, Japan/)).toBeTruthy()
+    expect(screen.getByText(/For your stay:/)).toBeTruthy()
     expect(screen.getByText('4.6')).toBeTruthy()
     expect(screen.getByText('No comments shared yet.')).toBeTruthy()
     expect(screen.queryByText(/your own listing/)).toBeNull()

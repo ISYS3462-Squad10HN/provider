@@ -5,7 +5,11 @@ import { HttpError, isUnavailable } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import {
   Alert,
+  BedIcon,
   BedPicture,
+  BuildingIcon,
+  DoorIcon,
+  PinIcon,
   Breadcrumbs,
   Button,
   ClosedSignPicture,
@@ -23,7 +27,7 @@ import type {
   RatingComment,
   Stay,
 } from '../services/catalogueService'
-import { amenityLabel, bedTypeLabel, categoryLabel, countryName } from './options'
+import { amenities, bedTypeLabel, categoryLabel, countryName } from './options'
 import { PhotoStepper } from './PhotoStepper'
 import { ProviderLogo } from './ProviderLogo'
 import styles from './ProviderRoomsScreen.module.css'
@@ -107,6 +111,9 @@ export function ProviderRoomsScreen() {
 
   const provider = rooms.data
   const isYou = provider.providerId === ownId
+  // One branch in the city: its address goes in the header. More than one: each room shows its own.
+  const addresses = [...new Set(provider.rooms.map((room) => room.branchAddress))]
+  const oneAddress = addresses.length === 1 ? addresses[0] : null
 
   return (
     <div>
@@ -115,7 +122,19 @@ export function ProviderRoomsScreen() {
         <PageHeader
           title={provider.providerName}
           above={crumbs}
-          description={`${categoryLabel(provider.category)} · ${provider.city}, ${countryName(provider.countryCode)} · ${stayText(stay)}`}
+          description={
+            <span className={styles.headFacts}>
+              <span className={styles.fact}>
+                <BuildingIcon />
+                {categoryLabel(provider.category)}
+              </span>
+              <span className={styles.fact}>
+                <PinIcon />
+                {oneAddress ? `${oneAddress}, ` : null}
+                {provider.city}, {countryName(provider.countryCode)}
+              </span>
+            </span>
+          }
         />
       </div>
 
@@ -130,6 +149,10 @@ export function ProviderRoomsScreen() {
         <h2 id="rooms-title" className={styles.sectionTitle}>
           Available rooms
         </h2>
+        {/* The search the rooms are for, apart from the provider's own details above. */}
+        <p className={styles.forStay}>
+          For your stay: <strong>{stayText(stay)}</strong>
+        </p>
         {provider.rooms.length === 0 ? (
           <EmptyState picture={<BedPicture />} title="No rooms free for these dates">
             Try other dates in Room search.
@@ -138,7 +161,7 @@ export function ProviderRoomsScreen() {
           <ul className={styles.rooms}>
             {provider.rooms.map((room) => (
               <li key={room.id}>
-                <RoomTile room={room} />
+                <RoomTile room={room} showAddress={!oneAddress} />
               </li>
             ))}
           </ul>
@@ -172,19 +195,39 @@ function stayFrom(params: URLSearchParams, today: string): Stay | null {
   }
 }
 
-function RoomTile({ room }: { room: ProviderRoom }) {
-  const facts = [bedTypeLabel(room.type), room.amenities.map(amenityLabel).join(', ')].filter(
-    Boolean,
-  )
+function RoomTile({ room, showAddress }: { room: ProviderRoom; showAddress: boolean }) {
+  const offered = amenities.filter((option) => room.amenities.includes(option.value))
   return (
     <article className={styles.room}>
       <PhotoStepper photos={room.photos} roomName={room.name} />
-      <h3 className={styles.roomName}>{room.name}</h3>
-      <p className={styles.price}>
-        <strong>{formatMoney(room.nightlyPrice, room.currency)}</strong> / night
+      <div className={styles.roomHead}>
+        <h3 className={styles.roomName}>{room.name}</h3>
+        <p className={styles.price}>
+          <strong>{formatMoney(room.nightlyPrice, room.currency)}</strong> / night
+        </p>
+      </div>
+      {showAddress ? (
+        <p className={styles.fact}>
+          <PinIcon />
+          {room.branchAddress}
+        </p>
+      ) : null}
+      <p className={styles.fact}>
+        <BedIcon />
+        {bedTypeLabel(room.type)}
       </p>
-      <p className={styles.facts}>{facts.join(' · ')}</p>
-      <p className={room.freeCount > 0 ? styles.free : styles.none}>
+      {offered.length > 0 ? (
+        <p className={styles.amenities}>
+          {offered.map((option) => (
+            <span key={option.value} className={`${styles.fact} ${styles.amenity}`}>
+              {option.icon}
+              {option.label}
+            </span>
+          ))}
+        </p>
+      ) : null}
+      <p className={`${styles.fact} ${room.freeCount > 0 ? styles.free : styles.none}`}>
+        <DoorIcon />
         {room.freeCount > 0
           ? `${room.freeCount} of ${plural(room.totalCount, 'room')} free for these dates`
           : 'None free for these dates'}
@@ -204,7 +247,7 @@ function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
     <div className={styles.ratings}>
       <p className={styles.overall}>
         <span className={styles.score}>{ratings.overall.toFixed(1)}</span>
-        <span>out of 5 · {plural(ratings.count, 'review')}</span>
+        <span>out of 5, from {plural(ratings.count, 'review')}</span>
       </p>
       <dl className={styles.criteria}>
         {criteria.map(({ label, value }) => (

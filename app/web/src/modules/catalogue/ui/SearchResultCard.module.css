@@ -1,9 +1,13 @@
-/* A result card (DESIGN.md §8.5): soft card, radius 16; logo, the facts, then the price on the right. */
+/*
+ * A result card (DESIGN.md §8.5, round 28 1A): soft card, radius 16. Top: logo, who they are, price on the
+ * right. Under a thin line: "Rooms" and "Amenities" rows, rooms free at the end of the first.
+ */
 .card {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--space-5);
+  column-gap: var(--space-5);
+  row-gap: var(--space-4);
   align-items: start;
   padding: var(--space-5) var(--space-6);
   border-radius: var(--radius-lg);
@@ -11,9 +15,9 @@
   box-shadow: var(--shadow-card);
 }
 
-.body {
+.who {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -65,27 +69,50 @@
   line-height: 1.375rem;
 }
 
-.place,
-.offer,
-.free,
-.rating {
+/* Category, place and rating side by side, each with its own icon; they wrap on narrow cards. */
+.facts,
+.values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-5);
+  row-gap: var(--space-1);
   margin: 0;
+}
+
+.fact,
+.rating,
+.noRating,
+.free {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--type-body-sm);
+  color: var(--ink);
+}
+
+.fact svg,
+.free svg {
+  flex: none;
   color: var(--ink-2);
 }
 
+.amenity svg {
+  width: 16px;
+  height: 16px;
+}
+
 .rating {
-  color: var(--ink);
+  gap: var(--space-1);
 }
 
 .star {
-  margin-right: var(--space-1);
   color: var(--gold);
 }
 
-.free {
-  color: var(--ink);
-  font-weight: 600;
+.count,
+.noRating {
+  color: var(--ink-2);
 }
 
 .price {
@@ -108,11 +135,42 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Phones: the price moves under the facts, on one line. */
+/* What they offer: under a thin line, lined up with the name. */
+.offer {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.row dt {
+  font-size: var(--type-caption);
+  color: var(--ink-2);
+}
+
+.row dd {
+  margin: 0;
+}
+
+.free {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Phones: the price moves under the facts, on one line; the offer rows lose their label column. */
 @media (max-width: 760px) {
   .card {
     grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--space-4);
+    column-gap: var(--space-4);
     padding: var(--space-4);
   }
 
@@ -122,5 +180,14 @@
     align-items: baseline;
     gap: var(--space-1);
     justify-items: start;
+  }
+
+  .offer {
+    grid-column: 1 / -1;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
   }
 }

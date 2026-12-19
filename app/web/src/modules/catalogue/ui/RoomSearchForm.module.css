@@ -1,4 +1,4 @@
-/* W-12 search form: term on its own line, then the stay, then filters behind a button (lo-fi W-12). */
+/* W-12 search form: term on its own line, then the stay, then the filters (open by default, round 28 3B). */
 .form {
   display: grid;
   grid-template-columns: minmax(

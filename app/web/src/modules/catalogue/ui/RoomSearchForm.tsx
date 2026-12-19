@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { MultiSelect } from '@/headless/MultiSelect'
-import { Button, SelectField, TextField } from '@/shared/ui'
+import { Button, FiltersIcon, SearchIcon, SelectField, TextField } from '@/shared/ui'
 import type { CityGroup } from '../hooks/useRoomSearch'
 import { amenities, bedTypes, categories } from './options'
 import styles from './RoomSearchForm.module.css'
@@ -22,7 +22,8 @@ interface RoomSearchFormProps {
 }
 
 /**
- * W-12's search: term, city, dates, guests and rooms, then the three filters (any of the chosen values match).
+ * W-12's search: term, city, dates, guests and rooms, then the three filters, shown by default (any of the
+ * chosen values match).
  * Phones fold everything under the term into one summary button (lo-fi W-12).
  */
 export function RoomSearchForm({
@@ -37,7 +38,10 @@ export function RoomSearchForm({
   const [errors, setErrors] = useState<SearchErrors>(() =>
     initial.cityId ? validateSearch(initial, today) : {},
   )
-  const [filtersOpen, setFiltersOpen] = useState(filterCount(initial) > 0)
+  // Filters show by default (round 28 3B); phones start with them folded unless some are chosen.
+  const [filtersOpen, setFiltersOpen] = useState(
+    () => filterCount(initial) > 0 || !window.matchMedia?.('(max-width: 760px)').matches,
+  )
   // Phones only: the details under the term start folded once a search has run.
   const [detailsOpen, setDetailsOpen] = useState(
     () => !initial.cityId || Object.keys(validateSearch(initial, today)).length > 0,
@@ -182,7 +186,9 @@ export function RoomSearchForm({
             aria-controls={filtersId}
             onClick={() => setFiltersOpen((open) => !open)}
           >
-            {count > 0 ? `Filters (${count})` : 'Filters'}
+            <FiltersIcon />
+            {filtersOpen ? 'Hide filters' : 'Show filters'}
+            {count > 0 ? ` (${count})` : null}
           </Button>
           {count > 0 ? (
             <Button
@@ -220,7 +226,11 @@ export function RoomSearchForm({
       </div>
 
       <div className={styles.actions}>
-        <Button type="submit">Search</Button>
+        {/* The screen's one main action: indigo (round 28 2B). */}
+        <Button type="submit" variant="accent">
+          <SearchIcon />
+          Search
+        </Button>
       </div>
     </form>
   )

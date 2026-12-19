@@ -17,7 +17,8 @@
  * Session ran out (S-03): while signed in, run sessionStorage.removeItem('mock-api-signed-in'), then click on.
  * Google sign-in goes to /dev/google, which stands in for Google: a known account, or a new one for F-05.
  * A new account with phone +81 90 0000 0000 gets "already used" (409).
- * Room search (W-12): Osaka has two pages of providers, Gangneung none. sessionStorage.setItem('mock-search-partial',
+ * Room search (W-12): Osaka has two pages of providers, Gangneung none; about half the providers have a sample logo; a provider
+ * matches only if the chosen rooms are free every night and hold all the guests. sessionStorage.setItem('mock-search-partial',
  * '1') marks results as partial; sessionStorage.setItem('mock-down', '/search') makes the search unavailable.
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
@@ -35,6 +36,7 @@ import type {
   RoomSummary,
   RoomUpdate,
   SearchResult,
+  Stay,
 } from '@/modules/catalogue/services/catalogueService'
 import type {
   DiscountPackage,
@@ -531,16 +533,7 @@ type RoomSeed = [
 ]
 
 const roomSeeds: RoomSeed[] = [
-  [
-    0,
-    'Deluxe twin',
-    'SINGLE_TWIN_BED',
-    10,
-    2,
-    16000,
-    ['FREE_WIFI', 'WASHING_MACHINE'],
-    'dp-winter',
-  ],
+  [0, 'Deluxe twin', 'TWIN_BED', 10, 2, 16000, ['FREE_WIFI', 'WASHING_MACHINE'], 'dp-winter'],
   [0, 'Standard double', 'DOUBLE_BED', 14, 2, 11500, ['FREE_WIFI'], null],
   [
     0,
@@ -553,12 +546,12 @@ const roomSeeds: RoomSeed[] = [
     'dp-long-stay',
   ],
   [0, 'Bunk room', 'BUNK_BED', 6, 4, 3600, ['FREE_WIFI', 'KITCHEN'], null],
-  [1, 'Japanese-style room', 'SINGLE_TWIN_BED', 8, 3, 15800, ['FREE_WIFI'], null],
+  [1, 'Japanese-style room', 'TWIN_BED', 8, 3, 15800, ['FREE_WIFI'], null],
   [1, 'Garden suite', 'DOUBLE_BED', 2, 3, 42000, ['FREE_WIFI', 'KITCHEN'], 'dp-winter'],
   [2, 'Standard double', 'DOUBLE_BED', 12, 2, 103000, ['FREE_WIFI', 'WASHING_MACHINE'], null],
   [2, 'Executive king', 'DOUBLE_BED', 4, 2, 189000, ['FREE_WIFI'], 'dp-winter'],
   [3, 'Ocean view double', 'DOUBLE_BED', 10, 2, 128000, ['FREE_WIFI'], null],
-  [3, 'Standard twin', 'SINGLE_TWIN_BED', 8, 2, 89000, [], null],
+  [3, 'Standard twin', 'TWIN_BED', 8, 2, 89000, [], null],
 ]
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z]+/g, '-')
@@ -1048,6 +1041,8 @@ interface SearchRoomSeed {
   name: string
   type: Room['type']
   count: number
+  maxGuests: number
+  branchAddress: string
   price: number
   amenities: Room['amenities']
   photos: { url: string; description: string }[]
@@ -1059,6 +1054,7 @@ interface SearchProvider {
   category: ProviderCategory
   cityId: string
   countryCode: CountryCode
+  logoUrl: string | null
   rooms: SearchRoomSeed[]
   ratings: ProviderRatings | null
   comments: RatingComment[]
@@ -1118,6 +1114,20 @@ const roomPhotos = [room1, room2, room3]
 const seededFrom = (text: string) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7)
 const roundTo = (n: number, step: number) => Math.round(n / step) * step
 
+const logoColours = ['#8a5a00', '#1f6f5c', '#7a2e4f', '#2f4f8a', '#5b4a8a', '#8a3b1f']
+
+/** A made-up logo: the name's first letters on a coloured tile, so cards with and without logos both show. */
+function sampleLogo(name: string, seed: number) {
+  const letters = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+  const colour = logoColours[seed % logoColours.length]
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="${colour}"/><circle cx="48" cy="40" r="20" fill="none" stroke="#fff" stroke-width="4" opacity=".55"/><text x="48" y="80" font-family="Georgia,serif" font-size="22" font-weight="700" fill="#fff" text-anchor="middle">${letters}</text></svg>`
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
 const sampleComments = [
   'Spotless room and the staff helped us book a day trip.',
   'Quiet at night, a short walk to the station.',
@@ -1136,6 +1146,13 @@ function ratingsFor(seed: number, count: number): ProviderRatings | null {
   }
 }
 
+/** A made-up street address in the style of the country (one branch per made-up provider). */
+function madeUpAddress(seed: number, countryCode: CountryCode) {
+  return countryCode === 'JP'
+    ? `${1 + (seed % 5)}-${1 + ((seed >>> 3) % 20)}-${1 + ((seed >>> 6) % 9)} ${['Chuo-ku', 'Kita-ku', 'Naniwa-ku', 'Nishi-ku'][seed % 4]}`
+    : `${10 + ((seed >>> 2) % 290)} ${['Jong-ro', 'Sejong-daero', 'Jungang-ro', 'Haean-ro'][seed % 4]}`
+}
+
 function madeUpProvider(name: string, cityId: string, countryCode: CountryCode): SearchProvider {
   const seed = seededFrom(name)
   const category = categoryFromName(name) ?? searchCategories[seed % searchCategories.length]
@@ -1146,13 +1163,14 @@ function madeUpProvider(name: string, cityId: string, countryCode: CountryCode):
     'WASHING_MACHINE',
     'PETS_ALLOWED',
   ]
-  const types: Room['type'][] = ['DOUBLE_BED', 'SINGLE_TWIN_BED', 'BUNK_BED']
+  const types: Room['type'][] = ['DOUBLE_BED', 'TWIN_BED', 'BUNK_BED', 'SINGLE_BED']
   const roomCount = 1 + (seed % 3)
   const rooms = Array.from({ length: roomCount }, (_, i) => {
     const type = types[(seed + i) % types.length]
     const label = {
       DOUBLE_BED: 'Double room',
-      SINGLE_TWIN_BED: 'Twin room',
+      TWIN_BED: 'Twin room',
+      SINGLE_BED: 'Single room',
       BUNK_BED: 'Bunk room',
     }[type]
     const photoCount = (seed + i) % 4
@@ -1161,6 +1179,8 @@ function madeUpProvider(name: string, cityId: string, countryCode: CountryCode):
       name: i === 0 ? `Garden ${label.toLowerCase()}` : label,
       type,
       count: 2 + ((seed >>> i) % 8),
+      branchAddress: madeUpAddress(seed, countryCode),
+      maxGuests: { DOUBLE_BED: 2, TWIN_BED: 2, SINGLE_BED: 1, BUNK_BED: 4 }[type],
       price: roundTo((type === 'BUNK_BED' ? 4200 : 7200 + (seed % 9) * 1100) * rate, 100),
       amenities: allAmenities.filter((_, a) => ((seed >>> (a + i)) & 1) === 1 || a === 0),
       photos: Array.from({ length: photoCount }, (_, p) => ({
@@ -1176,6 +1196,7 @@ function madeUpProvider(name: string, cityId: string, countryCode: CountryCode):
     category,
     cityId,
     countryCode,
+    logoUrl: seed % 2 === 0 ? sampleLogo(name, seed) : null,
     rooms,
     ratings: ratingsFor(seed, reviews),
     comments:
@@ -1197,6 +1218,7 @@ function ownProviders(): SearchProvider[] {
     category: profile.category ?? 'HOTEL',
     cityId: branch.cityId,
     countryCode: branch.countryCode,
+    logoUrl: profile.logoUrl,
     rooms: rooms
       .filter((room) => room.branchId === branch.id)
       .map((room) => ({
@@ -1204,6 +1226,8 @@ function ownProviders(): SearchProvider[] {
         name: room.name,
         type: room.type,
         count: room.count,
+        maxGuests: room.maxGuests,
+        branchAddress: branch.address,
         price: room.nightlyPrice,
         amenities: room.amenities,
         photos: room.photos.map(({ url, description }) => ({ url, description })),
@@ -1225,17 +1249,52 @@ function searchProviders(): SearchProvider[] {
   return [...ownProviders(), ...others]
 }
 
-/** Rooms free for the dates: a steady made-up number, so the same search gives the same answer. */
-function freeFor(room: SearchRoomSeed, checkIn: string) {
-  const seed = seededFrom(room.id + checkIn)
-  // About one room in seven is fully booked for the dates.
-  return seed % 7 === 0 ? 0 : room.count - (seed % room.count)
+/** Rooms free on one night: a steady made-up number, so the same search gives the same answer. */
+function freeOn(room: SearchRoomSeed, night: string) {
+  const seed = seededFrom(room.id + night)
+  // About one night in twenty a room is fully booked.
+  return seed % 20 === 0 ? 0 : room.count - ((seed % 3) % room.count)
 }
+
+/** Rooms free for the whole stay: the fewest free on any night from check-in to the night before check-out. */
+function freeFor(room: SearchRoomSeed, checkIn: string, checkOut: string) {
+  const nights: string[] = []
+  const day = new Date(`${checkIn}T00:00:00Z`)
+  const end = checkOut ? new Date(`${checkOut}T00:00:00Z`) : new Date(day.getTime() + 864e5)
+  while (day < end && nights.length < 60) {
+    nights.push(day.toISOString().slice(0, 10))
+    day.setUTCDate(day.getUTCDate() + 1)
+  }
+  if (nights.length === 0) nights.push(checkIn)
+  return Math.min(...nights.map((night) => freeOn(room, night)))
+}
+
+/**
+ * Can the stay fit? The chosen number of free rooms, taking the biggest first, must hold every guest
+ * (ERD max_guests_per_unit; SRS: rooms <= adults + children, checked by the form).
+ */
+function fitsStay(provider: SearchProvider, stay: Stay) {
+  const free = provider.rooms.flatMap((room) =>
+    Array<number>(freeFor(room, stay.checkIn, stay.checkOut)).fill(room.maxGuests),
+  )
+  if (free.length < stay.rooms) return false
+  const beds = free.sort((a, b) => b - a).slice(0, stay.rooms)
+  return beds.reduce((sum, guests) => sum + guests, 0) >= stay.adults + stay.children
+}
+
+const stayFrom = (params: URLSearchParams): Stay => ({
+  checkIn: params.get('checkIn') ?? '',
+  checkOut: params.get('checkOut') ?? '',
+  adults: Number(params.get('adults') ?? 1),
+  children: Number(params.get('children') ?? 0),
+  rooms: Number(params.get('rooms') ?? 1),
+})
 
 const flat = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
 const typeWords: Record<Room['type'], string> = {
-  SINGLE_TWIN_BED: 'single twin bed',
+  SINGLE_BED: 'single bed',
+  TWIN_BED: 'twin beds',
   DOUBLE_BED: 'double bed',
   BUNK_BED: 'bunk bed',
 }
@@ -1249,8 +1308,12 @@ const amenityWords: Record<Room['amenities'][number], string> = {
   DISABLED_FACILITIES: 'disabled facilities',
 }
 
-/** The term's words and the three filter lists, combined with OR (PP-SEARCH-M01). */
-function matches(provider: SearchProvider, params: URLSearchParams) {
+/**
+ * How many of the term's words and chosen filter values the provider matches. Any one is enough (OR,
+ * PP-SEARCH-M01); results are sorted by this count, so providers matching everything come first (F40).
+ * Null when nothing was asked for.
+ */
+function matchScore(provider: SearchProvider, params: URLSearchParams): number | null {
   const words = (params.get('q') ?? '').split(/\s+/).map(flat).filter(Boolean)
   const listOf = (key: string) => (params.get(key) ?? '').split(',').filter(Boolean)
   const wanted = {
@@ -1262,7 +1325,7 @@ function matches(provider: SearchProvider, params: URLSearchParams) {
     words.length + wanted.categories.length + wanted.roomTypes.length + wanted.amenities.length ===
     0
   )
-    return true
+    return null
   const types = provider.rooms.map((r) => r.type)
   const amenities = provider.rooms.flatMap((r) => r.amenities)
   const text = flat(
@@ -1274,25 +1337,28 @@ function matches(provider: SearchProvider, params: URLSearchParams) {
     ].join(' '),
   )
   return (
-    words.some((word) => text.includes(word)) ||
-    wanted.categories.includes(provider.category) ||
-    types.some((t) => wanted.roomTypes.includes(t)) ||
-    amenities.some((a) => wanted.amenities.includes(a))
+    words.filter((word) => text.includes(word)).length +
+    (wanted.categories.includes(provider.category) ? 1 : 0) +
+    wanted.roomTypes.filter((t) => types.includes(t as Room['type'])).length +
+    wanted.amenities.filter((a) => amenities.includes(a as Room['amenities'][number])).length
   )
 }
 
-function searchResult(provider: SearchProvider, checkIn: string): SearchResult {
+function searchResult(provider: SearchProvider, stay: Stay): SearchResult {
   const city = cityById(provider.cityId)
   return {
     providerId: provider.id,
     providerName: provider.name,
     category: provider.category,
-    logoUrl: null,
+    logoUrl: provider.logoUrl,
     city: city?.name ?? '',
     countryCode: provider.countryCode,
     roomTypes: [...new Set(provider.rooms.map((r) => r.type))],
     amenities: [...new Set(provider.rooms.flatMap((r) => r.amenities))],
-    roomsFree: provider.rooms.reduce((sum, room) => sum + freeFor(room, checkIn), 0),
+    roomsFree: provider.rooms.reduce(
+      (sum, room) => sum + freeFor(room, stay.checkIn, stay.checkOut),
+      0,
+    ),
     fromPrice: Math.min(...provider.rooms.map((r) => r.price)),
     currency: currencyOf[provider.countryCode],
     rating: provider.ratings && {
@@ -1304,8 +1370,7 @@ function searchResult(provider: SearchProvider, checkIn: string): SearchResult {
 
 function searchRoutes(method: string, path: string, params: URLSearchParams): Reply | null {
   if (method !== 'GET') return null
-  const checkIn = params.get('checkIn') ?? ''
-  const wantedRooms = Number(params.get('rooms') ?? 1)
+  const stay = stayFrom(params)
 
   if (path === '/search/rooms') {
     const cityId = params.get('city') ?? ''
@@ -1317,10 +1382,13 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
         detail: 'Market code does not belong to the requested country.',
       })
     const found = searchProviders()
-      .filter((p) => p.cityId === cityId && p.rooms.length > 0 && matches(p, params))
-      .map((p) => searchResult(p, checkIn))
-      .filter((r) => r.roomsFree >= wantedRooms)
-      .sort((a, b) => a.fromPrice - b.fromPrice)
+      .filter((p) => p.cityId === cityId && p.rooms.length > 0 && fitsStay(p, stay))
+      .map((p) => ({ provider: p, score: matchScore(p, params) }))
+      .filter(({ score }) => score === null || score > 0)
+      .map(({ provider, score }) => ({ result: searchResult(provider, stay), score: score ?? 0 }))
+      // Best matches first, then the cheaper one.
+      .sort((a, b) => b.score - a.score || a.result.fromPrice - b.result.fromPrice)
+      .map(({ result }) => result)
     const limit = Number(params.get('limit') ?? 10)
     const start = Number(params.get('cursor') ?? 0)
     const next = start + limit < found.length ? String(start + limit) : null
@@ -1342,7 +1410,7 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
       providerId: first.id,
       providerName: first.name,
       category: first.category,
-      logoUrl: null,
+      logoUrl: first.logoUrl,
       city: cityById(first.cityId)?.name ?? '',
       countryCode: first.countryCode,
       rooms: first.rooms.map((room) => ({
@@ -1350,11 +1418,12 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
         name: room.name,
         type: room.type,
         amenities: room.amenities,
-        freeCount: freeFor(room, checkIn),
+        freeCount: freeFor(room, stay.checkIn, stay.checkOut),
         totalCount: room.count,
         nightlyPrice: room.price,
         currency: currencyOf[first.countryCode],
         photos: room.photos,
+        branchAddress: room.branchAddress,
       })),
       ratings: first.ratings,
       comments: first.comments,
