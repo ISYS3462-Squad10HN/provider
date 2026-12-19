@@ -33,6 +33,7 @@ export {
 export { RoomThumb } from './RoomThumb'
 export { TextAreaField, TextField } from './TextField'
 export { PageHeader } from './PageHeader'
+export { MessagePage } from './MessagePage'
 export { PageMessage } from './PageMessage'
 export { Tabs } from './Tabs'
 export type { TabItem } from './Tabs'

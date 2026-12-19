@@ -148,14 +148,20 @@ async function request<T>(method: Method, path: string, given: RequestOptions = 
     if (await refreshAccessToken()) {
       checkSession(options)
       response = await send(method, path, options)
-    } else {
-      useSessionStore.getState().signOut()
+    } else if (useSessionStore.getState().accessToken) {
+      // Signed in a moment ago and the refresh was refused: the session ran out (S-03).
+      useSessionStore.getState().expire()
     }
   }
 
   const body = await readBody(response)
   if (!response.ok) throw new HttpError(response.status, body)
   return body as T
+}
+
+/** The service is down or its circuit breaker is open (502/503/504), as opposed to a wrong request (S-02). */
+export function isUnavailable(error: unknown): boolean {
+  return error instanceof HttpError && [502, 503, 504].includes(error.status)
 }
 
 export const httpClient = {

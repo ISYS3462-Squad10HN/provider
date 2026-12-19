@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Alert, Button } from '@/shared/ui'
+import { isUnavailable } from '@/shared/http/httpClient'
+import { Alert, Button, ClosedSignPicture, PageMessage } from '@/shared/ui'
 import styles from './PagedTable.module.css'
 import { usePagedTable, type UsePagedTableArgs } from './usePagedTable'
 
@@ -60,6 +61,24 @@ export function PagedTable<T>({
     observer.observe(el)
     return () => observer.disconnect()
   }, [hasMore, moreFailed, loadMore])
+
+  if (table.isError && table.rows.length === 0 && isUnavailable(table.error)) {
+    // S-02: the service is down, not the request wrong. Filters and search stay as they were.
+    return (
+      <PageMessage
+        level={2}
+        picture={<ClosedSignPicture size={64} />}
+        title="Back in a moment"
+        action={
+          <Button variant="primary" onClick={table.retry}>
+            Try again
+          </Button>
+        }
+      >
+        {label} can’t be reached right now. Your data is safe; try again in a few minutes.
+      </PageMessage>
+    )
+  }
 
   if (table.isError && table.rows.length === 0) {
     return (
