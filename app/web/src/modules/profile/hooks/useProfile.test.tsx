@@ -93,6 +93,46 @@ describe('useSaveProfile', () => {
   })
 })
 
+describe('useSaveProfile when the session ends during the save', () => {
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+
+  // The fields request answers after the provider signed out (or another one signed in); the logo step after it
+  // must not go to the server at all, whoever is signed in now.
+  const cases = [
+    { logo: { kind: 'upload', file: new File(['x'], 'logo.png') } as const, step: 'upload' },
+    { logo: { kind: 'remove' } as const, step: 'removal' },
+  ]
+  const ends = [
+    { how: 'the provider signed out', end: () => useSessionStore.getState().signOut() },
+    { how: 'another provider signed in', end: () => signInAs('p-2', 'Hanok House') },
+  ]
+
+  for (const { logo, step } of cases)
+    for (const { how, end } of ends)
+      it(`does not send the logo ${step} when ${how}`, async () => {
+        const fetchMock = vi.fn(async () => {
+          end()
+          return json(after)
+        })
+        vi.stubGlobal('fetch', fetchMock)
+        const { result } = renderHook(() => useSaveProfile(), { wrapper })
+
+        await act(async () => {
+          await result.current.save(update, logo).catch(() => undefined)
+        })
+
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(fetchMock.mock.calls[0]).toEqual([
+          expect.stringMatching(/\/providers\/me$/),
+          expect.objectContaining({ method: 'PUT' }),
+        ])
+        expect(client.getQueryData(profileKeys.me('p-1'))).toBeUndefined()
+        expect(client.getQueryData(profileKeys.me('p-2'))).toBeUndefined()
+        vi.unstubAllGlobals()
+      })
+})
+
 describe('useChangeCountry', () => {
   it('changes nothing when the provider signed out before the move finished', async () => {
     let finish: (p: Profile) => void = () => {}

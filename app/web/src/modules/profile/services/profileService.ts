@@ -39,25 +39,29 @@ export interface Country {
 export const profileService = {
   get: () => httpClient.get<Profile>(urls.profile.me),
 
+  // Writes take the provider who started them (`asProvider`): they are not sent once that provider is gone.
+
   /** Saves in the account's own shard and returns the saved account (PP-PROFILE-U01). */
-  update: (update: ProfileUpdate) => httpClient.put<Profile>(urls.profile.me, update),
+  update: (update: ProfileUpdate, asProvider: string | null) =>
+    httpClient.put<Profile>(urls.profile.me, update, { asProvider }),
 
   /** The backend resizes and compresses it (PP-PROFILE-M01) and answers with the new profile. */
-  uploadLogo: (file: File) => {
+  uploadLogo: (file: File, asProvider: string | null) => {
     const form = new FormData()
     form.append('logo', file)
-    return httpClient.post<Profile>(urls.profile.logo, form)
+    return httpClient.post<Profile>(urls.profile.logo, form, { asProvider })
   },
 
-  removeLogo: () => httpClient.delete<Profile>(urls.profile.logo),
+  removeLogo: (asProvider: string | null) =>
+    httpClient.delete<Profile>(urls.profile.logo, { asProvider }),
 
   /** Moves the whole account to the shard for the new country when it changes (PP-PROFILE-U02). */
-  changeCountry: (countryCode: string) =>
-    httpClient.post<Profile>(urls.profile.country, { countryCode }),
+  changeCountry: (countryCode: string, asProvider: string | null) =>
+    httpClient.post<Profile>(urls.profile.country, { countryCode }, { asProvider }),
 
   /** Local accounts only; Google accounts have no password. */
-  changePassword: (currentPassword: string, newPassword: string) =>
-    httpClient.post<void>(urls.profile.password, { currentPassword, newPassword }),
+  changePassword: (currentPassword: string, newPassword: string, asProvider: string | null) =>
+    httpClient.post<void>(urls.profile.password, { currentPassword, newPassword }, { asProvider }),
 
   countries: () => httpClient.get<Country[]>(urls.auth.countries),
 }

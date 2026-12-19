@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fieldErrors, HttpError } from '@/shared/http/httpClient'
+import { fieldErrors, HttpError, signedInProviderId as signedInId } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { profileService, type Profile, type ProfileUpdate } from '../services/profileService'
 import { shrinkLogo } from './shrinkLogo'
@@ -9,8 +9,6 @@ export const profileKeys = {
   me: (providerId: string | null) => ['profile', 'me', providerId] as const,
   countries: ['profile', 'countries'] as const,
 }
-
-const signedInId = () => useSessionStore.getState().provider?.id ?? null
 
 function useProfileQuery() {
   const providerId = useSessionStore((s) => s.provider?.id ?? null)
@@ -92,19 +90,22 @@ export type SaveError = Error & { saved?: Profile }
 export function useSaveProfile() {
   const keepSaved = useKeepSaved()
   const mutation = useMutation({
+    // Every request acts for the provider who pressed Save: once they are signed out (or someone else signs
+    // in), the steps not sent yet are dropped, and the results are not kept (useKeepSaved).
     mutationFn: async ({
       update,
       logo,
+      providerId,
     }: {
       update: ProfileUpdate
       logo: LogoChange
       providerId: string | null
     }) => {
-      const fields = await profileService.update(update)
+      const fields = await profileService.update(update, providerId)
       try {
         if (logo.kind === 'upload')
-          return await profileService.uploadLogo(await shrinkLogo(logo.file))
-        if (logo.kind === 'remove') return await profileService.removeLogo()
+          return await profileService.uploadLogo(await shrinkLogo(logo.file), providerId)
+        if (logo.kind === 'remove') return await profileService.removeLogo(providerId)
       } catch (error) {
         throw new LogoNotSaved(fields, error)
       }
@@ -138,8 +139,8 @@ export function useSaveProfile() {
 export function useChangeCountry() {
   const keepSaved = useKeepSaved()
   const mutation = useMutation({
-    mutationFn: ({ countryCode }: { countryCode: string; providerId: string | null }) =>
-      profileService.changeCountry(countryCode),
+    mutationFn: ({ countryCode, providerId }: { countryCode: string; providerId: string | null }) =>
+      profileService.changeCountry(countryCode, providerId),
     onSuccess: (profile, { providerId }) => keepSaved(providerId, profile),
   })
   return {
@@ -158,7 +159,7 @@ export function useChangeCountry() {
 export function useChangePassword() {
   const mutation = useMutation({
     mutationFn: ({ current, next }: { current: string; next: string }) =>
-      profileService.changePassword(current, next),
+      profileService.changePassword(current, next, signedInId()),
   })
   return {
     change: async (current: string, next: string) => {

@@ -141,15 +141,18 @@ export const catalogueService = {
   room: (branchId: string, roomId: string) =>
     httpClient.get<Room>(urls.branches.room(branchId, roomId)),
 
-  createRoom: (branchId: string, room: Omit<RoomUpdate, 'photos'>) =>
-    httpClient.post<Room>(urls.branches.rooms(branchId), { ...room, photos: [] }),
+  // The room save takes up to three requests; each acts for the provider who pressed Save (`asProvider`).
+  createRoom: (branchId: string, room: Omit<RoomUpdate, 'photos'>, asProvider?: string | null) =>
+    httpClient.post<Room>(urls.branches.rooms(branchId), { ...room, photos: [] }, { asProvider }),
 
-  updateRoom: (branchId: string, roomId: string, update: RoomUpdate) =>
-    httpClient.put<Room>(urls.branches.room(branchId, roomId), update),
+  updateRoom: (branchId: string, roomId: string, update: RoomUpdate, asProvider?: string | null) =>
+    httpClient.put<Room>(urls.branches.room(branchId, roomId), update, { asProvider }),
 
-  uploadPhotos: (branchId: string, roomId: string, files: File[]) => {
+  uploadPhotos: (branchId: string, roomId: string, files: File[], asProvider?: string | null) => {
     const form = new FormData()
     files.forEach((file) => form.append('photos', file))
-    return httpClient.post<RoomPhoto[]>(urls.branches.roomPhotos(branchId, roomId), form)
+    return httpClient.post<RoomPhoto[]>(urls.branches.roomPhotos(branchId, roomId), form, {
+      asProvider,
+    })
   },
 }
