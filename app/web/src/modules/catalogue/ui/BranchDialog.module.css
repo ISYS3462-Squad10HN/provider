@@ -1,5 +1,6 @@
 /* A form dialog: a little wider than a confirmation so the fields breathe (DESIGN.md §8.9). */
-.dialog {
+/* Doubled with the global .dialog class so it wins over the 28rem question width. */
+:global(.dialog).dialog {
   width: min(32rem, calc(100vw - 2rem));
 }
 

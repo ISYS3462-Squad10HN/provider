@@ -28,7 +28,7 @@
   cursor: pointer;
 }
 
-.select:hover:not(:disabled) {
+.select:hover:not(:disabled, :focus-visible) {
   border-color: var(--sumi);
 }
 

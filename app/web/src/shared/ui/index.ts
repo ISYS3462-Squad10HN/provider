@@ -20,12 +20,15 @@ export type { Fact } from './FactList'
 export {
   ArchiveIcon,
   CheckIcon,
+  ChevronRightIcon,
   CoinIcon,
   ExternalIcon,
   GlobeIcon,
   PencilIcon,
   PinIcon,
   PlusIcon,
+  RemoveIcon,
+  UploadIcon,
 } from './icons'
 export { RoomThumb } from './RoomThumb'
 export { TextAreaField, TextField } from './TextField'
@@ -39,3 +42,6 @@ export { SelectField } from './SelectField'
 export { StatusMark } from './StatusMark'
 export type { StatusKind } from './StatusMark'
 export { SidePanel, SidePanelActions, SidePanelLoading } from './SidePanel'
+export { useAskBeforeClose, useModalDialog } from './useFormDialog'
+export { ValueBox } from './ValueBox'
+export { PageLink } from './PageLink'

@@ -29,15 +29,25 @@ export const formatPeriod = (start: string, end: string) =>
 
 /**
  * Days of the current paid year used so far, and its length (365 or 366), for the year bar (round 24 C).
- * The current year runs from the day after the same date a year before `endsAt` up to `endsAt`.
+ * Paid years run back from `endsAt` one year at a time; the current one is the year that holds today. After an
+ * early renewal `endsAt` is a year further on, so the current year is the one before the last (`aheadPaid`).
  */
 export function yearUsed(endsAt: string, now = Date.now()) {
-  const start = new Date(endsAt)
-  start.setUTCFullYear(start.getUTCFullYear() - 1)
-  const startMs = start.getTime() + DAY_MS
-  const total = Math.round((Date.parse(endsAt) - startMs) / DAY_MS) + 1
   // Whole calendar days (UTC), so the time of day never shifts the count.
   const dayOf = (ms: number) => Math.floor(ms / DAY_MS)
-  const used = Math.min(total, Math.max(0, dayOf(now) - dayOf(startMs) + 1))
-  return { used, total }
+  let end = new Date(endsAt)
+  let aheadPaid = false
+  // A few years back at most: a provider can only renew within 30 days of the end.
+  for (let step = 0; ; step++) {
+    const start = new Date(end)
+    start.setUTCFullYear(start.getUTCFullYear() - 1)
+    const startMs = start.getTime() + DAY_MS
+    if (dayOf(startMs) <= dayOf(now) || step === 5) {
+      const total = Math.round((end.getTime() - startMs) / DAY_MS) + 1
+      const used = Math.min(total, Math.max(0, dayOf(now) - dayOf(startMs) + 1))
+      return { used, total, aheadPaid }
+    }
+    end = start
+    aheadPaid = true
+  }
 }

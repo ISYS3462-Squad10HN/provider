@@ -21,6 +21,11 @@ the browser console, then reload:
 - `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no branches, rooms or packages.
 - `sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'ending' | 'expired')` and
   `sessionStorage.removeItem('mock-partner-network')`: Partner network states.
+- `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (email read-only, no password).
+- `sessionStorage.setItem('mock-latency', '4000')`: every answer takes 4 s, to look at loading states.
+- `sessionStorage.setItem('mock-fail', '/providers/me')`: the profile fails to load, to look at the error state.
+- On Profile, the email `taken@sakurastay.jp` gets the "already used" answer; the current password for Change
+  password is the demo password.
 
 Checks (CI runs the same on every push to `main`, `develop`, `feat/**` and on pull requests, see
 `.github/workflows/web.yml`):
@@ -44,14 +49,16 @@ page (pages/)  →  screen (modules/<m>/ui)  →  hook (modules/<m>/hooks)  → 
   invalidation refreshes a whole module).
 - Services are the only files that know API paths (from `shared/config/urls.ts`) and JSON shapes.
 - The HTTP client adds the access token, refreshes it once on a 401 (shared by all waiting requests) and turns
-  errors into `HttpError` with the status, so hooks can say what happened in plain words.
+  errors into `HttpError` with the status, so hooks can say what happened in plain words. The message comes from
+  `message` or, for Spring's ProblemDetail, `detail`; `fieldErrors()` reads `errors: [{ field, message }]` so forms
+  show a server error under the right field.
 
 ## Folders
 
 ```
 src/
   main.tsx        Starts the app (and the sample backend in mock mode)
-  app/            Shell: top bar, menu, account menu, renewal notice, sign-in guard, routes, providers
+  app/            Shell: top bar, menu, account menu, renewal notice, sign-in guard (keeps the full address), routes, providers
   pages/          One file per route; places a module's screen
   modules/        One folder per feature, each with ui/ hooks/ services/ and an index.ts (its public parts)
   headless/       Reusable behaviour (a hook) with a default look; never calls the backend
@@ -79,7 +86,7 @@ src/
 | `/discounts`, `/discounts/:id`, `/discounts/new` | W-07 Premium discounts, package panel, D-06 end package (discounts) | built |
 | `/subscription` | W-10 Partner network (subscription) | built |
 | `/subscription/return` | W-11 Payment result (subscription) | built |
-| `/profile` | W-09 Profile (profile) | placeholder |
+| `/profile` | W-09 Profile with D-08 change password (profile); a country change is confirmed at Save | built |
 | `/ratings` | W-08 Ratings (ratings) | placeholder |
 | `/room-search` | W-12 Room search (catalogue) | placeholder |
 | `/dev/tokens`, `/dev/checkout`, `/dev/receipt` | Token sheet, sample payment page, sample receipt | development only |
@@ -88,12 +95,13 @@ src/
 
 | Module | Services call | Notes |
 |---|---|---|
-| `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, Google sign-in address | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 5xx unavailable |
+| `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/countries`, Google sign-in address | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 5xx unavailable. Email, phone and password rules (PP-REG-M01 to M03) in `ui/rules.ts` with tests; `PasswordRules` checklist |
 | `bookings` | `/bookings` (paged, by tab, search, branch), counts, approve, cancel, archive | Payment states: held, paid to you, refund pending / failed / refunded |
 | `catalogue` | `/branches`, `/cities`, rooms (paged), archive, archived rooms, photos | Room rules (name, numbers) in `ui/rules.ts` with tests |
 | `discounts` | `/discount-packages` (paged; active list), one, create, update, end, room choices | One package per room; the room form takes active packages from here |
 | `subscription` | `/subscriptions/partner-network`, payments, checkout, checkout result | Renewal reminder from 30 days before the end; renewing adds a year after the current end |
-| `profile`, `ratings` | not yet | |
+| `profile` | `/providers/me` (get, save), logo (upload, remove), country (moves the account's shard), password | One Save for fields, logo and country (a country change asks first, then moves the account); password is a dialog of its own; Google accounts: email read-only, no password. Shows the Partner network summary from `subscription` |
+| `ratings` | not yet | |
 
 API paths are guesses until the backend agrees them; the sample backend (`dev/mockApi.ts`) answers all of them.
 
@@ -103,20 +111,25 @@ Each is a hook with the behaviour plus a default component with our look; screen
 
 | Component | Behaviour |
 |---|---|
-| `PagedTable` | Loads pages by cursor (`{ items, nextCursor }`), loads more at the end of the list; table on wide screens, cards on phones |
+| `PagedTable` | Loads pages by cursor (`{ items, nextCursor }`), loads more at the end of the list; after a failed next page it stops loading on scroll and offers Try again under the rows; table on wide screens, cards on phones |
 | `ConfirmDialog` | Open, wait while the action runs, keep the error if it fails; native `<dialog>` |
 | `MultiSelect` | Filter, toggle, select all / clear; the caller keeps the chosen values |
-| `ImageUploader` | Pick, drag to order, cover, descriptions, size and type limits |
+| `ImageUploader` | Pick, drag to order, cover, descriptions, size and type limits; `replace` for one-image use (the profile logo draws its own tile with the hook) |
 
 ## Shared UI (`shared/ui`)
 
 - **Buttons**: `Button` (variants accent, primary, secondary, danger, ghost, quiet; sizes medium and small),
-  `buttonClassName` for links that look like buttons, `ArchiveButton`, `IconButton`, `CopyButton`.
+  `buttonClassName` for links that look like buttons, `ArchiveButton`, `IconButton`, `CopyButton`. Picking a file is its own type: small outline with `UploadIcon`.
 - **Fields**: `TextField` (counter, prefix / suffix such as ¥ or %), `TextAreaField`, `SelectField`, `SearchField`
   (with its own clear button).
 - **Page parts**: `PageHeader`, `Breadcrumbs`, `Tabs`, `FactList`, `RoomThumb`, `EmptyState`, `PageMessage`
   (full-page message), `SidePanel` (+ `SidePanelActions`), `LoadingText`, `Alert`, `NoticeCard`, `InlineNote`,
   `Card`.
+- **Value box**: `ValueBox`, a value shown in the shape of a field but not typed into (password dots, a Google
+  account's email), with an optional action inside.
+- **Links**: `PageLink` (goes to another page in the app: semi-bold words + chevron).
+- **Form dialogs**: `useModalDialog` (open and close a native `<dialog>`) and `useAskBeforeClose` (Esc asks before
+  typing is lost; Chrome's second Esc handled) for dialogs with fields.
 - **Status**: `StatusMark` (tick, clock, cross, bar, ring, "!"), always next to a word.
 - **Brand and pictures**: `BrandLockup`, `NorenMark`, `pictures.tsx` (20 small pictures for notices, messages and
   empty states), `icons.tsx` (line icons for buttons and facts).
@@ -130,6 +143,11 @@ Each is a hook with the behaviour plus a default component with our look; screen
 - Cancel in a form is the underlined `ghost` button; leaving with unsaved typing asks "Discard your changes?".
 - Every status is a mark and a word; every notice, full-page message and empty state has a picture.
 - Every screen has its loading, empty and error states; errors say what to do next, and keep what was typed.
-- Text links in a sentence keep the text's weight; links that are the action are semi-bold.
+- Text links in a sentence keep the text's weight; links that are the action are semi-bold; links to another page
+  in the app are `PageLink` (chevron), links that leave the app show the new-tab icon.
+- One kind of action, one kind of control: a new kind gets a named type (in `shared/ui` and on the token sheet)
+  before it is used.
+- Where you are: indigo (word plus stripe) in the top bar, menus and status tabs; hover shows a grey stripe there.
+  Borderless buttons hover with one grey fill (`--hover-fill`).
 - Small targets grow to 44px on touch screens; fields use 16px text so phones don't zoom.
 - Styles live next to their component in `Name.module.css` (CSS Modules).

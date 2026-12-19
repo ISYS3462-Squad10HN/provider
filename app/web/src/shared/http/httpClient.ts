@@ -13,6 +13,17 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * A request was not sent because the provider it was made for is no longer signed in (signed out, session
+ * expired, or another provider signed in while a save was still running).
+ */
+export class SessionChangedError extends Error {
+  constructor() {
+    super('The provider who started this is no longer signed in')
+    this.name = 'SessionChangedError'
+  }
+}
+
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type QueryValue = string | number | boolean | undefined | null
 
@@ -20,13 +31,47 @@ interface RequestOptions {
   body?: unknown
   query?: Record<string, QueryValue>
   signal?: AbortSignal
+  /**
+   * The provider this request acts for. It is never sent (or resent after a token refresh) once that provider is
+   * no longer the one signed in, so it can't write with someone else's session or none. Writes default to whoever
+   * is signed in when they start; each step of a save that takes several requests passes the provider who
+   * pressed Save.
+   */
+  asProvider?: string | null
 }
 
+/** The id the caller passes as `asProvider`: whoever is signed in now. */
+export const signedInProviderId = () => useSessionStore.getState().provider?.id ?? null
+
+function checkSession(options: RequestOptions) {
+  if (options.asProvider === undefined) return
+  if (!options.asProvider || signedInProviderId() !== options.asProvider)
+    throw new SessionChangedError()
+}
+
+// Reads `message`, or `detail` from Spring's ProblemDetail answers.
 function readMessage(body: unknown): string | undefined {
-  if (body && typeof body === 'object' && 'message' in body && typeof body.message === 'string') {
-    return body.message
-  }
+  if (!body || typeof body !== 'object') return undefined
+  const { message, detail } = body as { message?: unknown; detail?: unknown }
+  if (typeof message === 'string') return message
+  if (typeof detail === 'string') return detail
   return undefined
+}
+
+/**
+ * Field errors from a 400/409/422 answer, keyed by field name: `errors: [{ field, message }]` (asked of the
+ * backend on PR #89). Empty when the answer has none, so the form shows the general message instead.
+ */
+export function fieldErrors(error: unknown): Record<string, string> {
+  if (!(error instanceof HttpError) || !error.body || typeof error.body !== 'object') return {}
+  const list = (error.body as { errors?: unknown }).errors
+  if (!Array.isArray(list)) return {}
+  const found: Record<string, string> = {}
+  for (const item of list) {
+    const { field, message } = (item ?? {}) as { field?: unknown; message?: unknown }
+    if (typeof field === 'string' && typeof message === 'string') found[field] ??= message
+  }
+  return found
 }
 
 function buildUrl(path: string, query?: Record<string, QueryValue>): string {
@@ -89,12 +134,19 @@ function refreshAccessToken(): Promise<boolean> {
   return refreshing
 }
 
-async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
+async function request<T>(method: Method, path: string, given: RequestOptions = {}): Promise<T> {
+  // Every write acts for whoever is signed in when it starts, unless the caller names the provider (a save
+  // made of several requests passes the one who pressed Save). So a write is never resent after a token
+  // refresh under another provider's session. Sign-in and sign-up calls, with nobody signed in, stay unbound.
+  const startedBy = method === 'GET' ? undefined : (signedInProviderId() ?? undefined)
+  const options = given.asProvider !== undefined ? given : { ...given, asProvider: startedBy }
+  checkSession(options)
   let response = await send(method, path, options)
 
   const isAuthCall = path.startsWith('/auth/')
   if (response.status === 401 && !isAuthCall) {
     if (await refreshAccessToken()) {
+      checkSession(options)
       response = await send(method, path, options)
     } else {
       useSessionStore.getState().signOut()

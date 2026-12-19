@@ -1,6 +1,7 @@
+import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PickedImage } from '@/headless/ImageUploader'
-import { HttpError } from '@/shared/http/httpClient'
+import { HttpError, signedInProviderId } from '@/shared/http/httpClient'
 import { useActivePackages } from '@/modules/discounts'
 import { usePartnerNetwork } from '@/modules/subscription'
 import { catalogueService, type Room, type RoomUpdate } from '../services/catalogueService'
@@ -44,37 +45,58 @@ function saveMessage(error: unknown) {
   return 'Could not reach the server. Your changes are still here; check your connection and try again.'
 }
 
-/** Uploads new photos, then saves the fields and the photo order in one call. */
+/**
+ * Uploads new photos, then saves the fields and the photo order in one call. `uploaded` remembers the photos
+ * already on the server (file → photo id), so trying again after a failed last step doesn't upload them twice.
+ */
 async function saveFieldsAndPhotos(
   branchId: string,
   roomId: string,
   draft: RoomDraft,
   photos: PickedImage[],
+  providerId: string | null,
+  uploaded: Map<File, string>,
 ) {
-  const newFiles = photos.filter((p) => p.file).map((p) => p.file!)
-  const uploaded = newFiles.length
-    ? await catalogueService.uploadPhotos(branchId, roomId, newFiles)
-    : []
-  let next = 0
+  const newFiles = photos.map((p) => p.file).filter((f): f is File => !!f && !uploaded.has(f))
+  if (newFiles.length) {
+    const saved = await catalogueService.uploadPhotos(branchId, roomId, newFiles, providerId)
+    newFiles.forEach((file, i) => uploaded.set(file, saved[i].id))
+  }
   const ordered = photos.map((p) => ({
-    id: p.file ? uploaded[next++].id : p.id,
+    id: p.file ? uploaded.get(p.file)! : p.id,
     description: p.description.trim(),
   }))
-  return catalogueService.updateRoom(branchId, roomId, { ...draft, photos: ordered })
+  return catalogueService.updateRoom(branchId, roomId, { ...draft, photos: ordered }, providerId)
 }
 
 /**
  * Saves the room form. With no `roomId` it first adds the room to the branch (W-05 new),
- * because photos can only be uploaded to a room that exists.
+ * because photos can only be uploaded to a room that exists. Steps that already went through are kept: when a
+ * later step fails, Save again continues with the same room and photos instead of adding them a second time.
  */
 export function useSaveRoom(branchId: string, roomId?: string) {
   const queryClient = useQueryClient()
+  const createdId = useRef<string | null>(null)
+  const uploaded = useRef(new Map<File, string>())
   const mutation = useMutation({
-    mutationFn: async ({ draft, photos }: { draft: RoomDraft; photos: PickedImage[] }) => {
-      const id = roomId ?? (await catalogueService.createRoom(branchId, draft)).id
-      return saveFieldsAndPhotos(branchId, id, draft, photos)
+    // Each step acts for the provider who pressed Save; nothing more is sent once they are signed out.
+    mutationFn: async ({
+      draft,
+      photos,
+      providerId,
+    }: {
+      draft: RoomDraft
+      photos: PickedImage[]
+      providerId: string | null
+    }) => {
+      const id =
+        roomId ??
+        createdId.current ??
+        (createdId.current = (await catalogueService.createRoom(branchId, draft, providerId)).id)
+      return saveFieldsAndPhotos(branchId, id, draft, photos, providerId, uploaded.current)
     },
-    onSuccess: (room: Room) => {
+    onSuccess: (room: Room, { providerId }) => {
+      if (signedInProviderId() !== providerId) return
       queryClient.setQueryData(catalogueKeys.room(branchId, room.id), room)
       void queryClient.invalidateQueries({ queryKey: branchKeys.all })
     },
@@ -83,8 +105,11 @@ export function useSaveRoom(branchId: string, roomId?: string) {
   return {
     save: async (draft: RoomDraft, photos: PickedImage[]) => {
       try {
-        return await mutation.mutateAsync({ draft, photos })
+        return await mutation.mutateAsync({ draft, photos, providerId: signedInProviderId() })
       } catch (e) {
+        // A new room that got added before a later step failed: say so, so Save again doesn't look risky.
+        if (!roomId && createdId.current)
+          throw new Error(`The room is added, but not everything saved. ${saveMessage(e)}`)
         throw new Error(saveMessage(e))
       }
     },

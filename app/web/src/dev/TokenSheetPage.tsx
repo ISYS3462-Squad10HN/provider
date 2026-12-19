@@ -37,7 +37,11 @@ import {
   EmptyState,
   FactList,
   GlobeIcon,
+  PageLink,
   PencilIcon,
+  RemoveIcon,
+  UploadIcon,
+  ValueBox,
   PinIcon,
   PlusIcon,
   RoomThumb,
@@ -59,6 +63,8 @@ import { contrastRatio, tokenValue } from './contrast'
 import { NavIcon } from '@/app/NavIcon'
 import { DiscountTile, StatusWord } from '@/modules/discounts/ui/parts'
 import { PaymentStatusWord, PlanStatus, YearBar } from '@/modules/subscription/ui/parts'
+import { PasswordRules } from '@/modules/auth'
+import { LogoField } from '@/modules/profile/ui/LogoField'
 import styles from './TokenSheetPage.module.css'
 
 // Development-only page (/dev/tokens): every design token and shared component in one place.
@@ -207,7 +213,7 @@ const SHAPES: Shape[] = [
   { fg: '--field', bg: '--page', use: 'Field border (where to type)' },
   { fg: '--field-focus', bg: '--page', use: 'Field border while typing' },
   { fg: '--ring', bg: '--page', use: 'Keyboard focus ring' },
-  { fg: '--brand', bg: '--page', use: 'Indigo button, menu stripe, tab underline' },
+  { fg: '--brand', bg: '--page', use: 'Indigo button, where-you-are stripes, tab underline' },
   { fg: '--ink', bg: '--page', use: 'Outline button, selected row, checkbox' },
   { fg: '--error-text', bg: '--page', use: 'Red outline button' },
   { fg: '--error-mark', bg: '--page', use: 'Field border with an error' },
@@ -645,6 +651,34 @@ const BUTTON_JOBS: { job: string; look: string; sample: ReactNode; where: string
     where: 'Edit branch, Edit package, Archived rooms',
   },
   {
+    job: 'Pick a file (Upload)',
+    look: 'secondary, small, with the up-arrow (round 26 4B)',
+    sample: (
+      <Button variant="secondary" size="small">
+        <UploadIcon />
+        Upload logo
+      </Button>
+    ),
+    where: 'Logo on Profile; the same arrow sits in the room photo drop area',
+  },
+  {
+    job: 'Change or remove something in place',
+    look: 'quiet, small, with pencil or cross',
+    sample: (
+      <>
+        <Button variant="quiet" size="small">
+          <PencilIcon />
+          Change logo
+        </Button>
+        <Button variant="quiet" size="small">
+          <RemoveIcon />
+          Remove logo
+        </Button>
+      </>
+    ),
+    where: 'Logo, and "Change" inside a value box (password)',
+  },
+  {
     job: 'Inside a list or message',
     look: 'secondary, small (36px; 44px on touch)',
     sample: (
@@ -706,7 +740,7 @@ const BUTTON_JOBS: { job: string; look: string; sample: ReactNode; where: string
         Choose rooms in <a href="#buttons-by-job">Branches and rooms</a>.
       </span>
     ),
-    where: 'Branches and rooms, Archived rooms (after archiving), Subscribe, Sign in, guest email',
+    where: 'Archived rooms (after archiving), Sign in, Create an account, guest email',
   },
   {
     job: 'Link that is the action',
@@ -723,6 +757,13 @@ const BUTTON_JOBS: { job: string; look: string; sample: ReactNode; where: string
       </>
     ),
     where: 'Renew (notice), Receipt (opens a new tab), "2 bookings wait for approval", breadcrumbs',
+  },
+  {
+    job: 'Go to another page',
+    look: 'PageLink: indigo, semi-bold, underlined words + chevron (round 26 5A)',
+    sample: <PageLink to="#buttons-by-job">Manage Partner network</PageLink>,
+    where:
+      'Manage / See Partner network (Profile, room form), Branches and rooms (Partner network)',
   },
   {
     job: 'Name in a row',
@@ -1089,8 +1130,8 @@ export function TokenSheetPage() {
             <h2>Buttons by job</h2>
             <span>
               One look per job, the same on every screen (consistency check 13 Dec). Hover any of
-              them: borderless buttons share one grey (--hover-fill); rows in lists and menus use
-              the lighter --band.
+              them: borderless buttons share one grey fill (--hover-fill); tabs and menu rows show a
+              grey stripe; table rows use the lighter --band.
             </span>
           </div>
           <div className={styles.jobs}>
@@ -1226,8 +1267,13 @@ export function TokenSheetPage() {
 
         <section className={styles.section}>
           <div className={styles.sectionHead}>
-            <h2>Status tabs</h2>
-            <span>Ink text, indigo underline; a gold count only on Pending.</span>
+            <h2>Status tabs and where you are</h2>
+            <span>
+              Indigo word and underline on the tab you are on, a grey underline on hover (try it); a
+              gold count only on Pending. The top-bar tabs work the same way, and the phone and
+              account menus use a stripe on the left; Sign out (an action) hovers with a grey fill
+              and its arrow steps out.
+            </span>
           </div>
           <Tabs<DemoTab>
             label="Booking status"
@@ -1438,6 +1484,37 @@ export function TokenSheetPage() {
             <PaymentStatusWord status="PENDING" />
             <PaymentStatusWord status="FAILED" />
             <PaymentStatusWord status="REFUNDED" />
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>Profile parts</h2>
+            <span>
+              W-09: logo field (the ImageUploader hook with one image; initials until there is a
+              logo), value box (password, a Google account's email), password rules ticked while
+              typing (D-08, later sign-up).
+            </span>
+          </div>
+          <div className={styles.grid3}>
+            <LogoField logoUrl={null} companyName="Sakura Stay Co." onChange={() => {}} />
+            <LogoField logoUrl={room1} companyName="Sakura Stay Co." onChange={() => {}} />
+            <ValueBox
+              label="Password"
+              secret
+              hint="Value box: shown, not typed into here; always eight dots."
+              action={
+                <Button variant="quiet" size="small">
+                  <PencilIcon />
+                  Change
+                </Button>
+              }
+            />
+          </div>
+          <div className={styles.grid3}>
+            <PasswordRules password="" />
+            <PasswordRules password="Sakura2027" />
+            <PasswordRules password="Sakura#2027" />
           </div>
         </section>
 

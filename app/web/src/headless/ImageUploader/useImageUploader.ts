@@ -60,34 +60,52 @@ export function useImageUploader({
     [onChange],
   )
 
+  /** Why a file can't be used, or null when it can. */
+  const problemWith = (file: File) => {
+    if (!accept.includes(file.type))
+      return `${file.name}: only ${accept.map((t) => t.split('/')[1].toUpperCase()).join(', ')} files.`
+    if (file.size > maxSizeMb * 1024 * 1024) return `${file.name}: larger than ${maxSizeMb} MB.`
+    return null
+  }
+
+  const picked = (file: File): PickedImage => {
+    const previewUrl = URL.createObjectURL(file)
+    urls.current.add(previewUrl)
+    return { id: crypto.randomUUID(), name: file.name, previewUrl, description: '', file }
+  }
+
+  const forget = (list: PickedImage[]) =>
+    list.forEach((image) => {
+      if (!image.file) return
+      URL.revokeObjectURL(image.previewUrl)
+      urls.current.delete(image.previewUrl)
+    })
+
   const add = (files: FileList | File[]) => {
     const problems: string[] = []
     const added: PickedImage[] = []
     for (const file of Array.from(files)) {
-      if (!accept.includes(file.type)) {
-        problems.push(
-          `${file.name}: only ${accept.map((t) => t.split('/')[1].toUpperCase()).join(', ')} files.`,
-        )
-      } else if (file.size > maxSizeMb * 1024 * 1024) {
-        problems.push(`${file.name}: larger than ${maxSizeMb} MB.`)
-      } else if (images.length + added.length >= maxFiles) {
+      const problem = problemWith(file)
+      if (problem) problems.push(problem)
+      else if (images.length + added.length >= maxFiles)
         problems.push(`${file.name}: at most ${maxFiles} photos.`)
-      } else {
-        const previewUrl = URL.createObjectURL(file)
-        urls.current.add(previewUrl)
-        added.push({ id: crypto.randomUUID(), name: file.name, previewUrl, description: '', file })
-      }
+      else added.push(picked(file))
     }
     setErrors(problems)
     if (added.length) update([...images, ...added])
   }
 
+  /** One-image use (a logo): the new file takes the place of whatever was there. */
+  const replace = (file: File) => {
+    const problem = problemWith(file)
+    setErrors(problem ? [problem] : [])
+    if (problem) return
+    forget(images)
+    update([picked(file)])
+  }
+
   const remove = (id: string) => {
-    const target = images.find((i) => i.id === id)
-    if (target?.file) {
-      URL.revokeObjectURL(target.previewUrl)
-      urls.current.delete(target.previewUrl)
-    }
+    forget(images.filter((i) => i.id === id))
     update(images.filter((i) => i.id !== id))
   }
 
@@ -119,6 +137,7 @@ export function useImageUploader({
     describe,
     errors,
     add,
+    replace,
     remove,
     move,
     canAddMore: images.length < maxFiles,

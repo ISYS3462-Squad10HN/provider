@@ -96,3 +96,30 @@ export function ExternalIcon() {
     </Line>
   )
 }
+
+/** Arrow up into a tray: pick a file from the computer (the Upload button type, round 26 4B). */
+export function UploadIcon() {
+  return (
+    <Line>
+      <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15" />
+    </Line>
+  )
+}
+
+/** Cross: take away something picked (a logo, a photo); not for records, which are archived. */
+export function RemoveIcon() {
+  return (
+    <Line>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </Line>
+  )
+}
+
+/** Chevron: the link goes to another page in the app (round 26 5A); leaving the app uses ExternalIcon. */
+export function ChevronRightIcon() {
+  return (
+    <Line size={16}>
+      <path d="m9 6 6 6-6 6" />
+    </Line>
+  )
+}

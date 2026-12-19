@@ -54,10 +54,24 @@ describe('days left and the renewal window', () => {
 
   it('counts the days of the current year used, for the bar', () => {
     // Year 26 Dec 2025 – 25 Dec 2026 (365 days); on 13 Dec 2026, 353 days used, 12 to go after today.
-    expect(yearUsed('2026-12-25T12:00:00Z', now)).toEqual({ used: 353, total: 365 })
+    expect(yearUsed('2026-12-25T12:00:00Z', now)).toEqual({
+      used: 353,
+      total: 365,
+      aheadPaid: false,
+    })
     // First day of the year.
-    expect(yearUsed('2027-12-12T12:00:00Z', now)).toEqual({ used: 1, total: 365 })
+    expect(yearUsed('2027-12-12T12:00:00Z', now)).toEqual({ used: 1, total: 365, aheadPaid: false })
     // A leap year has 366 days.
-    expect(yearUsed('2028-03-01T12:00:00Z', now).total).toBe(366)
+    expect(yearUsed('2028-03-01T12:00:00Z', Date.parse('2027-06-01T09:00:00Z')).total).toBe(366)
+  })
+
+  it('measures the year that holds today after an early renewal', () => {
+    // Paid until 25 Dec 2027 on 13 Dec 2026: the current year ends 25 Dec 2026, the next is already paid.
+    expect(yearUsed('2027-12-25T12:00:00Z', now)).toEqual({
+      used: 353,
+      total: 365,
+      aheadPaid: true,
+    })
+    expect(yearUsed('2026-12-25T12:00:00Z', now).aheadPaid).toBe(false)
   })
 })

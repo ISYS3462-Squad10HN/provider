@@ -8,10 +8,15 @@ export const urls = {
     logout: '/auth/logout',
     register: '/auth/registration',
     google: '/auth/oauth2/google',
+    // Country of residence list (PP-REG-S04); the account service serves it (PR #89).
+    countries: '/auth/countries',
   },
   profile: {
     me: '/providers/me',
     logo: '/providers/me/logo',
+    // Moves the account to the shard for the new country (PP-PROFILE-U02).
+    country: '/providers/me/country',
+    password: '/providers/me/password',
   },
   bookings: {
     list: '/bookings',
