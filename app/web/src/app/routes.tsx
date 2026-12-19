@@ -4,7 +4,9 @@ import { BookingsPage } from '@/pages/BookingsPage'
 import { BranchPage } from '@/pages/BranchPage'
 import { CataloguePage } from '@/pages/CataloguePage'
 import { CheckoutReturnPage } from '@/pages/CheckoutReturnPage'
+import { CompleteSignUpPage } from '@/pages/CompleteSignUpPage'
 import { DiscountsPage } from '@/pages/DiscountsPage'
+import { GoogleCallbackPage } from '@/pages/GoogleCallbackPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ProfilePage } from '@/pages/ProfilePage'
 import { RatingsPage } from '@/pages/RatingsPage'
@@ -21,6 +23,10 @@ import { RequireAuth } from './RequireAuth'
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignInPage /> },
   { path: '/register', element: <RegisterPage /> },
+  // Google sign-in returns here with a ticket (ACCOUNT_FRONTEND_CALLBACK in the account service).
+  { path: '/auth/callback', element: <GoogleCallbackPage /> },
+  // F-05: a new Google provider adds the details Google didn't give.
+  { path: '/register/complete', element: <CompleteSignUpPage /> },
   {
     element: <RequireAuth />,
     children: [
@@ -58,6 +64,13 @@ export const router = createBrowserRouter([
           path: '/dev/receipt',
           lazy: async () => ({
             Component: (await import('@/dev/SampleReceiptPage')).SampleReceiptPage,
+          }),
+        },
+        {
+          // Stands in for Google's sign-in pages when the sample backend runs.
+          path: '/dev/google',
+          lazy: async () => ({
+            Component: (await import('@/dev/SampleGooglePage')).SampleGooglePage,
           }),
         },
         {
