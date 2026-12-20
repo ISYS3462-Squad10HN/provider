@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: provider-property
+  jackson:
+    default-property-inclusion: non_null
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${KAFKA_GROUP_ID:pp-property}
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        allow.auto.create.topics: false
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        allow.auto.create.topics: false
+        acks: all
+        enable.idempotence: true
+    listener:
+      ack-mode: record
+    admin:
+      auto-create: false
+    properties:
+      security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+      sasl.mechanism: ${KAFKA_SASL_MECHANISM:SCRAM-SHA-512}
+      sasl.jaas.config: ${KAFKA_SASL_JAAS_CONFIG:}
+      ssl.truststore.location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
+      ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+      ssl.endpoint.identification.algorithm: https
+server:
+  port: ${SERVER_PORT:8082}
+property:
+  database:
+    username: ${PROPERTY_DB_USER:property}
+    password: ${PROPERTY_DB_PASSWORD:}
+    directory: ${PROPERTY_DIRECTORY_JDBC_URL:jdbc:postgresql://localhost:5436/property_directory}
+    jp: ${PROPERTY_JP_JDBC_URL:jdbc:postgresql://localhost:5437/property_jp}
+    kr: ${PROPERTY_KR_JDBC_URL:jdbc:postgresql://localhost:5438/property_kr}
+  kafka:
+    search-request: ${PROPERTY_SEARCH_REQUEST:rs.cp.pp.room-search.request}
+    search-reply: ${PROPERTY_SEARCH_REPLY:rs.pp.cp.room-search.reply}
+    rooms-request: ${PROPERTY_ROOMS_REQUEST:rs.cp.pp.provider-rooms.request}
+    rooms-reply: ${PROPERTY_ROOMS_REPLY:rs.pp.cp.provider-rooms.reply}
+    search-dlq: ${PROPERTY_SEARCH_DLQ:rs.cp.pp.room-search.request.dlq}
+    rooms-dlq: ${PROPERTY_ROOMS_DLQ:rs.cp.pp.provider-rooms.request.dlq}

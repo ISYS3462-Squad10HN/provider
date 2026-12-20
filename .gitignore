@@ -39,3 +39,4 @@ coverage/
 AGENT.md
 *.pdf
 .idea/
+.DS_Store

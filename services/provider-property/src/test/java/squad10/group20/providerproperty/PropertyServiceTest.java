@@ -1,0 +1,64 @@
+package squad10.group20.providerproperty;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
+import squad10.group20.providerproperty.dto.PropertyMessages.*;
+import squad10.group20.providerproperty.repository.PropertyRepository;
+import squad10.group20.providerproperty.service.PropertyServiceImpl;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class PropertyServiceTest {
+    private final PropertyRepository repository = mock(PropertyRepository.class);
+    private final PropertyServiceImpl service = new PropertyServiceImpl(repository);
+    private final Market market = new Market("JP", "JP-TYO", "Tokyo", "Asia/Tokyo");
+
+    private SearchRequest request(String mode, String cursor) {
+        return new SearchRequest(mode, null, "Tokyo", "JP", "JP-TYO", List.of("DOUBLE_BED"),
+                List.of(), List.of("FREE_WIFI", "KITCHEN"), null, null, 1, 2, 0, cursor, 1);
+    }
+
+    private Listing room(String provider, String room, String type, List<String> amenities) {
+        return new Listing(provider, provider, "HOTEL", null, "branch", null, "JP-TYO", room,
+                room, type, 2, 2, 2, new BigDecimal("49.00"), amenities, List.of(), null);
+    }
+
+    @Test void exactFiltersBeforePaginationAndRejectsChangedCursor() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(List.of(
+                room("A", "1", "DOUBLE_BED", List.of("FREE_WIFI")),
+                room("A", "2", "SINGLE_TWIN_BED", List.of("KITCHEN")),
+                room("B", "3", "DOUBLE_BED", List.of("FREE_WIFI", "KITCHEN")),
+                room("C", "4", "DOUBLE_BED", List.of("FREE_WIFI", "KITCHEN"))));
+        var first = service.search(request("EXACT", null));
+        assertEquals("B", first.items().getFirst().providerId());
+        assertTrue(first.hasMore());
+        var second = service.search(request("EXACT", first.nextCursor()));
+        assertEquals("C", second.items().getFirst().providerId());
+        assertFalse(second.hasMore());
+        assertEquals("ERR_INVALID_CURSOR", service.search(request(null, first.nextCursor())).error().errorCode());
+        assertEquals("A", service.search(request(null, null)).items().getFirst().providerId());
+        verify(repository, never()).listings(eq("KR"), any(), any(), any(), any(), any());
+    }
+
+    @Test void invalidMarketAndUnavailableAreDistinct() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.empty());
+        assertEquals("ERR_INVALID_LOCATION", service.search(request("EXACT", null)).error().errorCode());
+        when(repository.market("JP", "JP-TYO")).thenThrow(new DataAccessResourceFailureException("down"));
+        var result = service.search(request("EXACT", null));
+        assertEquals("EXACT", result.matchMode());
+        assertEquals("ERR_SOURCE_UNAVAILABLE", result.error().errorCode());
+    }
+
+    @Test void roomLookupUsesOnlyRegisteredCountries() {
+        when(repository.countriesForProvider("P")).thenReturn(List.of("JP"));
+        when(repository.listings("JP", null, "P", "R", null, null))
+                .thenReturn(List.of(room("P", "R", "DOUBLE_BED", List.of())));
+        var reply = service.rooms(new RoomsRequest("P", "R", null, null, 1));
+        assertEquals("branch", reply.rooms().getFirst().branchId());
+        assertEquals("R", reply.rooms().getFirst().roomId());
+    }
+}
