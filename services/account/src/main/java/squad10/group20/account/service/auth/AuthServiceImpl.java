@@ -32,6 +32,9 @@ import java.util.Base64;
 import java.util.Locale;
 import java.util.Arrays;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
@@ -45,7 +48,11 @@ import squad10.group20.account.model.VerifiedAccessToken;
 
 @Service
 public class AuthServiceImpl implements AuthService {
+	private static final Logger LOGGER = LoggerFactory.getLogger(AuthServiceImpl.class);
 	private static final Set<String> SUPPORTED_PROVIDERS = Set.of("google", "microsoft", "facebook");
+	private static final int ACTIVATION_RESEND_LIMIT = 3;
+	private static final Duration ACTIVATION_RESEND_WINDOW = Duration.ofHours(1);
+	private static final SecureRandom TOKEN_RANDOM = new SecureRandom();
 
 	private final AccountDirectoryService directory;
 	private final SsoTicketRepository tickets;
@@ -134,7 +141,11 @@ public class AuthServiceImpl implements AuthService {
 				request.email(), request.phone(), request.countryCode(),
 				request.companyName(), request.address());
 		directory.createLocalAccount(fields, passwordEncoder.encode(request.password()), hash(activationToken));
-		activationEmails.sendActivationEmail(request.email().trim(), activationToken);
+		try {
+			activationEmails.sendActivationEmail(request.email().trim(), activationToken);
+		} catch (MailException exception) {
+			LOGGER.warn("Activation email delivery failed after local registration; user may request a new link");
+		}
 		return new LocalRegistrationResponse("ACTIVATION_REQUIRED");
 	}
 
@@ -149,10 +160,18 @@ public class AuthServiceImpl implements AuthService {
 	@Override
 	public void resendActivation(ActivationResendRequest request) {
 		String email = request.email().trim().toLowerCase(Locale.ROOT);
+		if (!directory.hasPendingLocalAccount(email)
+				|| !loginSecurity.allowActivationResend(email, ACTIVATION_RESEND_LIMIT, ACTIVATION_RESEND_WINDOW)) {
+			return;
+		}
 		String activationToken = randomToken();
 		if (directory.refreshLocalActivation(
 				email, hash(activationToken), Instant.now().plus(Duration.ofHours(24)))) {
-			activationEmails.sendActivationEmail(email, activationToken);
+			try {
+				activationEmails.sendActivationEmail(email, activationToken);
+			} catch (MailException exception) {
+				LOGGER.warn("Activation email resend failed; user may request another link");
+			}
 		}
 	}
 
@@ -302,7 +321,7 @@ public class AuthServiceImpl implements AuthService {
 
 	private static String randomToken() {
 		byte[] bytes = new byte[32];
-		new SecureRandom().nextBytes(bytes);
+		TOKEN_RANDOM.nextBytes(bytes);
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 	}
 

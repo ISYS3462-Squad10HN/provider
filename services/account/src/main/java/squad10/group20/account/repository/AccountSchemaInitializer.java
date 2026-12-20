@@ -22,8 +22,18 @@ public class AccountSchemaInitializer implements ApplicationRunner {
 					shard_id VARCHAR(100) NOT NULL,
 					country_code CHAR(2) NOT NULL,
 					status VARCHAR(20) NOT NULL,
-					created_at TIMESTAMP WITH TIME ZONE NOT NULL
+					created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+					country_changed_at TIMESTAMP WITH TIME ZONE,
+					relocation_from_shard VARCHAR(100)
 				)
+				""");
+		directory.execute("""
+				ALTER TABLE provider_account_route
+				ADD COLUMN IF NOT EXISTS country_changed_at TIMESTAMP WITH TIME ZONE
+				""");
+		directory.execute("""
+				ALTER TABLE provider_account_route
+				ADD COLUMN IF NOT EXISTS relocation_from_shard VARCHAR(100)
 				""");
 		directory.execute("""
 				CREATE TABLE IF NOT EXISTS provider_login_identifier (
@@ -68,8 +78,12 @@ public class AccountSchemaInitializer implements ApplicationRunner {
 					sso_subject VARCHAR(255),
 					sso_email TEXT,
 					sso_display_name TEXT,
+					category VARCHAR(100),
+					logo_url VARCHAR(2000),
 					created_at TIMESTAMP WITH TIME ZONE NOT NULL
 				)
 				""");
+		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS category VARCHAR(100)");
+		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS logo_url VARCHAR(2000)");
 	}
 }

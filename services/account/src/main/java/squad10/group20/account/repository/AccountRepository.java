@@ -24,4 +24,12 @@ public interface AccountRepository {
 	boolean activateLocalAccount(String activationTokenHash);
 
 	boolean refreshLocalActivation(String email, String activationTokenHash, Instant expiresAt);
+
+	boolean hasPendingLocalAccount(String email);
+
+	void updateProfile(String providerId, String companyName, String phone, String address);
+
+	AccountRoute changeCountry(String providerId, String countryCode, String targetShardId);
+
+	void finishRelocation(String providerId, String oldShardId);
 }

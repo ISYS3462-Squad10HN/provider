@@ -7,6 +7,8 @@ public interface LoginSecurityRepository {
 
 	boolean recordFailure(String providerId, Duration attemptWindow, Duration lockDuration);
 
+	boolean allowActivationResend(String normalizedEmail, int limit, Duration window);
+
 	void clearFailures(String providerId);
 
 	void revokeAccessToken(String tokenId, Duration ttl);

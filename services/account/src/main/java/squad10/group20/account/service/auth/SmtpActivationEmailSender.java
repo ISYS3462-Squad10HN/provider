@@ -20,7 +20,7 @@ public class SmtpActivationEmailSender implements ActivationEmailSender {
 	@Override
 	public void sendActivationEmail(String email, String activationToken) {
 		String activationLink = UriComponentsBuilder.fromUriString(properties.getActivationUrl())
-				.queryParam("activationToken", activationToken)
+				.queryParam("token", activationToken)
 				.build()
 				.encode()
 				.toUriString();

@@ -31,9 +31,131 @@ import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoIdentity;
+import squad10.group20.account.service.AccountConflictException;
 import squad10.group20.account.service.ShardResolver;
 
 class JdbcAccountRepositoryTest {
+	@Test
+	void localRegistrationConflictIdentifiesEmailCollision() {
+		AccountDataSourceRegistry databases = mock(AccountDataSourceRegistry.class);
+		JdbcTemplate directory = mock(JdbcTemplate.class);
+		JdbcTemplate shard = mock(JdbcTemplate.class);
+		ShardResolver shardResolver = mock(ShardResolver.class);
+		JdbcAccountRepository repository = new JdbcAccountRepository(databases, shardResolver);
+		stubLocalRegistrationDuplicate(databases, directory, shard, shardResolver, true, false);
+
+		var exception = assertThrows(AccountConflictException.class, () -> repository.createLocalAccount(
+				new RegistrationFields("provider@example.com", "+821012345678", "KR", "Company", "Address"),
+				"password-hash",
+				"activation-hash"));
+
+		assertEquals("email", exception.getField());
+	}
+
+	@Test
+	void localRegistrationConflictIdentifiesPhoneCollision() {
+		AccountDataSourceRegistry databases = mock(AccountDataSourceRegistry.class);
+		JdbcTemplate directory = mock(JdbcTemplate.class);
+		JdbcTemplate shard = mock(JdbcTemplate.class);
+		ShardResolver shardResolver = mock(ShardResolver.class);
+		JdbcAccountRepository repository = new JdbcAccountRepository(databases, shardResolver);
+		stubLocalRegistrationDuplicate(databases, directory, shard, shardResolver, false, true);
+
+		var exception = assertThrows(AccountConflictException.class, () -> repository.createLocalAccount(
+				new RegistrationFields("provider@example.com", "+821012345678", "KR", "Company", "Address"),
+				"password-hash",
+				"activation-hash"));
+
+		assertEquals("phone", exception.getField());
+	}
+
+	@Test
+	void countryChangeCopiesAccountSwitchesRouteAndRemovesSourceRecord() {
+		AccountDataSourceRegistry databases = mock(AccountDataSourceRegistry.class);
+		JdbcTemplate directory = mock(JdbcTemplate.class);
+		JdbcTemplate source = mock(JdbcTemplate.class);
+		JdbcTemplate target = mock(JdbcTemplate.class);
+		JdbcAccountRepository repository = new JdbcAccountRepository(databases, mock(ShardResolver.class));
+		AccountRecord account = new AccountRecord(
+				"provider-1", "provider@example.com", "+821012345678", "KR", "Company", "Address",
+				"PROVIDER_RECEPTIONIST", "LOCAL", "password-hash", null, null, null, null,
+				"hotel", "https://example.test/logo.png", java.time.Instant.now());
+
+		when(databases.directory()).thenReturn(directory);
+		when(databases.shard("shard-1")).thenReturn(source);
+		when(databases.shard("shard-0")).thenReturn(target);
+		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", null)))
+				.when(directory).query(
+						anyString(), ArgumentMatchers.<RowMapper<MigrationRoute>>any(), any(Object[].class));
+		doReturn(List.of(account)).when(source).query(
+				anyString(), ArgumentMatchers.<RowMapper<AccountRecord>>any(), any(Object[].class));
+		doAnswer(invocation -> {
+			TransactionCallback<?> callback = invocation.getArgument(0);
+			return callback.doInTransaction(null);
+		}).when(databases).inDirectoryTransaction(any());
+		when(directory.update(anyString(), any(Object[].class))).thenReturn(1);
+		when(target.update(anyString(), any(Object[].class))).thenReturn(1);
+		when(source.update(anyString(), any(Object[].class))).thenReturn(1);
+
+		AccountRoute moved = repository.changeCountry("provider-1", "JP", "shard-0");
+
+		assertEquals(new AccountRoute("provider-1", "shard-0"), moved);
+		verify(target).update(
+				org.mockito.ArgumentMatchers.contains("ON CONFLICT (provider_id) DO UPDATE"),
+				any(Object[].class));
+		verify(directory).update(
+				org.mockito.ArgumentMatchers.contains("SET shard_id = ?, country_code = ?"),
+				any(Object[].class));
+		verify(directory).update(
+				org.mockito.ArgumentMatchers.contains("UPDATE provider_login_identifier SET shard_id = ?"),
+				any(Object[].class));
+		verify(source).update(
+				org.mockito.ArgumentMatchers.eq("DELETE FROM provider_account WHERE provider_id = ?"),
+				org.mockito.ArgumentMatchers.eq("provider-1"));
+	}
+
+	@Test
+	void countryChangeEnforcesTwoCalendarMonthCooldown() {
+		AccountDataSourceRegistry databases = mock(AccountDataSourceRegistry.class);
+		JdbcTemplate directory = mock(JdbcTemplate.class);
+		JdbcAccountRepository repository = new JdbcAccountRepository(databases, mock(ShardResolver.class));
+		java.time.Instant changedAt = java.time.Instant.now().minus(java.time.Duration.ofDays(30));
+
+		when(databases.directory()).thenReturn(directory);
+		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", changedAt)))
+				.when(directory).query(
+						anyString(), ArgumentMatchers.<RowMapper<MigrationRoute>>any(), any(Object[].class));
+		doAnswer(invocation -> {
+			TransactionCallback<?> callback = invocation.getArgument(0);
+			return callback.doInTransaction(null);
+		}).when(databases).inDirectoryTransaction(any());
+
+		assertThrows(squad10.group20.account.service.CountryChangeCooldownException.class,
+				() -> repository.changeCountry("provider-1", "JP", "shard-0"));
+		verify(directory, org.mockito.Mockito.never()).update(anyString(), any(Object[].class));
+	}
+
+	private static void stubLocalRegistrationDuplicate(
+			AccountDataSourceRegistry databases,
+			JdbcTemplate directory,
+			JdbcTemplate shard,
+			ShardResolver shardResolver,
+			boolean emailExists,
+			boolean phoneExists) {
+		when(databases.directory()).thenReturn(directory);
+		when(databases.shard("shard-0")).thenReturn(shard);
+		when(shardResolver.resolve("KR")).thenReturn("shard-0");
+		doReturn(List.of()).when(directory).query(
+				anyString(), ArgumentMatchers.<RowMapper<PendingAccountRoute>>any(), any(Object[].class));
+		org.mockito.Mockito.doThrow(new org.springframework.dao.DuplicateKeyException("duplicate"))
+				.when(databases).inDirectoryTransaction(any());
+		when(shard.update(anyString(), any(Object[].class))).thenReturn(1);
+		when(directory.update(anyString(), any(Object[].class))).thenReturn(1);
+		when(directory.queryForObject(
+				anyString(), ArgumentMatchers.eq(Boolean.class), any(Object[].class)))
+				.thenReturn(emailExists, phoneExists);
+	}
+
 	@Test
 	void retryAfterInterruptedLocalRegistrationRefreshesActivationForPendingAccount() {
 		AccountDataSourceRegistry databases = mock(AccountDataSourceRegistry.class);
@@ -45,6 +167,7 @@ class JdbcAccountRepositoryTest {
 		AccountRecord account = new AccountRecord(
 				"provider-local", "provider@example.com", "+821012345678", "KR", "Company", "Address",
 				"PROVIDER_RECEPTIONIST", "LOCAL", "password-hash", null, null, null, null,
+				null, null,
 				java.time.Instant.now().minusSeconds(900));
 
 		when(databases.directory()).thenReturn(directory);

@@ -28,6 +28,6 @@ class SmtpActivationEmailSenderTest {
 		assertEquals("Activate your Provider Portal account", message.getValue().getSubject());
 		org.junit.jupiter.api.Assertions.assertTrue(
 				message.getValue().getText().contains(
-						"https://portal.example/activate?activationToken=abc_123-token"));
+						"https://portal.example/activate?token=abc_123-token"));
 	}
 }

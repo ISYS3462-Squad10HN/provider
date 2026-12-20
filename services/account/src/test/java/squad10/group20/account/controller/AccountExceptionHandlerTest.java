@@ -15,6 +15,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 
 import squad10.group20.account.service.AccountLockedException;
+import squad10.group20.account.service.AccountConflictException;
+import squad10.group20.account.service.ProviderProfileConflictException;
 import squad10.group20.account.service.InvalidCredentialsException;
 
 class AccountExceptionHandlerTest {
@@ -43,5 +45,25 @@ class AccountExceptionHandlerTest {
 		assertEquals(List.of(Map.of("field", "email", "message", "Invalid value")),
 				response.getProperties().get("errors"));
 		assertEquals("Invalid request", response.getDetail());
+	}
+
+	@Test
+	void duplicateRegistrationConflictIdentifiesOnlyTheConflictingField() {
+		var response = handler.conflict(new AccountConflictException("Email already exists", "email"));
+
+		assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+		assertEquals("Registration could not be completed", response.getBody().getDetail());
+		assertEquals(List.of(Map.of("field", "email")),
+				response.getBody().getProperties().get("errors"));
+	}
+
+	@Test
+	void duplicateProfileFieldReturnsProfileSpecificConflict() {
+		var response = handler.profileConflict(new ProviderProfileConflictException("phone"));
+
+		assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+		assertEquals("Profile could not be updated", response.getBody().getDetail());
+		assertEquals(List.of(Map.of("field", "phone")),
+				response.getBody().getProperties().get("errors"));
 	}
 }

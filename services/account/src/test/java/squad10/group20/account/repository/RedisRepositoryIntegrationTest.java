@@ -54,6 +54,18 @@ class RedisRepositoryIntegrationTest {
 	}
 
 	@Test
+	void limitsActivationResendsPerNormalizedEmail() {
+		String email = UUID.randomUUID() + "@example.com";
+
+		assertTrue(loginSecurity.allowActivationResend(email, 3, Duration.ofHours(1)));
+		assertTrue(loginSecurity.allowActivationResend(email, 3, Duration.ofHours(1)));
+		assertTrue(loginSecurity.allowActivationResend(email, 3, Duration.ofHours(1)));
+		assertFalse(loginSecurity.allowActivationResend(email, 3, Duration.ofHours(1)));
+		assertTrue(loginSecurity.allowActivationResend(
+				"other-" + email, 3, Duration.ofHours(1)));
+	}
+
+	@Test
 	void persistsAndAtomicallyRotatesRefreshSessions() {
 		String oldToken = UUID.randomUUID().toString();
 		String newToken = UUID.randomUUID().toString();

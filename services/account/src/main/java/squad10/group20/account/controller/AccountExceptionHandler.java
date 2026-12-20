@@ -6,6 +6,8 @@ import squad10.group20.account.service.CircuitOpenException;
 import squad10.group20.account.service.InvalidCredentialsException;
 import squad10.group20.account.service.AccountLockedException;
 import squad10.group20.account.service.FieldValidationException;
+import squad10.group20.account.service.CountryChangeCooldownException;
+import squad10.group20.account.service.ProviderProfileConflictException;
 
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
@@ -35,9 +37,30 @@ public class AccountExceptionHandler {
 	}
 
 	@ExceptionHandler(AccountConflictException.class)
-	public ResponseEntity<ProblemDetail> conflict() {
-		return ResponseEntity.status(HttpStatus.CONFLICT)
-				.body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Registration could not be completed"));
+	public ResponseEntity<ProblemDetail> conflict(AccountConflictException exception) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.CONFLICT, "Registration could not be completed");
+		if (exception.getField() != null) {
+			problem.setProperty("errors", List.of(Map.of("field", exception.getField())));
+		}
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+	}
+
+	@ExceptionHandler(ProviderProfileConflictException.class)
+	public ResponseEntity<ProblemDetail> profileConflict(ProviderProfileConflictException exception) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.CONFLICT, "Profile could not be updated");
+		problem.setProperty("errors", List.of(Map.of("field", exception.getField())));
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+	}
+
+	@ExceptionHandler(CountryChangeCooldownException.class)
+	public ResponseEntity<ProblemDetail> countryChangeCooldown(CountryChangeCooldownException exception) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.TOO_MANY_REQUESTS, exception.getMessage());
+		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+				.header(HttpHeaders.RETRY_AFTER, Long.toString(exception.retryAfterSeconds()))
+				.body(problem);
 	}
 
 	@ExceptionHandler({AccountUnavailableException.class, CircuitOpenException.class,

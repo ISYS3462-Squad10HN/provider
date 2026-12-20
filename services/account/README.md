@@ -43,10 +43,10 @@ Generate a valid 32-byte key and replace the placeholder:
 openssl rand -base64 32
 ```
 
-Spring imports this file for local runs. Compose reads it with `--env-file`; do not commit it. Set `ACCOUNT_ACTIVATION_URL` to the frontend route that reads the `activationToken` query parameter; it defaults to `http://localhost:5173/activate`. Set `ACCOUNT_MAIL_FROM` to a sender accepted by the SMTP provider.
-If SMTP delivery fails after registration, the account remains pending; the user can request another link through the resend endpoint.
+Spring imports this file for local runs. Compose reads it with `--env-file`; do not commit it. Set `ACCOUNT_ACTIVATION_URL` to the frontend route that reads the `token` query parameter; it defaults to `http://localhost:5173/activate`. Set `ACCOUNT_MAIL_FROM` to a sender accepted by the SMTP provider.
+If SMTP delivery fails after registration, the account remains pending and registration still returns `ACTIVATION_REQUIRED`; the user can request another link through the resend endpoint. Resends send at most three emails per normalized email address per hour. The response remains generic for pending, active, unknown, and rate-limited addresses.
 
-Redis persistence integration tests cover lockout, access-token revocation, and refresh-token rotation. Start the Compose Redis service, then run `mvn -f services/account/pom.xml -Dredis.integration=true test`.
+Redis persistence integration tests cover lockout, access-token revocation, refresh-token rotation, and the per-email activation resend limit. Start the Compose Redis service, then run `mvn -f services/account/pom.xml -Dredis.integration=true test`.
 
 ```sh
 docker compose --env-file services/account/.env -f services/account/compose.yaml up --build -d
@@ -67,12 +67,15 @@ Do not expose unauthenticated Redis or use sample credentials in production. Rem
 - OAuth authentication failures, including provider cancellation, redirect to `ACCOUNT_FRONTEND_CALLBACK` with the fixed `error=oauth_failed` value; provider error details are not forwarded.
 - A new provider identity receives `REGISTRATION_REQUIRED` with missing fields. Submit the ticket and missing fields to `POST /api/auth/sso/register`; use the provider's email when available.
 - `POST /api/auth/login` authenticates `LOCAL` accounts by email or international phone and password. Five failed attempts within 60 seconds lock the account for five minutes. Invalid and locked attempts share the same generic 401 response.
-- `POST /api/auth/register/local` creates a pending local account and emails a one-time activation link. Its response contains only `{"status":"ACTIVATION_REQUIRED"}`; the token is never returned by the API. The frontend activation page posts `{"activationToken":"..."}` from the link query string to `POST /api/auth/activate`.
+- `POST /api/auth/register/local` creates a pending local account and emails a one-time activation link. Its response contains only `{"status":"ACTIVATION_REQUIRED"}`; the token is never returned by the API. If SMTP delivery fails after account creation, it still returns `ACTIVATION_REQUIRED` so the user can use the resend flow. The email link uses the frontend's `token` query parameter; post its value as `{"activationToken":"..."}` to `POST /api/auth/activate`.
 - Local route, identifier, and activation records are reserved in one directory transaction. Shard persistence is separate; an interrupted pending registration can be retried after its recovery window.
-- `POST /api/auth/activation/resend` with `{"email":"..."}` replaces the pending account's token and sends a fresh 24-hour link. It returns `{"status":"ACTIVATION_EMAIL_SENT"}` for pending, active, and unknown addresses to avoid account enumeration.
+- `POST /api/auth/activation/resend` with `{"email":"..."}` replaces the pending account's token and sends a fresh 24-hour link, subject to a limit of three emails per normalized email address per hour. It returns `{"status":"ACTIVATION_EMAIL_SENT"}` for pending, active, unknown, and rate-limited addresses to avoid account enumeration.
 - `POST /api/auth/logout` revokes the refresh session identified by a valid refresh-token cookie even when the access token has expired or cannot be verified. A verified access token must belong to that refresh session and is revoked too; on success the cookie expires.
 - `POST /api/auth/refresh` rotates the refresh-token cookie and returns a new access token. Access tokens are encrypted JWE; refresh tokens are opaque, stored by hash in Redis, single-use, and never included in JSON responses. Login, authenticated SSO exchange, SSO registration, and refresh set the cookie.
 - `GET /api/providers/me` returns the authenticated provider's profile. Send the access JWE as `Authorization: Bearer <accessToken>`.
+- `GET /api/providers/me` also returns `category`, `logoUrl`, and `authMethod`; `category` and `logoUrl` are nullable and read-only.
+- `PUT /api/providers/me` updates only `companyName`, `phone`, and `address`. Duplicate phone numbers return `409` with `errors: [{ "field": "phone" }]`.
+- `PUT /api/providers/me/country` moves the account to the shard selected for its new country. Country changes have a two-month cooldown; early attempts return `429` and a `Retry-After` header.
 - Invalid login and registration requests return generic messages. Validation responses include `errors: [{field, message}]` without exposing whether an account exists.
 
 The refresh cookie is `refresh_token` with `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`, and `Max-Age` matching `ACCOUNT_REFRESH_TOKEN_TTL`. The access token remains in the JSON response and should be kept in memory and sent as a bearer token. Login body: `{"identifier":"user@example.com","password":"..."}`. Refresh has no JSON body; logout has no JSON body and requires the refresh cookie; its access-token header is optional, but a verified token must belong to the same session. Registration uses the SSO email when provided; otherwise, the request must include an email. SSO email values have no format validation. Phone must use `+` followed by 2–15 digits. Country must be an ISO 3166-1 alpha-2 code.
@@ -81,7 +84,7 @@ Browser requests from a separate frontend origin must include credentials (for e
 
 ## Sharding and routing
 
-`countryCode` (country of residence) is the shard key. Placement is explicit: JP uses `shard-0`, KR uses `shard-1`, and other supported countries use `shard-0`. The route directory stores the selected shard for later lookups. Existing account routes are unchanged. Changing shard topology or a provider's country requires an explicit migration.
+`countryCode` (country of residence) is the shard key. Placement is explicit: JP uses `shard-0`, KR uses `shard-1`, and other supported countries use `shard-0`. The route directory stores the selected shard for later lookups. Country changes move the account record and are subject to a two-month cooldown. Changing shard topology requires an explicit migration.
 
 The directory database enforces unique email, phone, and provider-subject identifiers. Redis caches hashed email/phone lookup keys; cache misses query the directory and then only the selected account shard. A route is never treated as authentication. Login circuit breakers protect both directory and shard database calls.
 

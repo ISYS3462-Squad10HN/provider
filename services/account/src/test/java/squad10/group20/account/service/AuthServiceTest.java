@@ -40,6 +40,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.mail.MailSendException;
 import squad10.group20.account.service.auth.AuthServiceImpl;
 import squad10.group20.account.service.auth.ActivationEmailSender;
 import squad10.group20.account.service.directory.AccountDirectoryService;
@@ -85,7 +86,7 @@ class AuthServiceTest {
 		AccountRecord account = new AccountRecord(
 				"provider-1", "provider@example.com", "+821012345678", "KR", "Company", "Address",
 				"PROVIDER_RECEPTIONIST", "SSO", null, "google", "google-subject",
-				"provider@example.com", "Provider", Instant.now());
+				"provider@example.com", "Provider", null, null, Instant.now());
 		when(directory.findAccountByIdentifier("EMAIL", "provider@example.com")).thenReturn(Optional.of(account));
 
 		assertThrows(InvalidCredentialsException.class,
@@ -122,7 +123,7 @@ class AuthServiceTest {
 		AccountRecord account = new AccountRecord(
 				"provider-3", "provider@example.com", "+821012345678", "KR", "Company", "Address",
 				"PROVIDER_RECEPTIONIST", "SSO", null, "google", "subject-3",
-				"provider@example.com", "Provider", Instant.now());
+				"provider@example.com", "Provider", null, null, Instant.now());
 		AuthResponse authResponse = new AuthResponse("access", "Bearer", Instant.now().plusSeconds(600));
 		IssuedAuthResult expected = new IssuedAuthResult(authResponse, "refresh");
 		when(tickets.get("ticket-3")).thenReturn(Optional.of(ticket));
@@ -173,7 +174,27 @@ class AuthServiceTest {
 	}
 
 	@Test
+	void localRegistrationRemainsActivationRequiredWhenEmailDeliveryFails() {
+		when(directory.createLocalAccount(any(), anyString(), anyString()))
+				.thenReturn(new AccountRoute("provider-local", "shard-0"));
+		when(passwordEncoder.encode("Password1!")).thenReturn("argon2-hash");
+		org.mockito.Mockito.doThrow(new MailSendException("SMTP unavailable"))
+				.when(activationEmails).sendActivationEmail(anyString(), anyString());
+
+		LocalRegistrationResponse response = service.registerLocal(new LocalRegistrationRequest(
+				"provider@example.com", "+821012345678", "KR", "Company", "Address",
+				"Password1!", "Password1!"));
+
+		assertEquals("ACTIVATION_REQUIRED", response.status());
+		verify(directory).createLocalAccount(any(), anyString(), anyString());
+		verify(activationEmails).sendActivationEmail(eq("provider@example.com"), anyString());
+	}
+
+	@Test
 	void resendReplacesPendingTokenAndEmailsTheNewToken() {
+		when(directory.hasPendingLocalAccount("provider@example.com")).thenReturn(true);
+		when(loginSecurity.allowActivationResend(
+				eq("provider@example.com"), eq(3), eq(java.time.Duration.ofHours(1)))).thenReturn(true);
 		when(directory.refreshLocalActivation(eq("provider@example.com"), anyString(), any())).thenReturn(true);
 
 		service.resendActivation(new ActivationResendRequest("Provider@Example.com"));
@@ -191,11 +212,39 @@ class AuthServiceTest {
 	}
 
 	@Test
+	void resendRemainsGenericWhenEmailDeliveryFails() {
+		when(directory.hasPendingLocalAccount("provider@example.com")).thenReturn(true);
+		when(loginSecurity.allowActivationResend(
+				eq("provider@example.com"), eq(3), eq(java.time.Duration.ofHours(1)))).thenReturn(true);
+		when(directory.refreshLocalActivation(eq("provider@example.com"), anyString(), any())).thenReturn(true);
+		org.mockito.Mockito.doThrow(new MailSendException("SMTP unavailable"))
+				.when(activationEmails).sendActivationEmail(anyString(), anyString());
+
+		service.resendActivation(new ActivationResendRequest("provider@example.com"));
+
+		verify(activationEmails).sendActivationEmail(eq("provider@example.com"), anyString());
+	}
+
+	@Test
 	void resendDoesNotRevealOrSendForNonPendingAccounts() {
-		when(directory.refreshLocalActivation(eq("unknown@example.com"), anyString(), any())).thenReturn(false);
+		when(directory.hasPendingLocalAccount("unknown@example.com")).thenReturn(false);
 
 		service.resendActivation(new ActivationResendRequest("unknown@example.com"));
 
+		verify(activationEmails, never()).sendActivationEmail(anyString(), anyString());
+		verify(loginSecurity, never()).allowActivationResend(
+				anyString(), org.mockito.ArgumentMatchers.anyInt(), any());
+	}
+
+	@Test
+	void resendDoesNotRotateTokenOrSendWhenRateLimited() {
+		when(directory.hasPendingLocalAccount("provider@example.com")).thenReturn(true);
+		when(loginSecurity.allowActivationResend(
+				eq("provider@example.com"), eq(3), eq(java.time.Duration.ofHours(1)))).thenReturn(false);
+
+		service.resendActivation(new ActivationResendRequest("provider@example.com"));
+
+		verify(directory, never()).refreshLocalActivation(anyString(), anyString(), any());
 		verify(activationEmails, never()).sendActivationEmail(anyString(), anyString());
 	}
 
@@ -203,7 +252,7 @@ class AuthServiceTest {
 	void fifthFailedLoginLocksAccount() {
 		AccountRecord account = new AccountRecord(
 				"provider-1", "provider@example.com", "+821012345678", "KR", "Company", "Address",
-				"PROVIDER_RECEPTIONIST", "LOCAL", "argon2-hash", null, null, null, null, Instant.now());
+				"PROVIDER_RECEPTIONIST", "LOCAL", "argon2-hash", null, null, null, null, null, null, Instant.now());
 		when(directory.findAccountByIdentifier("EMAIL", "provider@example.com"))
 				.thenReturn(Optional.of(account));
 		when(passwordEncoder.matches("Wrong1!", "argon2-hash")).thenReturn(false);

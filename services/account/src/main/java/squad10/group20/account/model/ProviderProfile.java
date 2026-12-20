@@ -7,5 +7,8 @@ public record ProviderProfile(
 		String phone,
 		String countryCode,
 		String address,
-		String role) {
+		String role,
+		String category,
+		String logoUrl,
+		String authMethod) {
 }

@@ -27,5 +27,11 @@ public interface AccountDirectoryService {
 
 	boolean refreshLocalActivation(String email, String activationTokenHash, Instant expiresAt);
 
+	boolean hasPendingLocalAccount(String email);
+
+	void updateProfile(String providerId, String companyName, String phone, String address);
+
+	void changeCountry(String providerId, String countryCode);
+
 	void cacheRoute(String identifierType, String identifier, AccountRoute route);
 }

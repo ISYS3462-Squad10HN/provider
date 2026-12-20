@@ -1,6 +1,10 @@
 package squad10.group20.account.repository;
 
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -12,6 +16,7 @@ public class RedisLoginSecurityRepository implements LoginSecurityRepository {
 	private static final String FAILURE_PREFIX = "account:login-failures:";
 	private static final String LOCK_PREFIX = "account:login-lock:";
 	private static final String ACCESS_PREFIX = "account:revoked-access:";
+	private static final String ACTIVATION_RESEND_PREFIX = "account:activation-resend:";
 	private static final DefaultRedisScript<Long> FAILURE_SCRIPT = new DefaultRedisScript<>("""
 			local count = redis.call('INCR', KEYS[1])
 			if count == 1 then
@@ -23,6 +28,17 @@ public class RedisLoginSecurityRepository implements LoginSecurityRepository {
 			  return 1
 			end
 			return 0
+			""", Long.class);
+	private static final DefaultRedisScript<Long> ACTIVATION_RESEND_SCRIPT = new DefaultRedisScript<>("""
+			local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+			if count >= tonumber(ARGV[1]) then
+			  return 0
+			end
+			count = redis.call('INCR', KEYS[1])
+			if count == 1 then
+			  redis.call('EXPIRE', KEYS[1], ARGV[2])
+			end
+			return 1
 			""", Long.class);
 
 	private final StringRedisTemplate redis;
@@ -46,6 +62,16 @@ public class RedisLoginSecurityRepository implements LoginSecurityRepository {
 	}
 
 	@Override
+	public boolean allowActivationResend(String normalizedEmail, int limit, Duration window) {
+		Long allowed = redis.execute(
+				ACTIVATION_RESEND_SCRIPT,
+				List.of(ACTIVATION_RESEND_PREFIX + digest(normalizedEmail)),
+				Integer.toString(limit),
+				Long.toString(window.getSeconds()));
+		return Long.valueOf(1).equals(allowed);
+	}
+
+	@Override
 	public void clearFailures(String providerId) {
 		redis.delete(List.of(FAILURE_PREFIX + providerId, LOCK_PREFIX + providerId));
 	}
@@ -58,6 +84,15 @@ public class RedisLoginSecurityRepository implements LoginSecurityRepository {
 	@Override
 	public boolean isAccessTokenRevoked(String tokenId) {
 		return Boolean.TRUE.equals(redis.hasKey(ACCESS_PREFIX + tokenId));
+	}
+
+	private static String digest(String value) {
+		try {
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+					.digest(value.getBytes(StandardCharsets.UTF_8)));
+		} catch (NoSuchAlgorithmException exception) {
+			throw new IllegalStateException("SHA-256 is required by the Java runtime", exception);
+		}
 	}
 
 }
