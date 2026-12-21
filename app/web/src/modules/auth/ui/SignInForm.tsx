@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
+import { isUnavailable } from '@/shared/http/httpClient'
 import { Alert, BrandLockup, Button, TextField, buttonClassName } from '@/shared/ui'
 import { signInErrorMessage, useSignIn } from '../hooks/useSignIn'
 import { authService } from '../services/authService'
@@ -111,8 +112,9 @@ export function SignInForm() {
           required
         />
 
+        {/* S-02: what was typed stays, so trying again is one press. */}
         <Button type="submit" variant="accent" busy={signIn.isPending}>
-          Sign in
+          {signIn.isError && isUnavailable(signIn.error) ? 'Try again' : 'Sign in'}
         </Button>
 
         <div className={styles.divider} role="separator">

@@ -12,6 +12,11 @@
  * Loading and error states: sessionStorage.setItem('mock-latency', '4000') slows every answer;
  * sessionStorage.setItem('mock-fail', '/providers/me') makes the profile fail to load.
  * sessionStorage.setItem('mock-fail', '/providers/me/logo') makes the logo upload fail after the fields save.
+ * Service down (S-02): sessionStorage.setItem('mock-down', '/auth/login') or ('mock-down', '/bookings') answers
+ * 503 for every address starting with it.
+ * Session ran out (S-03): while signed in, run sessionStorage.removeItem('mock-api-signed-in'), then click on.
+ * Google sign-in goes to /dev/google, which stands in for Google: a known account, or a new one for F-05.
+ * A new account with phone +81 90 0000 0000 gets "already used" (409).
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
@@ -945,6 +950,87 @@ function partnerRoutes(method: string, path: string): Reply | null {
   return null
 }
 
+// ---- Google sign-in (F-05). /dev/google makes tickets: mock-known-…, mock-new-…, mock-noemail-… ----
+// Kept in sessionStorage, so a used ticket stays used after a reload (as in the account service).
+const usedTickets = {
+  list: (): string[] => JSON.parse(sessionStorage.getItem('mock-sso-used') ?? '[]'),
+  has: (ticket: string) => usedTickets.list().includes(ticket),
+  add: (ticket: string) =>
+    sessionStorage.setItem('mock-sso-used', JSON.stringify([...usedTickets.list(), ticket])),
+}
+const ssoTokens = () => ({
+  accessToken: 'mock-token',
+  refreshToken: 'mock-refresh',
+  tokenType: 'Bearer',
+  accessTokenExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+})
+
+function ssoExchange(body: unknown): Reply {
+  const { ticket } = body as { ticket: string }
+  if (usedTickets.has(ticket)) return new Reply(401, { detail: 'Invalid credentials' })
+  if (ticket.startsWith('mock-known-')) {
+    usedTickets.add(ticket)
+    sessionStorage.setItem(SESSION_KEY, '1')
+    return new Reply(200, { status: 'AUTHENTICATED', tokens: ssoTokens() })
+  }
+  const noEmail = ticket.startsWith('mock-noemail-')
+  if (!noEmail && !ticket.startsWith('mock-new-'))
+    return new Reply(401, { detail: 'Invalid credentials' })
+  return new Reply(200, {
+    status: 'REGISTRATION_REQUIRED',
+    ticket,
+    missingFields: [
+      ...(noEmail ? ['email'] : []),
+      'phone',
+      'countryCode',
+      'companyName',
+      'address',
+    ],
+    email: noEmail ? null : 'aiko.tanaka@gmail.com',
+    name: 'Aiko Tanaka',
+    provider: 'google',
+  })
+}
+
+function ssoRegister(body: unknown): Reply {
+  const r = body as {
+    ticket: string
+    email?: string
+    phone: string
+    countryCode: string
+    companyName: string
+    address: string
+  }
+  const known = r.ticket.startsWith('mock-new-') || r.ticket.startsWith('mock-noemail-')
+  if (!known || usedTickets.has(r.ticket)) return new Reply(401, { detail: 'Invalid credentials' })
+  if (!/^\+[1-9][0-9]{1,14}$/.test(r.phone))
+    return new Reply(400, {
+      detail: 'Invalid request',
+      errors: [{ field: 'phone', message: 'Invalid value' }],
+    })
+  if (r.phone === '+819000000000')
+    return new Reply(409, { detail: 'Registration could not be completed' })
+  usedTickets.add(r.ticket)
+  const dial = callingCodes
+    .map((c) => c.code)
+    .filter((code) => r.phone.startsWith(code))
+    .sort((a, b) => b.length - a.length)[0]
+  Object.assign(profile, {
+    id: 'prov-google-new',
+    companyName: r.companyName,
+    category: null,
+    email: r.email ?? 'aiko.tanaka@gmail.com',
+    dialCode: dial,
+    phoneNumber: r.phone.slice(dial.length),
+    address: r.address,
+    countryCode: r.countryCode,
+    logoUrl: null,
+    authMethod: 'GOOGLE',
+  })
+  sessionStorage.setItem(SESSION_KEY, '1')
+  return new Reply(200, ssoTokens())
+}
+
 class Reply {
   readonly status: number
   readonly body: unknown
@@ -978,6 +1064,8 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     return new Reply(204)
   }
   if (method === 'GET' && path === '/auth/countries') return new Reply(200, countryList)
+  if (method === 'POST' && path === '/auth/sso/exchange') return ssoExchange(body)
+  if (method === 'POST' && path === '/auth/sso/register') return ssoRegister(body)
   if (!signedIn) return new Reply(401)
 
   if (method === 'GET' && path === '/branches')
@@ -1195,7 +1283,13 @@ export function installMockApi() {
     const latency = Number(sessionStorage.getItem('mock-latency')) || LATENCY_MS
     await new Promise((resolve) => setTimeout(resolve, latency))
 
-    const reply = route(method, url.pathname.slice(API_BASE.length), url.searchParams, body)
+    const path = url.pathname.slice(API_BASE.length)
+    // sessionStorage 'mock-down' (an address start) answers 503, as when a service or its breaker is down.
+    const down = sessionStorage.getItem('mock-down')
+    const reply =
+      down && path.startsWith(down)
+        ? new Reply(503, { detail: 'Service temporarily unavailable' })
+        : route(method, path, url.searchParams, body)
     return reply.body === undefined || reply.status === 204
       ? new Response(null, { status: reply.status })
       : new Response(JSON.stringify(reply.body), {

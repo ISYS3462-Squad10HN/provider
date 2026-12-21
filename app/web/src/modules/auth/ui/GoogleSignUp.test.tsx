@@ -1,0 +1,189 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HttpError } from '@/shared/http/httpClient'
+import { useSessionStore } from '@/shared/stores/sessionStore'
+import { authService, type SsoExchange } from '../services/authService'
+import { CompleteSignUpForm } from './CompleteSignUpForm'
+import { GoogleCallback } from './GoogleCallback'
+
+afterEach(cleanup)
+
+const newProvider = (email: string | null): SsoExchange => ({
+  status: 'REGISTRATION_REQUIRED',
+  ticket: 't-1',
+  email,
+  name: 'Aiko Tanaka',
+  missingFields: [
+    ...(email ? [] : (['email'] as const)),
+    'phone',
+    'countryCode',
+    'companyName',
+    'address',
+  ],
+})
+
+function renderAt(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/auth/callback" element={<GoogleCallback />} />
+          <Route path="/register/complete" element={<CompleteSignUpForm />} />
+          <Route path="/bookings" element={<p>bookings page</p>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+async function fillIn() {
+  fireEvent.change(await screen.findByLabelText(/Company name/), {
+    target: { value: 'Tanaka Inn' },
+  })
+  const country = screen.getByLabelText(/Country of residence/)
+  await screen.findByRole('option', { name: 'Japan' })
+  fireEvent.change(country, { target: { value: 'JP' } })
+  fireEvent.change(screen.getByLabelText(/Address/), { target: { value: '1-2-3 Namba, Osaka' } })
+  fireEvent.change(screen.getByLabelText(/Number/), { target: { value: '090 1234 5678' } })
+}
+
+beforeEach(() => {
+  vi.spyOn(authService, 'countries').mockResolvedValue([
+    { code: 'JP', name: 'Japan' },
+    { code: 'KR', name: 'South Korea' },
+  ])
+  vi.spyOn(authService, 'me').mockResolvedValue({
+    id: 'p-9',
+    email: 'aiko.tanaka@gmail.com',
+    companyName: 'Tanaka Inn',
+  })
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  useSessionStore.getState().signOut()
+})
+
+describe('Google callback', () => {
+  it('signs a known provider in and opens Bookings', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue({
+      status: 'AUTHENTICATED',
+      tokens: { accessToken: 'jwe-1' },
+    })
+    renderAt('/auth/callback?ticket=t-0')
+    expect(await screen.findByText('bookings page')).toBeTruthy()
+    expect(useSessionStore.getState()).toMatchObject({
+      accessToken: 'jwe-1',
+      provider: { id: 'p-9' },
+    })
+  })
+
+  it('sends a new provider to F-05', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
+    renderAt('/auth/callback?ticket=t-1')
+    expect(
+      await screen.findByRole('heading', { name: 'Finish setting up your account' }),
+    ).toBeTruthy()
+  })
+
+  it('offers Google again when the ticket is old or used', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockRejectedValue(new HttpError(401, null))
+    renderAt('/auth/callback?ticket=t-old')
+    expect(
+      await screen.findByRole('heading', { name: 'This sign-in link doesn’t work any more' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toBeTruthy()
+  })
+})
+
+describe('F-05 finish Google sign-up', () => {
+  it('shows the Google email read-only, asks only for the rest, and arrives signed in on Bookings', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
+    const register = vi
+      .spyOn(authService, 'ssoRegister')
+      .mockResolvedValue({ accessToken: 'jwe-2' })
+    renderAt('/register/complete?ticket=t-1')
+
+    expect(await screen.findByText('aiko.tanaka@gmail.com')).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: /Email/ })).toBeNull()
+    await fillIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+
+    expect(await screen.findByText('bookings page')).toBeTruthy()
+    expect(register).toHaveBeenCalledWith({
+      ticket: 't-1',
+      phone: '+819012345678',
+      countryCode: 'JP',
+      companyName: 'Tanaka Inn',
+      address: '1-2-3 Namba, Osaka',
+    })
+    expect(useSessionStore.getState().accessToken).toBe('jwe-2')
+  })
+
+  it('keeps the new account when only the sign-in after it fails, and retries just that', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
+    const register = vi
+      .spyOn(authService, 'ssoRegister')
+      .mockResolvedValue({ accessToken: 'jwe-2' })
+    const me = vi.mocked(authService.me)
+    const profile = await me()
+    me.mockClear()
+    me.mockRejectedValueOnce(new HttpError(503, null)).mockResolvedValueOnce(profile)
+    renderAt('/register/complete?ticket=t-1')
+
+    await fillIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+
+    expect(await screen.findByRole('heading', { name: 'Your account is ready' })).toBeTruthy()
+    expect(screen.getByText('We couldn’t sign you in yet. Try again in a minute.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText('bookings page')).toBeTruthy()
+    expect(register).toHaveBeenCalledTimes(1)
+    expect(me).toHaveBeenCalledTimes(2)
+    expect(useSessionStore.getState().provider?.id).toBe(profile.id)
+  })
+
+  it('asks for an email when Google gave none', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider(null))
+    renderAt('/register/complete?ticket=t-1')
+    expect(await screen.findByRole('textbox', { name: /Email/ })).toBeTruthy()
+  })
+
+  it('keeps what was typed when the phone or email is already used', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
+    vi.spyOn(authService, 'ssoRegister').mockRejectedValue(new HttpError(409, null))
+    renderAt('/register/complete?ticket=t-1')
+    await fillIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+
+    expect(
+      await screen.findByText(/Another account already uses this phone number or email/),
+    ).toBeTruthy()
+    expect((screen.getByLabelText(/Company name/) as HTMLInputElement).value).toBe('Tanaka Inn')
+  })
+
+  it('shows the service’s field errors on the fields', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
+    vi.spyOn(authService, 'ssoRegister').mockRejectedValue(
+      new HttpError(400, { errors: [{ field: 'phone', message: 'Invalid value' }] }),
+    )
+    renderAt('/register/complete?ticket=t-1')
+    await fillIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+    expect(await screen.findByText('Check the phone number and its calling code.')).toBeTruthy()
+  })
+
+  it('offers Google again when the ticket runs out while the form is open', async () => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
+    vi.spyOn(authService, 'ssoRegister').mockRejectedValue(new HttpError(401, null))
+    renderAt('/register/complete?ticket=t-1')
+    await fillIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+    expect(
+      await screen.findByRole('heading', { name: 'This sign-in link doesn’t work any more' }),
+    ).toBeTruthy()
+  })
+})

@@ -11,14 +11,17 @@ interface PageMessageProps {
    * went wrong or didn't happen is black.
    */
   action?: ReactNode
+  /** 2 when the message sits inside a page that already has its own title (e.g. a list that can't load). */
+  level?: 1 | 2
 }
 
 /** A whole page that says one thing: payment result, email sent, page not found, signed out. */
-export function PageMessage({ picture, title, children, action }: PageMessageProps) {
+export function PageMessage({ picture, title, children, action, level = 1 }: PageMessageProps) {
+  const Heading = level === 1 ? 'h1' : 'h2'
   return (
     <div className={styles.message}>
       {picture}
-      <h1 className={styles.title}>{title}</h1>
+      <Heading className={styles.title}>{title}</Heading>
       {children ? <div className={styles.text}>{children}</div> : null}
       {action ? <div className={styles.action}>{action}</div> : null}
     </div>
