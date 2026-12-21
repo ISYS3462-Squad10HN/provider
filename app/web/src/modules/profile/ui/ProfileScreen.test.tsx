@@ -122,3 +122,30 @@ describe('W-09 Save and move: every step acts for the provider the form was open
     await waitFor(() => expect(sent).toContain('POST /api/providers/me/country'))
   })
 })
+
+describe('W-09 Save: a busy server is not shown as a problem with the details', () => {
+  for (const status of [429, 503]) {
+    it(`asks to try again when the save gets ${status}`, async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (url.includes('/auth/countries')) return json(countries)
+          if (url.endsWith('/providers/me') && init?.method === 'PUT')
+            return new Response(JSON.stringify({ message: 'Too many requests' }), {
+              status,
+              headers: { 'content-type': 'application/json' },
+            })
+          return json(sakura)
+        }),
+      )
+      renderProfile()
+      fireEvent.change(await screen.findByLabelText(/Company name/), {
+        target: { value: 'Sakura Stay Namba' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+      expect(await screen.findByText(/busy or not responding/)).toBeTruthy()
+      expect(screen.queryByText('Too many requests')).toBeNull()
+    })
+  }
+})

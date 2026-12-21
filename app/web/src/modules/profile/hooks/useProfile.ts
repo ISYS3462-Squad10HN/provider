@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fieldErrors, HttpError, signedInProviderId as signedInId } from '@/shared/http/httpClient'
-import { isFinalAnswer } from '@/shared/http/temporary'
+import { isFinalAnswer, isTemporary } from '@/shared/http/temporary'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { profileService, type Profile, type ProfileUpdate } from '../services/profileService'
 import { shrinkLogo } from './shrinkLogo'
@@ -41,8 +41,8 @@ export function useCountries() {
 function saveMessage(error: unknown) {
   if (error instanceof HttpError) {
     if (error.status === 413) return 'The logo is too large. It can be up to 5 MB.'
-    if (error.status >= 500)
-      return 'The account service is not responding. Your changes are still here; try again.'
+    if (isTemporary(error))
+      return 'The account service is busy or not responding. Your changes are still here; try again in a minute.'
     return error.message
   }
   return 'Could not reach the server. Your changes are still here; check your connection and try again.'
