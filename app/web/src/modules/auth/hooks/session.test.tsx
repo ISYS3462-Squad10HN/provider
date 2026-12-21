@@ -106,6 +106,15 @@ describe('session after a reload, when the account service has a brief outage', 
     expect(useSessionStore.getState()).toMatchObject({ accessToken: 'jwe-2', provider: me })
   })
 
+  it('says the service is unavailable, not signed out, when the refresh is rate-limited (429)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({}, 429)))
+    const { result } = renderHook(() => useRestoreSession(), { wrapper })
+
+    await waitFor(() => expect(result.current.unavailable).toBe(true))
+    expect(result.current.signedIn).toBe(false)
+    expect(useSessionStore.getState().expired).toBe(false)
+  })
+
   it('says the service is unavailable, not signed out, when the refresh itself fails briefly', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     const { result } = renderHook(() => useRestoreSession(), { wrapper })

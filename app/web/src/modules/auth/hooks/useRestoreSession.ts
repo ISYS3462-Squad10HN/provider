@@ -1,15 +1,12 @@
 import { useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { HttpError } from '@/shared/http/httpClient'
+import { isFinalAnswer } from '@/shared/http/temporary'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService } from '../services/authService'
 
-/** A refused refresh or lookup (4xx) is an answer: not signed in. Anything else is a brief failure. */
-const isAnswer = (error: unknown) => error instanceof HttpError && error.status < 500
-
 /**
  * Tries the refresh cookie once when there is no token in memory (e.g. after a reload), then asks who the token
- * belongs to. Only a refused refresh or lookup means signed out. A brief failure (network, 5xx) is not: the page
+ * belongs to. Only a refused refresh or lookup means signed out. A brief failure (network, 5xx, 408/425/429) is not: the page
  * says so (`unavailable`) and `retry` tries again. A token the refresh already gave is kept, so a retry repeats
  * only the lookup that failed (work/BUGS.md 3, 6, 9).
  */
@@ -33,7 +30,7 @@ export function useRestoreSession() {
         restored.current = null
         return true
       } catch (error) {
-        if (!isAnswer(error)) throw error
+        if (!isFinalAnswer(error)) throw error
         restored.current = null
         useSessionStore.getState().signOut()
         return false
