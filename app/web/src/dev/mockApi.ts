@@ -546,7 +546,8 @@ const roomSeeds: RoomSeed[] = [
     'dp-long-stay',
   ],
   [0, 'Bunk room', 'BUNK_BED', 6, 4, 3600, ['FREE_WIFI', 'KITCHEN'], null],
-  [1, 'Japanese-style room', 'TWIN_BED', 8, 3, 15800, ['FREE_WIFI'], null],
+  // Saved before single and twin were split: keeps the contract's combined type (PR #145 review).
+  [1, 'Japanese-style room', 'SINGLE_TWIN_BED', 8, 3, 15800, ['FREE_WIFI'], null],
   [1, 'Garden suite', 'DOUBLE_BED', 2, 3, 42000, ['FREE_WIFI', 'KITCHEN'], 'dp-winter'],
   [2, 'Standard double', 'DOUBLE_BED', 12, 2, 103000, ['FREE_WIFI', 'WASHING_MACHINE'], null],
   [2, 'Executive king', 'DOUBLE_BED', 4, 2, 189000, ['FREE_WIFI'], 'dp-winter'],
@@ -1163,7 +1164,7 @@ function madeUpProvider(name: string, cityId: string, countryCode: CountryCode):
     'WASHING_MACHINE',
     'PETS_ALLOWED',
   ]
-  const types: Room['type'][] = ['DOUBLE_BED', 'TWIN_BED', 'BUNK_BED', 'SINGLE_BED']
+  const types = ['DOUBLE_BED', 'TWIN_BED', 'BUNK_BED', 'SINGLE_BED'] as const
   const roomCount = 1 + (seed % 3)
   const rooms = Array.from({ length: roomCount }, (_, i) => {
     const type = types[(seed + i) % types.length]
@@ -1292,11 +1293,17 @@ const stayFrom = (params: URLSearchParams): Stay => ({
 
 const flat = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
+// A room still on the combined SINGLE_TWIN_BED matches a search for single or for twin beds.
+const sameBed = (type: Room['type'], wanted: string) =>
+  type === wanted ||
+  (type === 'SINGLE_TWIN_BED' && (wanted === 'SINGLE_BED' || wanted === 'TWIN_BED'))
+
 const typeWords: Record<Room['type'], string> = {
   SINGLE_BED: 'single bed',
   TWIN_BED: 'twin beds',
   DOUBLE_BED: 'double bed',
   BUNK_BED: 'bunk bed',
+  SINGLE_TWIN_BED: 'single twin beds',
 }
 const amenityWords: Record<Room['amenities'][number], string> = {
   FREE_WIFI: 'free wifi',
@@ -1339,7 +1346,7 @@ function matchScore(provider: SearchProvider, params: URLSearchParams): number |
   return (
     words.filter((word) => text.includes(word)).length +
     (wanted.categories.includes(provider.category) ? 1 : 0) +
-    wanted.roomTypes.filter((t) => types.includes(t as Room['type'])).length +
+    wanted.roomTypes.filter((t) => types.some((type) => sameBed(type, t))).length +
     wanted.amenities.filter((a) => amenities.includes(a as Room['amenities'][number])).length
   )
 }

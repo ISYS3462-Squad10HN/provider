@@ -4,9 +4,10 @@ import { httpClient, type Page } from '@/shared/http/httpClient'
 /**
  * PP's own room types: single and twin are separate (Minh, 19 Dec). The CP–PP contract and the M1 data model have
  * one SINGLE_TWIN_BED; the Catalogue service sends both as SINGLE_TWIN_BED to CP, and a CP search for
- * SINGLE_TWIN_BED matches both (OPEN_POINTS F41).
+ * SINGLE_TWIN_BED matches both (OPEN_POINTS F41). Rooms saved before the split still have SINGLE_TWIN_BED: it is
+ * read, shown and saved back as it is until the provider picks one of the new types (no migration agreed yet).
  */
-export type RoomType = 'SINGLE_BED' | 'TWIN_BED' | 'DOUBLE_BED' | 'BUNK_BED'
+export type RoomType = 'SINGLE_BED' | 'TWIN_BED' | 'DOUBLE_BED' | 'BUNK_BED' | 'SINGLE_TWIN_BED'
 
 /** The 7 amenities of the data model. The CP contract lists the first 4 so far. */
 export type Amenity =

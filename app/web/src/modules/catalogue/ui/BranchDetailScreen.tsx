@@ -25,9 +25,8 @@ import { useArchiveRoom, useBranch, useBranchRooms } from '../hooks/useBranches'
 import type { RoomSummary } from '../services/catalogueService'
 import { BranchDialog } from './BranchDialog'
 import styles from './BranchDetailScreen.module.css'
-import { amenities, bedTypes, countries } from './options'
+import { amenities, bedTypeLabel, countries } from './options'
 
-const bedLabel = (type: RoomSummary['type']) => bedTypes.find((b) => b.value === type)?.label
 const amenityLabel = (value: string) => amenities.find((a) => a.value === value)?.label ?? value
 
 /** W-04: one branch and its rooms (PP-ROOM-S02, S03), with archive (S04) and edit branch (D-07). */
@@ -126,7 +125,7 @@ export function BranchDetailScreen() {
               <span className={styles.notShared}>Not shared</span>
             ) : null}
             <span className={styles.sub}>
-              {bedLabel(r.type)}, up to {plural(r.maxGuests, 'guest')}
+              {bedTypeLabel(r.type)}, up to {plural(r.maxGuests, 'guest')}
             </span>
           </span>
         </span>
