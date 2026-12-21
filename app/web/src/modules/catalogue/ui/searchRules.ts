@@ -12,6 +12,9 @@ import type {
 /** The contract's limit for the search term (RoomSearchRequest q). */
 export const TERM_MAX = 128
 
+/** Longest stay one search covers: 30 nights, check-out night not counted (CP–PP decision #22, 20 Dec). */
+export const NIGHTS_MAX = 30
+
 /** The form as typed: numbers stay text until they pass the checks. */
 export interface SearchDraft {
   q: string
@@ -39,6 +42,15 @@ export function isoDay(date: Date) {
 export function addDays(day: string, days: number) {
   const [y, m, d] = day.split('-').map(Number)
   return isoDay(new Date(y, m - 1, d + days))
+}
+
+/** Nights between two yyyy-mm-dd days (counted in UTC, so a daylight-saving change can't shift it). */
+export function nightsBetween(checkIn: string, checkOut: string) {
+  const utc = (day: string) => {
+    const [y, m, d] = day.split('-').map(Number)
+    return Date.UTC(y, m - 1, d)
+  }
+  return Math.round((utc(checkOut) - utc(checkIn)) / 86_400_000)
 }
 
 const CATEGORY_VALUES: ProviderCategory[] = ['RESORT', 'HOTEL', 'MOTEL_HOSTEL', 'HOMESTAY']
@@ -117,6 +129,8 @@ export function validateSearch(draft: SearchDraft, today: string): SearchErrors 
   if (!isDay(draft.checkOut)) errors.checkOut = 'Choose a check-out date.'
   else if (isDay(draft.checkIn) && draft.checkOut <= draft.checkIn)
     errors.checkOut = 'Check-out must be after check-in.'
+  else if (isDay(draft.checkIn) && nightsBetween(draft.checkIn, draft.checkOut) > NIGHTS_MAX)
+    errors.checkOut = `Search up to ${NIGHTS_MAX} nights at a time.`
 
   const adults = wholeNumber(draft.adults)
   const children = wholeNumber(draft.children)

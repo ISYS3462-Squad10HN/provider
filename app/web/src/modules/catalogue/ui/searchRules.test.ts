@@ -4,6 +4,7 @@ import {
   draftFromParams,
   draftToParams,
   emptyDraft,
+  nightsBetween,
   searchSummary,
   toQuery,
   validateSearch,
@@ -48,6 +49,15 @@ describe('room search rules', () => {
     expect(
       validateSearch(draft({ checkIn: '2027-01-12', checkOut: '2027-01-12' }), today).checkOut,
     ).toBe('Check-out must be after check-in.')
+    // 30 nights is the most one search covers; the check-out night doesn't count.
+    expect(
+      validateSearch(draft({ checkIn: '2027-01-12', checkOut: '2027-02-11' }), today).checkOut,
+    ).toBeUndefined()
+    expect(
+      validateSearch(draft({ checkIn: '2027-01-12', checkOut: '2027-02-12' }), today).checkOut,
+    ).toBe('Search up to 30 nights at a time.')
+    // Across the end of daylight saving (Europe/US): still counted as whole nights.
+    expect(nightsBetween('2027-10-20', '2027-11-19')).toBe(30)
     expect(validateSearch(draft({ adults: '0' }), today).adults).toBe('At least 1 adult.')
     expect(validateSearch(draft({ children: '-1' }), today).children).toBe('Enter 0 or more.')
     expect(validateSearch(draft({ rooms: '3' }), today).rooms).toBe('More rooms than guests.')

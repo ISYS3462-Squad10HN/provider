@@ -5,7 +5,9 @@ import type { CityGroup } from '../hooks/useRoomSearch'
 import { amenities, bedTypes, categories } from './options'
 import styles from './RoomSearchForm.module.css'
 import {
+  addDays,
   filterCount,
+  NIGHTS_MAX,
   searchSummary,
   validateSearch,
   type SearchDraft,
@@ -139,6 +141,7 @@ export function RoomSearchForm({
             label="Check-out"
             required
             min={draft.checkIn || today}
+            max={draft.checkIn ? addDays(draft.checkIn, NIGHTS_MAX) : undefined}
             value={draft.checkOut}
             error={errors.checkOut}
             onChange={(e) => set('checkOut', e.target.value)}
