@@ -14,7 +14,8 @@ const paths: Record<NavIconName, string> = {
   profile: 'M12 4a3.75 3.75 0 1 1 0 7.5A3.75 3.75 0 0 1 12 4ZM4.5 20a7.5 7.5 0 0 1 15 0',
   partner:
     'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18ZM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
-  signOut: 'M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 8l-4 4 4 4M6 12h10',
+  // The door only; the arrow is drawn on its own so it can step out on hover (round 27 1B).
+  signOut: 'M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14',
 }
 
 /** Line icon beside a top-bar tab (22px) or an account menu item (20px). */
@@ -32,6 +33,7 @@ export function NavIcon({ name, size = 22 }: { name: NavIconName; size?: number 
       aria-hidden="true"
     >
       <path d={paths[name]} />
+      {name === 'signOut' ? <path data-part="arrow" d="M10 8l-4 4 4 4M6 12h10" /> : null}
     </svg>
   )
 }

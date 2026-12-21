@@ -1,0 +1,134 @@
+/* The same centred column, sections and save bar as the room form (DESIGN.md §8.14). */
+.column {
+  max-width: var(--form-max);
+  margin: 0 auto;
+}
+
+.form {
+  display: grid;
+  padding-bottom: 6rem; /* room for the save bar */
+}
+
+.section {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.section:first-of-type {
+  padding-top: var(--space-2);
+}
+
+.section:last-of-type {
+  border-bottom: 0;
+}
+
+.section h2 {
+  font-size: var(--type-h3);
+  letter-spacing: -0.01em;
+}
+
+.card {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: var(--space-4) var(--space-5);
+  align-items: start;
+}
+
+.hint {
+  font-size: var(--type-caption);
+  color: var(--sumi-2);
+}
+
+.label {
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+}
+
+.star {
+  color: var(--error-text);
+}
+
+/* Calling code + number on one line; the legend is the field label. */
+.phone {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.phone legend {
+  float: left; /* lets the grid lay out the legend like a normal row */
+  grid-column: 1 / -1;
+  margin-bottom: var(--space-1);
+  padding: 0;
+}
+
+/* The inner label rows are for screen readers only; the legend says "Phone" once for both boxes. Hiding the
+   whole first row (not just the label) keeps both boxes at the same height. */
+.phone > div > :first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.saveBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.saveInner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: calc(var(--form-max) + 2 * var(--page-pad-x));
+  margin: 0 auto;
+  padding: var(--space-4) var(--page-pad-x);
+}
+
+.saveInner > :last-child {
+  margin-left: auto;
+}
+
+.saveState {
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .grid,
+  .phone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .saveState {
+    display: none;
+  }
+
+  .saveInner > :last-child {
+    flex: 1;
+    max-width: 12rem;
+  }
+}

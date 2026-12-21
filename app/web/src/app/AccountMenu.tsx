@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { NavLink } from 'react-router'
+import { initials } from '@/shared/format'
 import styles from './AccountMenu.module.css'
 import { accountItems } from './navigation'
 import { NavIcon } from './NavIcon'
@@ -7,20 +8,13 @@ import { NavIcon } from './NavIcon'
 interface AccountMenuProps {
   company: string
   email: string
+  /** The provider's logo; the circle shows initials when there is none. */
+  logoUrl?: string | null
   onSignOut: () => void
 }
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter((word) => /^[\p{L}\p{N}]/u.test(word))
-    .slice(0, 2)
-    .map((word) => word[0].toUpperCase())
-    .join('')
-}
-
-/** Initials button in the top bar; opens company, email, Profile, Partner network and Sign out. */
-export function AccountMenu({ company, email, onSignOut }: AccountMenuProps) {
+/** Logo (or initials) button in the top bar; opens company, email, Profile, Partner network and Sign out. */
+export function AccountMenu({ company, email, logoUrl, onSignOut }: AccountMenuProps) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -56,7 +50,7 @@ export function AccountMenu({ company, email, onSignOut }: AccountMenuProps) {
         aria-label={`Account: ${company}`}
         onClick={() => setOpen((o) => !o)}
       >
-        {initials(company)}
+        {logoUrl ? <img src={logoUrl} alt="" /> : initials(company)}
       </button>
       {open ? (
         <div id={menuId} className={styles.menu}>

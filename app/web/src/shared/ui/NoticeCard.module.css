@@ -60,3 +60,9 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* The same hover as every link that is the action: darker indigo, thicker underline. */
+.action a:hover {
+  color: var(--brand-hover);
+  text-decoration-thickness: 2px;
+}

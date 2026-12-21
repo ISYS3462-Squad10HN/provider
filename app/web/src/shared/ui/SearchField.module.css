@@ -34,7 +34,7 @@
   opacity: 1;
 }
 
-.input:hover {
+.input:hover:not(:focus-visible) {
   border-color: var(--sumi);
 }
 

@@ -63,7 +63,8 @@
   gap: var(--space-3);
 }
 
-.dialog p {
+/* Plain paragraphs only (the question's message): field hints and errors keep their own colours. */
+.dialog p:not([class]) {
   color: var(--sumi-2);
   font-size: var(--type-body-sm);
 }

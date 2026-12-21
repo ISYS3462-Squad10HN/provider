@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Alert } from '@/shared/ui'
+import { Alert, UploadIcon } from '@/shared/ui'
 import styles from './ImageUploader.module.css'
 import { useImageUploader, type UseImageUploaderArgs } from './useImageUploader'
 
@@ -43,6 +43,8 @@ export function ImageUploader({ label, ...args }: ImageUploaderProps) {
         }}
       >
         <span className="sr-only">{label}: </span>
+        {/* The Upload type's arrow: picking files from the computer (round 26 4B). */}
+        <UploadIcon />
         <span>
           Drop photos here or <span className={styles.choose}>choose files</span>
         </span>
