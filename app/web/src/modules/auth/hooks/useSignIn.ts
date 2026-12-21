@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
+import { isTemporary } from '@/shared/http/temporary'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService, type SignInRequest } from '../services/authService'
 
@@ -11,7 +12,7 @@ export function signInErrorMessage(error: unknown): string {
     if (error.status === 403) return 'Please activate your account from the email we sent you.'
     if (error.status === 423) return 'Too many failed attempts. Try again in a minute.'
     if (error.status === 429) return 'Too many requests. Wait a moment and try again.'
-    if (error.status >= 500)
+    if (isTemporary(error))
       return 'Sign-in is temporarily unavailable. Your details weren’t checked, so this isn’t a wrong password. Try again in a minute.'
   }
   return 'Could not reach the server. Check your connection and try again.'

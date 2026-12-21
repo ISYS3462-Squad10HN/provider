@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
+import { isTemporary } from '@/shared/http/temporary'
 import {
   discountService,
   type DiscountPackage,
@@ -56,7 +57,7 @@ export function useRoomChoices() {
 function saveMessage(error: unknown) {
   if (error instanceof HttpError) {
     if (error.status === 409) return 'You already have a package with this name. Use another name.'
-    if (error.status >= 500)
+    if (isTemporary(error))
       return 'The discount service is not responding. Your changes are still here; try again.'
     return error.message
   }

@@ -1,14 +1,13 @@
 import { QueryClient } from '@tanstack/react-query'
-import { HttpError } from '@/shared/http/httpClient'
+import { isTemporary } from '@/shared/http/temporary'
 import { useSessionStore } from './sessionStore'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
-      // Retrying a 4xx never helps; retry network and server errors twice.
-      retry: (failureCount, error) =>
-        !(error instanceof HttpError && error.status < 500) && failureCount < 2,
+      // Retrying the server's answer (most 4xx) never helps; retry errors that may pass (network, 5xx, 429) twice.
+      retry: (failureCount, error) => isTemporary(error) && failureCount < 2,
       refetchOnWindowFocus: false,
     },
   },

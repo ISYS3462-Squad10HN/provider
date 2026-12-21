@@ -52,6 +52,25 @@ describe('W-11 payment result', () => {
     expect(await screen.findByText('Partner network is on')).toBeTruthy()
   })
 
+  it('keeps confirming while the gateway is rate-limiting (429) or times out (408), then shows the paid result', async () => {
+    const check = vi
+      .spyOn(subscriptionService, 'checkoutResult')
+      .mockResolvedValueOnce(pending)
+      .mockRejectedValueOnce(new HttpError(429, null))
+      .mockRejectedValueOnce(new HttpError(408, null))
+      .mockResolvedValueOnce(paid)
+    renderReturn()
+
+    expect(await screen.findByText('Confirming your payment')).toBeTruthy()
+    await wait(2_100)
+    await wait(2_100)
+    expect(check).toHaveBeenCalledTimes(3)
+    expect(screen.getByText('Confirming your payment')).toBeTruthy()
+    expect(screen.queryByText('We couldn’t find this payment')).toBeNull()
+    await wait(2_100)
+    expect(await screen.findByText('Partner network is on')).toBeTruthy()
+  })
+
   it('says it can’t find the payment only when the service says it doesn’t know it', async () => {
     const check = vi
       .spyOn(subscriptionService, 'checkoutResult')

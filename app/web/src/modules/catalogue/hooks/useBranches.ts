@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
+import { isTemporary } from '@/shared/http/temporary'
 import { catalogueService, type BranchInput, type CountryCode } from '../services/catalogueService'
 
 // Every key starts with 'branches', so one invalidation also refreshes the booking branch filter.
@@ -53,7 +54,7 @@ export function useCities(countryCode: CountryCode) {
 function branchMessage(error: unknown) {
   if (error instanceof HttpError) {
     if (error.status === 409) return 'You already have a branch with this name. Use another name.'
-    if (error.status >= 500)
+    if (isTemporary(error))
       return 'The branch service is not responding. Your details are still here; try again.'
     return error.message
   }

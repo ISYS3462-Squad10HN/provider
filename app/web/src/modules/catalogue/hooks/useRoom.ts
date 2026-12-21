@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PickedImage } from '@/headless/ImageUploader'
 import { HttpError, signedInProviderId } from '@/shared/http/httpClient'
+import { isTemporary } from '@/shared/http/temporary'
 import { useActivePackages } from '@/modules/discounts'
 import { usePartnerNetwork } from '@/modules/subscription'
 import { catalogueService, type Room, type RoomUpdate } from '../services/catalogueService'
@@ -38,7 +39,7 @@ function saveMessage(error: unknown) {
     if (error.status === 409)
       return 'Someone else changed this room. Reload the page to see their changes.'
     if (error.status === 413) return 'A photo is too large. Each photo can be up to 5 MB.'
-    if (error.status >= 500)
+    if (isTemporary(error))
       return 'The room service is not responding. Your changes are still here; try again.'
     return error.message
   }

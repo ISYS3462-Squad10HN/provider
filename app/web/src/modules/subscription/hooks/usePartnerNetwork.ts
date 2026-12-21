@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
+import { isFinalAnswer } from '@/shared/http/temporary'
 import { subscriptionService, type PartnerNetwork } from '../services/subscriptionService'
 
 // Days before the end of the paid year when the renewal reminder starts to show.
@@ -85,8 +86,9 @@ export const CHECK_FOR = 120_000
 
 /**
  * W-11: the result of one checkout. While the payment provider hasn't confirmed yet (PENDING), asks again
- * every 2 seconds; once settled, refreshes the status, payments and reminder. A failed check (network, 5xx)
- * is not an answer: it keeps "confirming" and asks again. Only a 4xx means the checkout isn't known
+ * every 2 seconds; once settled, refreshes the status, payments and reminder. A failed check that may pass on
+ * its own (network, 5xx, 408/425/429 such as the gateway rate-limiting) is not an answer: it keeps
+ * "confirming" and asks again. Only the service's definite answer (another 4xx) means the checkout isn't known
  * (`notFound`). After 2 minutes it stops asking (`gaveUp`) until `checkAgain` (PR #94 lesson: never repeat a
  * request on its own without end).
  */
@@ -106,14 +108,14 @@ export function useCheckoutResult(sessionId: string | null) {
     enabled: Boolean(sessionId),
     refetchInterval: (q) => {
       const settled = q.state.data && q.state.data.status !== 'PENDING'
-      const unknown = q.state.error instanceof HttpError && q.state.error.status < 500
+      const unknown = isFinalAnswer(q.state.error)
       return settled || unknown || gaveUp ? false : CHECK_EVERY
     },
     staleTime: 0,
   })
 
   const settled = !!query.data && query.data.status !== 'PENDING'
-  const notFound = query.error instanceof HttpError && query.error.status < 500
+  const notFound = isFinalAnswer(query.error)
   const waiting = Boolean(sessionId) && !settled && !notFound
   useEffect(() => {
     if (!waiting || gaveUp) return

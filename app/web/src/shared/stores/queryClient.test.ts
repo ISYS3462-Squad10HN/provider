@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { HttpError } from '@/shared/http/httpClient'
 import { queryClient } from './queryClient'
 import { useSessionStore } from './sessionStore'
 
@@ -33,5 +34,29 @@ describe('loaded data and the signed-in provider', () => {
     signIn('p-1')
     expect(queryClient.getQueryData(['session', 'restore'])).toBe(true)
     expect(queryClient.getQueryData(['bookings'])).toEqual(['one'])
+  })
+})
+
+const retry = queryClient.getDefaultOptions().queries!.retry as (
+  count: number,
+  error: unknown,
+) => boolean
+
+describe('query retry', () => {
+  it('retries errors that may pass, twice', () => {
+    for (const error of [
+      new TypeError('Failed to fetch'),
+      new HttpError(503, null),
+      new HttpError(429, null),
+    ]) {
+      expect(retry(0, error)).toBe(true)
+      expect(retry(1, error)).toBe(true)
+      expect(retry(2, error)).toBe(false)
+    }
+  })
+
+  it('never retries the server’s answer', () => {
+    expect(retry(0, new HttpError(404, null))).toBe(false)
+    expect(retry(0, new HttpError(403, null))).toBe(false)
   })
 })
