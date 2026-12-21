@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
+import { isTemporary } from '@/shared/http/temporary'
 import { bookingService, type Booking } from '../services/bookingService'
 import { bookingKeys } from './useBookingList'
 
@@ -16,7 +17,7 @@ function actionMessage(error: unknown): string {
     if (error.status === 409)
       return 'This booking was changed by someone else. The list has been refreshed.'
     if (error.status === 404) return 'This booking no longer exists.'
-    if (error.status >= 500) return 'The booking service is not responding. Please try again.'
+    if (isTemporary(error)) return 'The booking service is not responding. Please try again.'
     return error.message
   }
   return 'Could not reach the server. Check your connection and try again.'

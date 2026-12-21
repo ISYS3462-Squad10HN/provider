@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
+import { isFinalAnswer } from '@/shared/http/temporary'
 import { subscriptionService, type PartnerNetwork } from '../services/subscriptionService'
 
 // Days before the end of the paid year when the renewal reminder starts to show.
@@ -78,13 +80,22 @@ export function useStartCheckout() {
   }
 }
 
+const CHECK_EVERY = 2_000
+/** How long to keep asking before saying it is taking longer than usual. */
+export const CHECK_FOR = 120_000
+
 /**
  * W-11: the result of one checkout. While the payment provider hasn't confirmed yet (PENDING), asks again
- * every 2 seconds; once settled, refreshes the status, payments and reminder.
+ * every 2 seconds; once settled, refreshes the status, payments and reminder. A failed check that may pass on
+ * its own (network, 5xx, 408/425/429 such as the gateway rate-limiting) is not an answer: it keeps
+ * "confirming" and asks again. Only the service's definite answer (another 4xx) means the checkout isn't known
+ * (`notFound`). After 2 minutes it stops asking (`gaveUp`) until `checkAgain` (PR #94 lesson: never repeat a
+ * request on its own without end).
  */
 export function useCheckoutResult(sessionId: string | null) {
   const queryClient = useQueryClient()
-  return useQuery({
+  const [gaveUp, setGaveUp] = useState(false)
+  const query = useQuery({
     queryKey: subscriptionKeys.checkout(sessionId ?? ''),
     queryFn: async () => {
       const result = await subscriptionService.checkoutResult(sessionId!)
@@ -95,7 +106,31 @@ export function useCheckoutResult(sessionId: string | null) {
       return result
     },
     enabled: Boolean(sessionId),
-    refetchInterval: (query) => (query.state.data?.status === 'PENDING' ? 2000 : false),
+    refetchInterval: (q) => {
+      const settled = q.state.data && q.state.data.status !== 'PENDING'
+      const unknown = isFinalAnswer(q.state.error)
+      return settled || unknown || gaveUp ? false : CHECK_EVERY
+    },
     staleTime: 0,
   })
+
+  const settled = !!query.data && query.data.status !== 'PENDING'
+  const notFound = isFinalAnswer(query.error)
+  const waiting = Boolean(sessionId) && !settled && !notFound
+  useEffect(() => {
+    if (!waiting || gaveUp) return
+    const timer = setTimeout(() => setGaveUp(true), CHECK_FOR)
+    return () => clearTimeout(timer)
+  }, [waiting, gaveUp])
+
+  return {
+    data: settled ? query.data : undefined,
+    notFound,
+    gaveUp: waiting && gaveUp,
+    checking: query.isFetching,
+    checkAgain: () => {
+      setGaveUp(false)
+      void query.refetch()
+    },
+  }
 }
