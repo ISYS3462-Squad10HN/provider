@@ -8,12 +8,13 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import squad10.group20.providerproperty.dto.PropertyMessages.*;
 import squad10.group20.providerproperty.repository.PropertyRepository;
 import squad10.group20.providerproperty.service.PropertyServiceImpl;
+import squad10.group20.providerproperty.service.UsdPrices;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class PropertyServiceTest {
     private final PropertyRepository repository = mock(PropertyRepository.class);
-    private final PropertyServiceImpl service = new PropertyServiceImpl(repository);
+    private final PropertyServiceImpl service = new PropertyServiceImpl(repository, new UsdPrices(BigDecimal.ZERO, BigDecimal.ZERO));
     private final Market market = new Market("JP", "JP-TYO", "Tokyo", "Asia/Tokyo");
 
     private SearchRequest request(String mode, String cursor) {
@@ -23,7 +24,7 @@ class PropertyServiceTest {
 
     private Listing room(String provider, String room, String type, List<String> amenities) {
         return new Listing(provider, provider, "HOTEL", null, "branch", null, "JP-TYO", room,
-                room, type, 2, 2, 2, new BigDecimal("49.00"), amenities, List.of(), null);
+                room, type, 2, 2, 2, new BigDecimal("49.00"), "USD", amenities, List.of(), null);
     }
 
     @Test void exactFiltersBeforePaginationAndRejectsChangedCursor() {

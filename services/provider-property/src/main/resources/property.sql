@@ -49,3 +49,30 @@ CREATE TABLE IF NOT EXISTS room_image (
     image_url text NOT NULL,
     PRIMARY KEY (room_id, display_order)
 );
+
+ALTER TABLE property_branch ADD COLUMN IF NOT EXISTS branch_name text;
+ALTER TABLE property_branch ADD COLUMN IF NOT EXISTS currency varchar(3);
+UPDATE property_branch SET branch_name=COALESCE(address, branch_id) WHERE branch_name IS NULL;
+ALTER TABLE property_room ADD COLUMN IF NOT EXISTS description text;
+ALTER TABLE property_room ADD COLUMN IF NOT EXISTS shared_on_partner_sites boolean NOT NULL DEFAULT false;
+ALTER TABLE property_room ADD COLUMN IF NOT EXISTS nightly_amount numeric(18,4);
+ALTER TABLE property_room ADD COLUMN IF NOT EXISTS currency varchar(3);
+UPDATE property_room SET nightly_amount=nightly_usd, currency='USD' WHERE nightly_amount IS NULL;
+ALTER TABLE property_room ALTER COLUMN nightly_usd DROP NOT NULL;
+ALTER TABLE property_room ALTER COLUMN nightly_amount SET NOT NULL;
+ALTER TABLE property_room ALTER COLUMN currency SET NOT NULL;
+ALTER TABLE discount_policy ADD COLUMN IF NOT EXISTS description text;
+ALTER TABLE discount_policy ADD COLUMN IF NOT EXISTS starts_on date;
+ALTER TABLE discount_policy ADD COLUMN IF NOT EXISTS ends_on date;
+ALTER TABLE room_image ADD COLUMN IF NOT EXISTS image_id text;
+ALTER TABLE room_image ADD COLUMN IF NOT EXISTS caption text;
+ALTER TABLE room_image ADD COLUMN IF NOT EXISTS content bytea;
+ALTER TABLE room_image ADD COLUMN IF NOT EXISTS content_type varchar(32);
+UPDATE room_image SET image_id=room_id || ':' || display_order WHERE image_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS room_image_id ON room_image(image_id);
+
+CREATE TABLE IF NOT EXISTS property_room_archive (
+    room_id varchar(64) PRIMARY KEY REFERENCES property_room(room_id),
+    archived_at timestamptz NOT NULL DEFAULT now(),
+    snapshot jsonb NOT NULL
+);

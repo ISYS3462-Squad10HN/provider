@@ -54,5 +54,5 @@ public final class PropertyMessages {
     public record Listing(String providerId, String providerName, String category, String logoUrl,
             String branchId, String address, String cityCode, String roomId, String roomName,
             String roomType, int listedQuantity, int availableQuantity, int maxGuests,
-            BigDecimal price, List<String> amenities, List<String> images, DiscountPolicy policy) {}
+            BigDecimal price, String currency, List<String> amenities, List<String> images, DiscountPolicy policy) {}
 }

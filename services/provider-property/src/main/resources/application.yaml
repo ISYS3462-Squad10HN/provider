@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   application:
     name: provider-property
   jackson:
@@ -34,6 +38,12 @@ spring:
 server:
   port: ${SERVER_PORT:8082}
 property:
+  prices:
+    jpy-per-usd: ${PROPERTY_JPY_PER_USD:0}
+    krw-per-usd: ${PROPERTY_KRW_PER_USD:0}
+  account-url: ${PROPERTY_ACCOUNT_URL:http://localhost:8081}
+  public-url: ${PROPERTY_PUBLIC_URL:http://localhost:8082}
+  frontend-origin: ${PROPERTY_FRONTEND_ORIGIN:http://localhost:5173}
   database:
     username: ${PROPERTY_DB_USER:property}
     password: ${PROPERTY_DB_PASSWORD:}

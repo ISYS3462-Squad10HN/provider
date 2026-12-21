@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @Configuration
 public class DatabaseConfiguration {
@@ -22,20 +23,20 @@ public class DatabaseConfiguration {
     @Bean(destroyMethod = "close")
     @Primary
     HikariDataSource directoryDataSource(@Value("${property.database.directory}") String url) {
-        return database(url, "directory.sql");
+        return database(url, "directory.sql", null);
     }
 
     @Bean(destroyMethod = "close")
     HikariDataSource jpDataSource(@Value("${property.database.jp}") String url) {
-        return database(url, "property.sql");
+        return database(url, "property.sql", "JPY");
     }
 
     @Bean(destroyMethod = "close")
     HikariDataSource krDataSource(@Value("${property.database.kr}") String url) {
-        return database(url, "property.sql");
+        return database(url, "property.sql", "KRW");
     }
 
-    private HikariDataSource database(String url, String schema) {
+    private HikariDataSource database(String url, String schema, String currency) {
         HikariDataSource source = new HikariDataSource();
         source.setJdbcUrl(url);
         source.setUsername(username);
@@ -43,6 +44,9 @@ public class DatabaseConfiguration {
         source.setMaximumPoolSize(5);
         try {
             new ResourceDatabasePopulator(new ClassPathResource(schema)).execute(source);
+            if (currency != null) {
+                new JdbcTemplate(source).update("UPDATE property_branch SET currency=? WHERE currency IS NULL", currency);
+            }
             return source;
         } catch (RuntimeException exception) {
             source.close();

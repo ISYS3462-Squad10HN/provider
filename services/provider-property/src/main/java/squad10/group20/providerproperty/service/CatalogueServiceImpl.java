@@ -1,0 +1,148 @@
+package squad10.group20.providerproperty.service;
+
+import java.util.List;
+import java.util.Set;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import org.springframework.stereotype.Service;
+import squad10.group20.providerproperty.config.ProviderAccess.Provider;
+import squad10.group20.providerproperty.dto.Catalogue.*;
+import squad10.group20.providerproperty.dto.PropertyMessages.Market;
+import squad10.group20.providerproperty.repository.CatalogueRepository;
+import squad10.group20.providerproperty.repository.PropertyRepository;
+
+@Service
+public class CatalogueServiceImpl implements CatalogueService {
+    private final CatalogueRepository catalogue;
+    private final PropertyRepository property;
+
+    public CatalogueServiceImpl(CatalogueRepository catalogue, PropertyRepository property) {
+        this.catalogue = catalogue;
+        this.property = property;
+    }
+
+    private void country(String country) {
+        if (!Set.of("JP", "KR").contains(country)) throw invalid("Unsupported country.");
+    }
+
+    private CatalogueException invalid(String message) { return new CatalogueException(CatalogueException.Kind.INVALID, message); }
+    private CatalogueException missing() { return new CatalogueException(CatalogueException.Kind.MISSING, "Catalogue item not found."); }
+
+    public ProviderView saveProvider(String country, Provider owner, ProviderInput input) {
+        country(country);
+        if (owner.companyName() == null || owner.companyName().isBlank()) throw invalid("Complete the provider profile first.");
+        return catalogue.saveProvider(country, owner, input);
+    }
+
+    public List<Market> markets(String country) {
+        country(country);
+        return property.markets(country);
+    }
+
+    public List<Branch> branches(String country, String owner) {
+        country(country);
+        return catalogue.branches(country, owner);
+    }
+
+    public Branch saveBranch(String country, String owner, String id, BranchInput input) {
+        country(country);
+        if (property.market(country, input.cityCode()).isEmpty()) throw invalid("City does not belong to this country.");
+        return catalogue.saveBranch(country, owner, id, input);
+    }
+
+    public void archiveBranch(String country, String owner, String id) {
+        country(country);
+        catalogue.archiveBranch(country, owner, id);
+    }
+
+    public List<Room> rooms(String country, String owner, String branchId) {
+        country(country);
+        return catalogue.rooms(country, owner, branchId);
+    }
+
+    public Branch branch(String country, String owner, String id) {
+        return branches(country, owner).stream().filter(b -> b.branchId().equals(id)).findFirst().orElseThrow(this::missing);
+    }
+
+    public Room room(String country, String owner, String id) {
+        country(country);
+        return catalogue.room(country, owner, id);
+    }
+
+    public List<InventoryDay> inventory(String country, String owner, String roomId, LocalDate from, LocalDate to) {
+        country(country);
+        if (from == null || to == null || to.isBefore(from) || ChronoUnit.DAYS.between(from, to) > 365)
+            throw invalid("Choose an inventory range of up to 366 days.");
+        return catalogue.inventory(country, owner, roomId, from, to);
+    }
+
+    public void saveInventory(String country, String owner, String roomId, List<InventoryDay> days) {
+        country(country);
+        if (days == null || days.isEmpty() || days.size() > 366 || days.stream().anyMatch(d ->
+                d == null || d.date() == null || d.availableQuantity() == null || d.availableQuantity() < 0)
+                || days.stream().map(InventoryDay::date).distinct().count() != days.size())
+            throw invalid("Provide up to 366 unique dates with nonnegative availability.");
+        catalogue.saveInventory(country, owner, roomId, days);
+    }
+
+    public Policy policy(String country, String owner, String id) {
+        return policies(country, owner).stream().filter(p -> p.policyId().equals(id)).findFirst().orElseThrow(this::missing);
+    }
+
+    public Room saveRoom(String country, String owner, String branchId, String id, RoomInput input) {
+        country(country);
+        if (!(country.equals("JP") ? "JPY" : "KRW").equals(input.currency()))
+            throw invalid("Price currency must match the branch country.");
+        if (input.nightlyPrice().stripTrailingZeros().scale() > 0) throw invalid("Use whole local currency units.");
+        if (input.amenities().stream().distinct().count() != input.amenities().size()) throw invalid("Duplicate amenities.");
+        return catalogue.saveRoom(country, owner, branchId, id, input);
+    }
+
+    public void archiveRoom(String country, String owner, String id) {
+        country(country);
+        catalogue.archiveRoom(country, owner, id);
+    }
+
+    public List<Policy> policies(String country, String owner) {
+        country(country);
+        return catalogue.policies(country, owner);
+    }
+
+    public Policy savePolicy(String country, String owner, String id, PolicyInput input) {
+        country(country);
+        if (input.startsOn() != null && input.endsOn() != null && input.endsOn().isBefore(input.startsOn()))
+            throw invalid("Policy end precedes its start.");
+        return catalogue.savePolicy(country, owner, id, input);
+    }
+
+    public Image addImage(String country, String owner, String roomId, ImageUpload upload) {
+        country(country);
+        byte[] bytes = upload.content();
+        boolean png = bytes.length >= 8 && (bytes[0] & 255) == 137 && bytes[1] == 80 && bytes[2] == 78
+                && bytes[3] == 71 && bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10;
+        boolean jpeg = bytes.length >= 3 && (bytes[0] & 255) == 255 && (bytes[1] & 255) == 216 && (bytes[2] & 255) == 255;
+        boolean webp = bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+        if (bytes.length > 5 * 1024 * 1024 || !(png && "image/png".equals(upload.contentType())
+                || jpeg && "image/jpeg".equals(upload.contentType()) || webp && "image/webp".equals(upload.contentType())))
+            throw invalid("Use a PNG, JPEG or WebP image up to 5 MiB.");
+        return catalogue.addImage(country, owner, roomId, upload);
+    }
+
+    public List<Image> orderImages(String country, String owner, String roomId, List<ImageOrder> images) {
+        country(country);
+        if (images == null || images.stream().anyMatch(i -> i == null || i.imageId() == null || i.imageId().isBlank()
+                || i.caption() != null && i.caption().length() > 500)) throw invalid("Invalid image order.");
+        return catalogue.orderImages(country, owner, roomId, images);
+    }
+
+    public void removeImage(String country, String owner, String roomId, String imageId) {
+        country(country);
+        catalogue.removeImage(country, owner, roomId, imageId);
+    }
+
+    public Media media(String country, String imageId) {
+        country(country);
+        return catalogue.media(country, imageId);
+    }
+}

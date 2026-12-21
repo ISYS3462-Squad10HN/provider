@@ -45,6 +45,12 @@ public class JdbcPropertyRepository implements PropertyRepository {
     }
 
     @Override
+    public List<Market> markets(String country) {
+        return directory.query("SELECT country_code, city_code, name, time_zone FROM market WHERE country_code=? ORDER BY name,city_code",
+                (rs, row) -> new Market(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)), country);
+    }
+
+    @Override
     public List<String> countriesForProvider(String providerId) {
         return directory.queryForList("SELECT country_code FROM provider_route WHERE provider_id=? ORDER BY country_code",
                 String.class, providerId);
@@ -58,7 +64,7 @@ public class JdbcPropertyRepository implements PropertyRepository {
         String sql = """
                 SELECT p.provider_id, p.provider_name, p.category, p.logo_url, b.branch_id, b.address,
                        b.city_code, r.room_id, r.room_name, r.room_type, r.listed_quantity, r.max_guests,
-                       r.nightly_usd, d.policy_id, d.package_name, d.percentage,
+                       r.nightly_amount, r.currency, d.policy_id, d.package_name, d.percentage,
                        inv.days, inv.quantity,
                        ARRAY(SELECT a.amenity FROM room_amenity a WHERE a.room_id=r.room_id ORDER BY a.amenity) amenities,
                        ARRAY(SELECT i.image_url FROM room_image i WHERE i.room_id=r.room_id ORDER BY i.display_order) images
@@ -66,6 +72,8 @@ public class JdbcPropertyRepository implements PropertyRepository {
                 JOIN property_branch b ON b.branch_id=r.branch_id
                 JOIN property_provider p ON p.provider_id=b.provider_id
                 LEFT JOIN discount_policy d ON d.policy_id=r.policy_id AND d.provider_id=p.provider_id AND d.active
+                    AND (d.starts_on IS NULL OR d.starts_on <= CURRENT_DATE)
+                    AND (d.ends_on IS NULL OR d.ends_on >= CURRENT_DATE)
                 LEFT JOIN LATERAL (
                     SELECT count(*) days, min(available_quantity) quantity FROM room_inventory_day
                     WHERE room_id=r.room_id AND stay_date >= CAST(? AS date) AND stay_date < CAST(? AS date)
@@ -95,7 +103,7 @@ public class JdbcPropertyRepository implements PropertyRepository {
         return new Listing(rs.getString("provider_id"), rs.getString("provider_name"), rs.getString("category"),
                 rs.getString("logo_url"), rs.getString("branch_id"), rs.getString("address"), rs.getString("city_code"),
                 rs.getString("room_id"), rs.getString("room_name"), rs.getString("room_type"), listed, available,
-                rs.getInt("max_guests"), rs.getBigDecimal("nightly_usd"), strings(rs.getArray("amenities")),
+                rs.getInt("max_guests"), rs.getBigDecimal("nightly_amount"), rs.getString("currency"), strings(rs.getArray("amenities")),
                 strings(rs.getArray("images")), policy);
     }
 

@@ -12,10 +12,12 @@ import org.springframework.util.backoff.FixedBackOff;
 public class KafkaConfiguration {
     @Bean
     DefaultErrorHandler propertyErrorHandler(KafkaTemplate<String, String> kafka,
+            @Value("${property.kafka.search-request}") String searchRequest,
+            @Value("${property.kafka.rooms-request}") String roomsRequest,
             @Value("${property.kafka.search-dlq}") String searchDlq,
             @Value("${property.kafka.rooms-dlq}") String roomsDlq) {
         var handler = new DefaultErrorHandler((record, exception) -> {
-            String topic = record.topic().equals(searchDlq.substring(0, searchDlq.length() - 4)) ? searchDlq : roomsDlq;
+            String topic = deadLetterTopic(record.topic(), searchRequest, roomsRequest, searchDlq, roomsDlq);
             var dead = new ProducerRecord<String, String>(topic, (String) record.key(), (String) record.value());
             record.headers().forEach(h -> dead.headers().add(h));
             try {
@@ -25,5 +27,12 @@ public class KafkaConfiguration {
             }
         }, new FixedBackOff(200, 3));
         return handler;
+    }
+
+    static String deadLetterTopic(String topic, String searchRequest, String roomsRequest,
+            String searchDlq, String roomsDlq) {
+        if (topic.equals(searchRequest)) return searchDlq;
+        if (topic.equals(roomsRequest)) return roomsDlq;
+        throw new IllegalArgumentException("Unknown request topic: " + topic);
     }
 }

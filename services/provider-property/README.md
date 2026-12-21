@@ -1,6 +1,6 @@
 # Provider Property
 
-Kafka listing queries for local CP–PP integration. The property service owns its catalogue database shards. Booking owns reservations separately. Search and room details are observations; booking must coordinate atomic inventory allocation before accepting paid orders.
+Catalogue REST and Kafka listing queries for local CP–PP integration. The property service owns its catalogue database shards. Booking owns reservations separately. Search and room details are observations; booking must coordinate atomic inventory allocation before accepting paid orders.
 
 ## Run
 
@@ -12,11 +12,52 @@ Run `docker compose config --quiet` and `docker compose up --build`. Compose sta
 
 For a local JVM, configure the three JDBC URLs and credentials in `application.yaml` through environment variables. Set Kafka environment variables explicitly. Default database ports are 5436, 5437 and 5438. Compose keeps databases on its internal network.
 
+Set `PROPERTY_ACCOUNT_URL` to the Account service URL reachable from Property. REST forwards the bearer token to Account's `/api/providers/me` and requires the provider receptionist role. Account outages fail closed. Set `PROPERTY_FRONTEND_ORIGIN` to the web app origin and `PROPERTY_PUBLIC_URL` to the externally reachable Property URL for uploaded images. Configure positive `PROPERTY_JPY_PER_USD` and `PROPERTY_KRW_PER_USD` rates for CP replies. Missing rates produce a source unavailable response for affected listings. Rates are deployment configuration and must be maintained by the operator.
+
 ## Data
 
-Startup creates the directory and shard tables. Populate `market` with the agreed city catalogue. Place provider, branch, room, image, amenity, policy and daily inventory rows in the appropriate country shard. Register each provider's country in `provider_route` after the shard data is committed. Retain existing owner IDs. New owner records must use UUIDv7. Remove stale directory entries only after reconciling the shard.
+Startup creates the directory and shard tables. Populate `market` with the agreed city catalogue. Catalogue setup registers each provider's country in `provider_route`. For imported data, reconcile the shard and directory before activation. Retain existing owner IDs. New catalogue records use UUIDv7. Remove stale directory entries only after reconciling the shard.
 
-Dated queries require inventory rows for every occupied night, excluding checkout. Missing days yield zero availability. Undated queries use listed quantity. Price values in this local CP contract are USD per night. Policy references are scoped to the provider. No CRUD HTTP routes are exposed.
+Dated queries require inventory rows for every occupied night, excluding checkout. Missing days yield zero availability. Undated queries use listed quantity. Room prices are stored in branch currency. Existing USD prices remain USD until explicitly edited. CP replies convert prices to USD per night using the configured rates, rounded half up to cents. Policy references are scoped to the provider.
+
+## Catalogue REST
+
+Send `Authorization: Bearer <access token>` to all catalogue routes. The authenticated provider owns every returned or modified record. Use `JP` or `KR` for `{country}`. Populate the market directory before creating branches. Initialize each country with `PUT /api/catalogue/{country}/provider` and `{"category":"HOTEL"}`; the provider name and logo come from Account.
+
+| Route under `/api/catalogue/{country}` | Methods |
+| --- | --- |
+| `/markets` | GET |
+| `/branches` | GET, POST |
+| `/branches/{id}` | GET, PUT, DELETE (archive) |
+| `/branches/{id}/rooms` | GET, POST |
+| `/rooms/{id}` | GET, PUT, DELETE (archive) |
+| `/rooms/{id}/inventory` | GET with inclusive `from` and `to` dates; PUT array of date and availableQuantity |
+| `/rooms/{id}/images` | POST multipart `file` and optional `caption`; PUT ordered array of `{"imageId":"...","caption":"..."}` |
+| `/rooms/{id}/images/{imageId}` | DELETE |
+| `/policies` | GET, POST |
+| `/policies/{id}` | GET, PUT (set `active` to false to cancel) |
+
+Branch input:
+
+```json
+{"name":"Tokyo East","address":"1 Example Street","cityCode":"JP-TYO"}
+```
+
+Room input:
+
+```json
+{"name":"Double","roomType":"DOUBLE_BED","description":"Courtyard view","sharedOnPartnerSites":false,"listedQuantity":3,"maxGuests":2,"nightlyPrice":12000,"currency":"JPY","amenities":["FREE_WIFI"],"policyId":null}
+```
+
+Policy input:
+
+```json
+{"packageName":"Premium saver","description":"Member rate","discountPercentage":10,"startsOn":null,"endsOn":null,"active":true}
+```
+
+Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Image uploads accept PNG, JPEG and WebP up to 5 MiB. Returned image URLs are public while the room and branch are active. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
+
+Archival removes rooms from active queries and records a snapshot while retaining identity rows for references. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Booking restrictions and changes to daily inventory require coordination with the separate Booking service before live activation.
 
 ## Kafka
 

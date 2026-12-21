@@ -27,9 +27,11 @@ public class PropertyServiceImpl implements PropertyService {
     private static final Set<String> CATEGORIES = Set.of("RESORT", "HOTEL", "MOTEL_HOSTEL", "HOMESTAY");
     private static final Set<String> AMENITIES = Set.of("FREE_WIFI", "KITCHEN", "WASHING_MACHINE", "PETS_ALLOWED");
     private final PropertyRepository repository;
+    private final UsdPrices prices;
 
-    public PropertyServiceImpl(PropertyRepository repository) {
+    public PropertyServiceImpl(PropertyRepository repository, UsdPrices prices) {
         this.repository = repository;
+        this.prices = prices;
     }
 
     @Override
@@ -71,7 +73,8 @@ public class PropertyServiceImpl implements PropertyService {
                 List<String> types = rooms.stream().map(Listing::roomType).distinct().sorted().toList();
                 List<String> amenities = rooms.stream().flatMap(l -> l.amenities().stream()).distinct().sorted().toList();
                 int quantity = rooms.stream().mapToInt(Listing::availableQuantity).sum();
-                BigDecimal price = rooms.stream().map(Listing::price).min(BigDecimal::compareTo).orElseThrow();
+                BigDecimal price = rooms.stream().map(l -> prices.convert(l.price(), l.currency()))
+                        .min(BigDecimal::compareTo).orElseThrow();
                 items.add(new ProviderSummary(id, first.providerName(), first.category(), first.logoUrl(),
                         market.get().name(), r.country(), r.cityCode(), types, amenities, quantity, price));
             }
@@ -104,7 +107,7 @@ public class PropertyServiceImpl implements PropertyService {
             List<Room> rooms = listings.stream().filter(l -> l.availableQuantity() >= quantity)
                     .sorted(Comparator.comparing(Listing::roomId))
                     .map(l -> new Room(l.roomId(), l.branchId(), l.address(), l.roomName(), l.roomType(),
-                            l.availableQuantity(), l.price(), l.amenities(), l.images(), l.policy())).toList();
+                            l.availableQuantity(), prices.convert(l.price(), l.currency()), l.amenities(), l.images(), l.policy())).toList();
             return new RoomsReply("SUCCESS", r.providerId(), first.providerName(), first.category(), rooms, null);
         } catch (DataAccessException | IllegalArgumentException exception) {
             return roomsFailure(r.providerId(), "FAILURE", "ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
