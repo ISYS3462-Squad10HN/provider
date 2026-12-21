@@ -1,33 +1,53 @@
+import type { ComponentType } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router'
-import { ArchivedRoomsPage } from '@/pages/ArchivedRoomsPage'
-import { BookingsPage } from '@/pages/BookingsPage'
-import { BranchPage } from '@/pages/BranchPage'
-import { CataloguePage } from '@/pages/CataloguePage'
-import { CheckoutReturnPage } from '@/pages/CheckoutReturnPage'
-import { CompleteSignUpPage } from '@/pages/CompleteSignUpPage'
-import { DiscountsPage } from '@/pages/DiscountsPage'
-import { GoogleCallbackPage } from '@/pages/GoogleCallbackPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
-import { ProfilePage } from '@/pages/ProfilePage'
-import { ProviderRoomsPage } from '@/pages/ProviderRoomsPage'
-import { RatingsPage } from '@/pages/RatingsPage'
-import { RoomEditPage } from '@/pages/RoomEditPage'
-import { RoomNewPage } from '@/pages/RoomNewPage'
-import { RoomSearchPage } from '@/pages/RoomSearchPage'
-import { RegisterPage } from '@/pages/RegisterPage'
 import { SignInPage } from '@/pages/SignInPage'
-import { SubscriptionPage } from '@/pages/SubscriptionPage'
 import { AppShell } from './AppShell'
 import { RequireAuth } from './RequireAuth'
+
+/**
+ * A page whose code is downloaded the first time its route opens, so the sign-in page does not
+ * carry every screen. The router keeps the current page on screen until the new one has loaded.
+ */
+const page =
+  <M,>(load: () => Promise<M>, pick: (module: M) => ComponentType) =>
+  async () => ({ Component: pick(await load()) })
+
+const bookings = page(
+  () => import('@/pages/BookingsPage'),
+  (m) => m.BookingsPage,
+)
+const discounts = page(
+  () => import('@/pages/DiscountsPage'),
+  (m) => m.DiscountsPage,
+)
 
 // Route config: URL → page.
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignInPage /> },
-  { path: '/register', element: <RegisterPage /> },
+  {
+    path: '/register',
+    lazy: page(
+      () => import('@/pages/RegisterPage'),
+      (m) => m.RegisterPage,
+    ),
+  },
   // Google sign-in returns here with a ticket (ACCOUNT_FRONTEND_CALLBACK in the account service).
-  { path: '/auth/callback', element: <GoogleCallbackPage /> },
+  {
+    path: '/auth/callback',
+    lazy: page(
+      () => import('@/pages/GoogleCallbackPage'),
+      (m) => m.GoogleCallbackPage,
+    ),
+  },
   // F-05: a new Google provider adds the details Google didn't give.
-  { path: '/register/complete', element: <CompleteSignUpPage /> },
+  {
+    path: '/register/complete',
+    lazy: page(
+      () => import('@/pages/CompleteSignUpPage'),
+      (m) => m.CompleteSignUpPage,
+    ),
+  },
   {
     element: <RequireAuth />,
     children: [
@@ -35,21 +55,87 @@ export const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <Navigate to="/bookings" replace /> },
-          { path: 'bookings', element: <BookingsPage /> },
-          { path: 'bookings/:bookingId', element: <BookingsPage /> },
-          { path: 'branches', element: <CataloguePage /> },
-          { path: 'branches/archived', element: <ArchivedRoomsPage /> },
-          { path: 'branches/:branchId', element: <BranchPage /> },
-          { path: 'branches/:branchId/rooms/new', element: <RoomNewPage /> },
-          { path: 'branches/:branchId/rooms/:roomId/edit', element: <RoomEditPage /> },
-          { path: 'room-search', element: <RoomSearchPage /> },
-          { path: 'room-search/providers/:providerId', element: <ProviderRoomsPage /> },
-          { path: 'discounts', element: <DiscountsPage /> },
-          { path: 'discounts/:packageId', element: <DiscountsPage /> },
-          { path: 'ratings', element: <RatingsPage /> },
-          { path: 'profile', element: <ProfilePage /> },
-          { path: 'subscription', element: <SubscriptionPage /> },
-          { path: 'subscription/return', element: <CheckoutReturnPage /> },
+          { path: 'bookings', lazy: bookings },
+          { path: 'bookings/:bookingId', lazy: bookings },
+          {
+            path: 'branches',
+            lazy: page(
+              () => import('@/pages/CataloguePage'),
+              (m) => m.CataloguePage,
+            ),
+          },
+          {
+            path: 'branches/archived',
+            lazy: page(
+              () => import('@/pages/ArchivedRoomsPage'),
+              (m) => m.ArchivedRoomsPage,
+            ),
+          },
+          {
+            path: 'branches/:branchId',
+            lazy: page(
+              () => import('@/pages/BranchPage'),
+              (m) => m.BranchPage,
+            ),
+          },
+          {
+            path: 'branches/:branchId/rooms/new',
+            lazy: page(
+              () => import('@/pages/RoomNewPage'),
+              (m) => m.RoomNewPage,
+            ),
+          },
+          {
+            path: 'branches/:branchId/rooms/:roomId/edit',
+            lazy: page(
+              () => import('@/pages/RoomEditPage'),
+              (m) => m.RoomEditPage,
+            ),
+          },
+          {
+            path: 'room-search',
+            lazy: page(
+              () => import('@/pages/RoomSearchPage'),
+              (m) => m.RoomSearchPage,
+            ),
+          },
+          {
+            path: 'room-search/providers/:providerId',
+            lazy: page(
+              () => import('@/pages/ProviderRoomsPage'),
+              (m) => m.ProviderRoomsPage,
+            ),
+          },
+          { path: 'discounts', lazy: discounts },
+          { path: 'discounts/:packageId', lazy: discounts },
+          {
+            path: 'ratings',
+            lazy: page(
+              () => import('@/pages/RatingsPage'),
+              (m) => m.RatingsPage,
+            ),
+          },
+          {
+            path: 'profile',
+            lazy: page(
+              () => import('@/pages/ProfilePage'),
+              (m) => m.ProfilePage,
+            ),
+          },
+          {
+            path: 'subscription',
+            lazy: page(
+              () => import('@/pages/SubscriptionPage'),
+              (m) => m.SubscriptionPage,
+            ),
+          },
+          {
+            path: 'subscription/return',
+            lazy: page(
+              () => import('@/pages/CheckoutReturnPage'),
+              (m) => m.CheckoutReturnPage,
+            ),
+          },
         ],
       },
     ],
@@ -59,28 +145,34 @@ export const router = createBrowserRouter([
     ? [
         {
           path: '/dev/tokens',
-          lazy: async () => ({ Component: (await import('@/dev/TokenSheetPage')).TokenSheetPage }),
+          lazy: page(
+            () => import('@/dev/TokenSheetPage'),
+            (m) => m.TokenSheetPage,
+          ),
         },
         {
           // Stands in for Stripe's receipt page (the Receipt links in W-10's payments).
           path: '/dev/receipt',
-          lazy: async () => ({
-            Component: (await import('@/dev/SampleReceiptPage')).SampleReceiptPage,
-          }),
+          lazy: page(
+            () => import('@/dev/SampleReceiptPage'),
+            (m) => m.SampleReceiptPage,
+          ),
         },
         {
           // Stands in for Google's sign-in pages when the sample backend runs.
           path: '/dev/google',
-          lazy: async () => ({
-            Component: (await import('@/dev/SampleGooglePage')).SampleGooglePage,
-          }),
+          lazy: page(
+            () => import('@/dev/SampleGooglePage'),
+            (m) => m.SampleGooglePage,
+          ),
         },
         {
           // Stands in for Stripe's payment page when the sample backend runs (npm run dev:mock).
           path: '/dev/checkout',
-          lazy: async () => ({
-            Component: (await import('@/dev/SampleCheckoutPage')).SampleCheckoutPage,
-          }),
+          lazy: page(
+            () => import('@/dev/SampleCheckoutPage'),
+            (m) => m.SampleCheckoutPage,
+          ),
         },
       ]
     : []),
