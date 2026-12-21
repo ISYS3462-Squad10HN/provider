@@ -26,7 +26,9 @@ export function useRestoreSession() {
           useSessionStore.getState().setAccessToken(restored.current)
         }
         const me = await authService.me()
-        signIn(restored.current, { id: me.id, email: me.email, companyName: me.companyName })
+        // The lookup may have refreshed the token again (a 401 on the way): keep the one that worked.
+        const token = useSessionStore.getState().accessToken ?? restored.current
+        signIn(token, { id: me.id, email: me.email, companyName: me.companyName })
         restored.current = null
         return true
       } catch (error) {

@@ -98,6 +98,46 @@ describe('session after a reload, when the account service has a brief outage', 
     expect(init).toMatchObject({ method: 'POST', credentials: 'include', body: undefined })
   })
 
+  it('keeps the newer token when "who am I" needed another refresh', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ accessToken: 'jwe-2' })) // refresh (restore)
+      .mockResolvedValueOnce(json({}, 401)) // who am I: jwe-2 already ran out
+      .mockResolvedValueOnce(json({ accessToken: 'jwe-3' })) // refresh (HTTP client)
+      .mockResolvedValueOnce(json(me)) // who am I, with jwe-3
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useRestoreSession(), { wrapper })
+
+    await waitFor(() => expect(result.current.signedIn).toBe(true))
+    expect(useSessionStore.getState()).toMatchObject({ accessToken: 'jwe-3', provider: me })
+    const lastCall = fetchMock.mock.calls[3] as [string, RequestInit]
+    expect(new Headers(lastCall[1].headers).get('Authorization')).toBe('Bearer jwe-3')
+  })
+
+  it('stays "back in a moment", not signed out, when that second refresh is rate-limited', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ accessToken: 'jwe-2' })) // refresh (restore)
+      .mockResolvedValueOnce(json({}, 401)) // who am I
+      .mockResolvedValueOnce(json({}, 429)) // refresh (HTTP client): rate-limited
+
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useRestoreSession(), { wrapper })
+
+    await waitFor(() => expect(result.current.unavailable).toBe(true))
+    expect(result.current.signedIn).toBe(false)
+    expect(useSessionStore.getState().expired).toBe(false)
+
+    // Try again repeats only the lookup (no second restore refresh); this time it goes through.
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValueOnce(json(me))
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.signedIn).toBe(true))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/providers\/me$/)
+    expect(useSessionStore.getState()).toMatchObject({ accessToken: 'jwe-2', provider: me })
+  })
+
   it('keeps the token when only "who am I" fails, and retries just that', async () => {
     const fetchMock = vi
       .fn()
