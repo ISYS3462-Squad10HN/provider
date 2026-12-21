@@ -19,15 +19,20 @@ export { FactList } from './FactList'
 export type { Fact } from './FactList'
 export {
   ArchiveIcon,
+  BedIcon,
+  BuildingIcon,
   CheckIcon,
   ChevronRightIcon,
   CoinIcon,
+  DoorIcon,
   ExternalIcon,
+  FiltersIcon,
   GlobeIcon,
   PencilIcon,
   PinIcon,
   PlusIcon,
   RemoveIcon,
+  SearchIcon,
   UploadIcon,
 } from './icons'
 export { RoomThumb } from './RoomThumb'

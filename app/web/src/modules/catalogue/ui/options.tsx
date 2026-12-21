@@ -1,10 +1,14 @@
 import type { Option } from '@/headless/MultiSelect'
-import type { Amenity, CountryCode, RoomType } from '../services/catalogueService'
+import type { Amenity, CountryCode, ProviderCategory, RoomType } from '../services/catalogueService'
 import { AmenityIcon as Icon } from './AmenityIcon'
 
-/** Stored as the data model's room_type; shown as the bed, which is what it describes. */
+/**
+ * The room types offered for a new choice, shown as the bed, which is what it describes. Single and twin are
+ * separate (see RoomType).
+ */
 export const bedTypes: Option<RoomType>[] = [
-  { value: 'SINGLE_TWIN_BED', label: 'Single beds' },
+  { value: 'SINGLE_BED', label: 'Single bed' },
+  { value: 'TWIN_BED', label: 'Twin beds' },
   { value: 'DOUBLE_BED', label: 'Double bed' },
   { value: 'BUNK_BED', label: 'Bunk beds' },
 ]
@@ -61,3 +65,25 @@ export const countries: { code: CountryCode; name: string; currency: string }[] 
   { code: 'JP', name: 'Japan', currency: 'JPY' },
   { code: 'KR', name: 'South Korea', currency: 'KRW' },
 ]
+
+/** The SRS's four provider categories (§2.3), as W-12 filters by them. */
+export const categories: Option<ProviderCategory>[] = [
+  { value: 'RESORT', label: 'Resort' },
+  { value: 'HOTEL', label: 'Hotel' },
+  { value: 'MOTEL_HOSTEL', label: 'Motel/Hostel' },
+  { value: 'HOMESTAY', label: 'Homestay' },
+]
+
+const labelOf = <V extends string>(options: Option<V>[], value: V) =>
+  options.find((option) => option.value === value)?.label ?? value
+
+export const categoryLabel = (value: ProviderCategory) => labelOf(categories, value)
+/** The contract's combined type, kept on rooms saved before single and twin were split; never offered new. */
+export const legacyBedType: Option<RoomType> = {
+  value: 'SINGLE_TWIN_BED',
+  label: 'Single or twin beds',
+}
+export const bedTypeLabel = (value: RoomType) => labelOf([...bedTypes, legacyBedType], value)
+export const amenityLabel = (value: Amenity) => labelOf(amenities, value)
+export const countryName = (code: CountryCode) =>
+  countries.find((country) => country.code === code)?.name ?? code

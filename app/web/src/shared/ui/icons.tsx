@@ -123,3 +123,51 @@ export function ChevronRightIcon() {
     </Line>
   )
 }
+
+/** Magnifier: runs a search. */
+export function SearchIcon() {
+  return (
+    <Line>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4.5 4.5" />
+    </Line>
+  )
+}
+
+/** Two sliders: filters. */
+export function FiltersIcon() {
+  return (
+    <Line>
+      <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="10" cy="17" r="2" />
+    </Line>
+  )
+}
+
+/** Bed: a room's bed setup. */
+export function BedIcon() {
+  return (
+    <Line size={16}>
+      <path d="M3 18v-6.5A2.5 2.5 0 0 1 5.5 9h13a2.5 2.5 0 0 1 2.5 2.5V18M3 15h18M5 9V6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V9M3 18v2M21 18v2" />
+    </Line>
+  )
+}
+
+/** Door: rooms free. */
+export function DoorIcon() {
+  return (
+    <Line size={16}>
+      <path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21M3 21h18M14.5 12h.01" />
+    </Line>
+  )
+}
+
+/** Building: the kind of property (hotel, resort…). */
+export function BuildingIcon() {
+  return (
+    <Line size={16}>
+      <path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M2 21h20M8 7h4M8 11h4M8 15h4" />
+    </Line>
+  )
+}

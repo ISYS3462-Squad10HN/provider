@@ -1,7 +1,13 @@
 import { urls } from '@/shared/config/urls'
 import { httpClient, type Page } from '@/shared/http/httpClient'
 
-export type RoomType = 'BUNK_BED' | 'SINGLE_TWIN_BED' | 'DOUBLE_BED'
+/**
+ * PP's own room types: single and twin are separate (Minh, 19 Dec). The CP–PP contract and the M1 data model have
+ * one SINGLE_TWIN_BED; the Catalogue service sends both as SINGLE_TWIN_BED to CP, and a CP search for
+ * SINGLE_TWIN_BED matches both (OPEN_POINTS F41). Rooms saved before the split still have SINGLE_TWIN_BED: it is
+ * read, shown and saved back as it is until the provider picks one of the new types (no migration agreed yet).
+ */
+export type RoomType = 'SINGLE_BED' | 'TWIN_BED' | 'DOUBLE_BED' | 'BUNK_BED' | 'SINGLE_TWIN_BED'
 
 /** The 7 amenities of the data model. The CP contract lists the first 4 so far. */
 export type Amenity =
@@ -115,6 +121,101 @@ export interface ArchivedRoom {
   archivedAt: string
 }
 
+/** The SRS's four provider categories (§2.3); customers filter by them. */
+export type ProviderCategory = 'RESORT' | 'HOTEL' | 'MOTEL_HOSTEL' | 'HOMESTAY'
+
+/** W-12's search, as the URL holds it. The term and the three filter lists combine with OR (PP-SEARCH-M01). */
+export interface RoomSearchQuery {
+  q: string
+  countryCode: CountryCode
+  cityId: string
+  /** yyyy-mm-dd */
+  checkIn: string
+  checkOut: string
+  adults: number
+  children: number
+  rooms: number
+  categories: ProviderCategory[]
+  roomTypes: RoomType[]
+  amenities: Amenity[]
+}
+
+export interface RatingSummary {
+  /** Out of 5. */
+  overall: number
+  count: number
+}
+
+/** One provider in one city (the contract's RoomSearchReply item, plus the rating CP shares for providers). */
+export interface SearchResult {
+  providerId: string
+  providerName: string
+  category: ProviderCategory
+  logoUrl: string | null
+  city: string
+  countryCode: CountryCode
+  roomTypes: RoomType[]
+  amenities: Amenity[]
+  /** Rooms free for the dates, across the provider's branches in the city. */
+  roomsFree: number
+  /** Cheapest room per night. */
+  fromPrice: number
+  currency: string
+  /** Null until a customer has rated the provider. */
+  rating: RatingSummary | null
+}
+
+export interface SearchPage extends Page<SearchResult> {
+  /** Part of the search (a shard or a partner squad) didn't answer, so the list may be missing providers. */
+  partial: boolean
+}
+
+export interface ProviderRoom {
+  id: string
+  name: string
+  type: RoomType
+  amenities: Amenity[]
+  /** Free for the dates. */
+  freeCount: number
+  totalCount: number
+  nightlyPrice: number
+  currency: string
+  photos: { url: string; description: string }[]
+  /** The branch the room is in (contract ProviderRoomsReply `branchAddress`). */
+  branchAddress: string
+}
+
+/** The three criteria customers rate (PP-RATE), each out of 5. */
+export interface ProviderRatings extends RatingSummary {
+  service: number
+  friendliness: number
+  room: number
+}
+
+export interface RatingComment {
+  id: string
+  text: string
+  createdAt: string
+}
+
+/** W-13: one provider's rooms for the dates, read-only, with its ratings (PP-SEARCH-S02, S03). */
+export interface ProviderRooms {
+  providerId: string
+  providerName: string
+  category: ProviderCategory
+  logoUrl: string | null
+  city: string
+  countryCode: CountryCode
+  rooms: ProviderRoom[]
+  ratings: ProviderRatings | null
+  comments: RatingComment[]
+}
+
+/** The stay W-13 shows rooms for: W-12's dates and guests. */
+export type Stay = Pick<RoomSearchQuery, 'checkIn' | 'checkOut' | 'adults' | 'children' | 'rooms'>
+
+const list = (values: string[]) => (values.length > 0 ? values.join(',') : undefined)
+
 // The only part of the catalogue module that talks to the backend.
 export const catalogueService = {
   branches: () => httpClient.get<Branch[]>(urls.branches.list),
@@ -147,6 +248,30 @@ export const catalogueService = {
 
   updateRoom: (branchId: string, roomId: string, update: RoomUpdate, asProvider?: string | null) =>
     httpClient.put<Room>(urls.branches.room(branchId, roomId), update, { asProvider }),
+
+  searchRooms: (query: RoomSearchQuery, cursor: string | null) =>
+    httpClient.get<SearchPage>(urls.search.rooms, {
+      query: {
+        q: query.q.trim() || undefined,
+        country: query.countryCode,
+        city: query.cityId,
+        checkIn: query.checkIn,
+        checkOut: query.checkOut,
+        adults: query.adults,
+        children: query.children,
+        rooms: query.rooms,
+        categories: list(query.categories),
+        roomTypes: list(query.roomTypes),
+        amenities: list(query.amenities),
+        cursor,
+      },
+    }),
+
+  /** The rooms in the city searched, when the provider has branches in several. */
+  providerRooms: (providerId: string, stay: Stay, cityId: string) =>
+    httpClient.get<ProviderRooms>(urls.search.provider(providerId), {
+      query: { ...stay, city: cityId || undefined },
+    }),
 
   uploadPhotos: (branchId: string, roomId: string, files: File[], asProvider?: string | null) => {
     const form = new FormData()
