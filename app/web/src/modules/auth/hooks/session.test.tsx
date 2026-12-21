@@ -84,6 +84,20 @@ describe('session after a reload, when the account service has a brief outage', 
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   afterEach(() => vi.unstubAllGlobals())
 
+  it('restores through the refresh cookie: no body, the cookie goes along', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ accessToken: 'jwe-2', tokenType: 'Bearer' })) // refresh
+      .mockResolvedValueOnce(json(me)) // who am I
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useRestoreSession(), { wrapper })
+
+    await waitFor(() => expect(result.current.signedIn).toBe(true))
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toMatch(/\/api\/auth\/refresh$/)
+    expect(init).toMatchObject({ method: 'POST', credentials: 'include', body: undefined })
+  })
+
   it('keeps the token when only "who am I" fails, and retries just that', async () => {
     const fetchMock = vi
       .fn()
@@ -128,13 +142,30 @@ describe('sign-out', () => {
   it('tells the service, then clears the session and every cached answer', async () => {
     useSessionStore.getState().signIn('jwe-3', me)
     client.setQueryData(['bookings', 'list'], ['RX-1'])
-    const signOut = vi.spyOn(authService, 'signOut').mockResolvedValue(undefined)
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
     const { result } = renderHook(() => useSignOut(), { wrapper })
 
     await act(() => result.current())
-    expect(signOut).toHaveBeenCalledWith('jwe-3')
+    // The refresh token is an httpOnly cookie: no body, the cookie goes along, the access token is in the header.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toMatch(/\/api\/auth\/logout$/)
+    expect(init).toMatchObject({ method: 'POST', credentials: 'include', body: undefined })
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer jwe-3')
     expect(useSessionStore.getState().provider).toBeNull()
     expect(client.getQueryData(['bookings', 'list'])).toBeUndefined()
+    vi.unstubAllGlobals()
+  })
+
+  it('signs out here when the service refuses (no refresh cookie left)', async () => {
+    useSessionStore.getState().signIn('jwe-3', me)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })))
+    const { result } = renderHook(() => useSignOut(), { wrapper })
+
+    await act(() => result.current().catch(() => undefined))
+    expect(useSessionStore.getState().provider).toBeNull()
+    vi.unstubAllGlobals()
   })
 
   it('still signs out here when the service can’t be reached', async () => {

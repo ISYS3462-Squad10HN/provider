@@ -47,9 +47,10 @@ export const authService = {
   /** Tokens only; who signed in comes from `me` (AuthResponse in PR #89). */
   signIn: (request: SignInRequest) => httpClient.post<AuthTokens>(urls.auth.login, request),
 
-  // The service also wants the refresh token in the body; that waits on where it lives (cookie or body, #89).
-  signOut: (accessToken: string | null) =>
-    httpClient.post<void>(urls.auth.logout, accessToken ? { accessToken } : undefined),
+  // The refresh token never reaches the page: the account service keeps it in an httpOnly cookie on /api/auth
+  // (PR #89 `f5ad317`). Sign-out sends no body; the cookie says which session to end (the service clears it),
+  // and the access token in the Authorization header, if still valid, is revoked too.
+  signOut: () => httpClient.post<void>(urls.auth.logout),
 
   // Used after a page reload: the refresh cookie gives a new access token.
   restore: () => httpClient.post<AuthTokens>(urls.auth.refresh),

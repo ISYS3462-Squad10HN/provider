@@ -957,9 +957,10 @@ const usedTickets = {
   add: (ticket: string) =>
     sessionStorage.setItem('mock-sso-used', JSON.stringify([...usedTickets.list(), ticket])),
 }
+// As the account service answers (PR #89 `f5ad317`): the refresh token is an httpOnly cookie, never in the
+// body. Here SESSION_KEY in sessionStorage stands in for that cookie.
 const ssoTokens = () => ({
   accessToken: 'mock-token',
-  refreshToken: 'mock-refresh',
   tokenType: 'Bearer',
   accessTokenExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
 })
@@ -1468,6 +1469,8 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   }
   if (method === 'POST' && path === '/auth/refresh') return signedIn ? session() : new Reply(401)
   if (method === 'POST' && path === '/auth/logout') {
+    // No refresh cookie: the service refuses (401); the app signs out on its side either way.
+    if (!signedIn) return new Reply(401)
     sessionStorage.removeItem(SESSION_KEY)
     return new Reply(204)
   }

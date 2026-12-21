@@ -10,7 +10,7 @@ export function useSignOut() {
 
   return async () => {
     try {
-      await authService.signOut(useSessionStore.getState().accessToken)
+      await authService.signOut()
     } finally {
       signOut()
       queryClient.clear()
