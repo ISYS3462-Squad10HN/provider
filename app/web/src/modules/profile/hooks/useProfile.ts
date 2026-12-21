@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fieldErrors, HttpError, signedInProviderId as signedInId } from '@/shared/http/httpClient'
+import { isFinalAnswer } from '@/shared/http/temporary'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { profileService, type Profile, type ProfileUpdate } from '../services/profileService'
 import { shrinkLogo } from './shrinkLogo'
@@ -114,8 +115,8 @@ export function useSaveProfile() {
     onSuccess: (profile, { providerId }) => keepSaved(providerId, profile),
   })
   return {
-    save: async (update: ProfileUpdate, logo: LogoChange) => {
-      const providerId = signedInId()
+    /** `providerId`: the provider the form was opened for; nothing is sent once they are signed out. */
+    save: async (update: ProfileUpdate, logo: LogoChange, providerId: string | null) => {
       try {
         return await mutation.mutateAsync({ update, logo, providerId })
       } catch (error) {
@@ -144,9 +145,10 @@ export function useChangeCountry() {
     onSuccess: (profile, { providerId }) => keepSaved(providerId, profile),
   })
   return {
-    change: async (countryCode: string) => {
+    /** `providerId`: the provider who pressed Save; the move is never sent once they are signed out. */
+    change: async (countryCode: string, providerId: string | null) => {
       try {
-        return await mutation.mutateAsync({ countryCode, providerId: signedInId() })
+        return await mutation.mutateAsync({ countryCode, providerId })
       } catch {
         throw new Error('Your account wasn’t moved. Nothing changed; try again.')
       }
@@ -176,7 +178,7 @@ export function useChangePassword() {
             wrongCurrent: true,
           })
         throw new Error(
-          error instanceof HttpError && error.status < 500
+          isFinalAnswer(error)
             ? error.message
             : 'The password wasn’t changed. Try again in a moment.',
         )

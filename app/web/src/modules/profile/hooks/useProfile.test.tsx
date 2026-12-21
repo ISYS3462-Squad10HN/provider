@@ -59,7 +59,7 @@ describe('useSaveProfile', () => {
     let failure: SaveError | undefined
     await act(async () => {
       await result.current
-        .save(update, { kind: 'upload', file: new File(['x'], 'logo.png') })
+        .save(update, { kind: 'upload', file: new File(['x'], 'logo.png') }, 'p-1')
         .catch((e: SaveError) => (failure = e))
     })
 
@@ -76,7 +76,7 @@ describe('useSaveProfile', () => {
 
     let saving: Promise<Profile> | undefined
     act(() => {
-      saving = result.current.save(update, { kind: 'keep' })
+      saving = result.current.save(update, { kind: 'keep' }, 'p-1')
     })
     signInAs('p-2', 'Hanok House')
     await act(async () => {
@@ -119,7 +119,7 @@ describe('useSaveProfile when the session ends during the save', () => {
         const { result } = renderHook(() => useSaveProfile(), { wrapper })
 
         await act(async () => {
-          await result.current.save(update, logo).catch(() => undefined)
+          await result.current.save(update, logo, 'p-1').catch(() => undefined)
         })
 
         expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -143,7 +143,7 @@ describe('useChangeCountry', () => {
 
     let moving: Promise<Profile> | undefined
     act(() => {
-      moving = result.current.change('KR')
+      moving = result.current.change('KR', 'p-1')
     })
     useSessionStore.getState().signOut()
     await act(async () => {
@@ -153,5 +153,19 @@ describe('useChangeCountry', () => {
 
     expect(client.getQueryData(profileKeys.me('p-1'))).toBeUndefined()
     expect(useSessionStore.getState().provider).toBeNull()
+  })
+
+  it('never sends the move for a provider who is no longer signed in', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    signInAs('p-2', 'Hanok House')
+    const { result } = renderHook(() => useChangeCountry(), { wrapper })
+
+    await act(async () => {
+      await result.current.change('KR', 'p-1').catch(() => undefined)
+    })
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })

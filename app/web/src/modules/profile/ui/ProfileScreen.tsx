@@ -64,7 +64,7 @@ export function ProfileScreen() {
         </Alert>
       </div>
     )
-  return <ProfileForm profile={profile.data} />
+  return <ProfileForm key={profile.data.id} profile={profile.data} />
 }
 
 function ProfileForm({ profile }: { profile: Profile }) {
@@ -75,6 +75,9 @@ function ProfileForm({ profile }: { profile: Profile }) {
   const move = useConfirmDialog()
   const formRef = useRef<HTMLFormElement>(null)
   const google = profile.authMethod === 'GOOGLE'
+  // The provider this form was opened for (a new form opens for another provider). Fixed for the form's life,
+  // so a save can't carry on for someone signed in later.
+  const [owner] = useState(profile.id)
 
   // The saved values the form starts from; replaced after each save.
   const [saved, setSaved] = useState(profile)
@@ -209,13 +212,17 @@ function ProfileForm({ profile }: { profile: Profile }) {
     return false
   }
 
-  /** Saves the fields and logo (if changed), then moves the account (if the country changed). */
+  /**
+   * Saves the fields and logo (if changed), then moves the account (if the country changed). Every step acts
+   * for the provider this form was opened for: if they sign out (or another provider signs in) part-way, the
+   * steps not sent yet are dropped.
+   */
   const saveAll = async () => {
     const target = country
     if (fieldsChanged) {
       let next: Profile
       try {
-        next = await save(update, logo)
+        next = await save(update, logo, owner)
       } catch (e) {
         // The fields got through but the logo didn't: they count as saved; the logo stays to retry.
         const partial = (e as SaveError).saved
@@ -232,7 +239,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
       setLogoKey((k) => k + 1)
     }
     if (target !== saved.countryCode) {
-      const moved = await moveAccount(target)
+      const moved = await moveAccount(target, owner)
       setSaved(moved)
       resetTo(moved)
     }
