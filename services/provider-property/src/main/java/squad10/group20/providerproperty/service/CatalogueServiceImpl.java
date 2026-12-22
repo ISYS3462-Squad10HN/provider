@@ -34,6 +34,18 @@ public class CatalogueServiceImpl implements CatalogueService {
         return catalogue.saveProvider(country, owner, input);
     }
 
+    public String syncProvider(String country, Provider owner) {
+        country(country);
+        if (owner.companyName() == null || owner.companyName().isBlank()) throw invalid("Complete the provider profile first.");
+        catalogue.syncProvider(country, owner);
+        return owner.id();
+    }
+
+    public List<ArchivedRoom> archivedRooms(String country, String owner) {
+        country(country);
+        return catalogue.archivedRooms(country, owner);
+    }
+
     public List<Market> markets(String country) {
         country(country);
         return property.markets(country);

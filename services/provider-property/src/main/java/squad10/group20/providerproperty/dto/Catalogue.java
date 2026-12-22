@@ -3,6 +3,7 @@ package squad10.group20.providerproperty.dto;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.List;
 
 public final class Catalogue {
@@ -32,7 +33,10 @@ public final class Catalogue {
             @NotNull @DecimalMin(value="0", inclusive=false) @DecimalMax("100") @Digits(integer=3, fraction=4)
             BigDecimal discountPercentage, LocalDate startsOn, LocalDate endsOn, @NotNull Boolean active) {}
     public record Policy(String policyId, String packageName, String description, BigDecimal discountPercentage,
-            LocalDate startsOn, LocalDate endsOn, boolean active) {}
+            LocalDate startsOn, LocalDate endsOn, boolean active, Instant createdAt, Instant endedAt) {}
+
+    public record ArchivedRoom(String roomId, String name, String branchId, String branchName,
+            int listedQuantity, String coverPhoto, Instant archivedAt) {}
 
     public record Image(String imageId, String url, String caption) {}
     public record ImageOrder(@NotBlank String imageId, @Size(max=500) String caption) {}

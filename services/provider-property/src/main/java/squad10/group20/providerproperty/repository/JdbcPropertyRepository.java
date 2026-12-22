@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import squad10.group20.providerproperty.dto.PropertyMessages.DiscountPolicy;
@@ -18,11 +19,13 @@ import squad10.group20.providerproperty.dto.PropertyMessages.Market;
 
 @Repository
 public class JdbcPropertyRepository implements PropertyRepository {
+    private final String publicUrl;
     private final JdbcTemplate directory;
     private final Map<String, JdbcTemplate> shards;
 
     public JdbcPropertyRepository(@Qualifier("directoryDataSource") DataSource directory,
-            @Qualifier("jpDataSource") DataSource jp, @Qualifier("krDataSource") DataSource kr) {
+            @Qualifier("jpDataSource") DataSource jp, @Qualifier("krDataSource") DataSource kr, @Value("${property.public-url}") String publicUrl) {
+        this.publicUrl = publicUrl.replaceAll("/+$", "");
         this.directory = new JdbcTemplate(directory);
         this.shards = Map.of("JP", new JdbcTemplate(jp), "KR", new JdbcTemplate(kr));
     }
@@ -67,19 +70,20 @@ public class JdbcPropertyRepository implements PropertyRepository {
                        r.nightly_amount, r.currency, d.policy_id, d.package_name, d.percentage,
                        inv.days, inv.quantity,
                        ARRAY(SELECT a.amenity FROM room_amenity a WHERE a.room_id=r.room_id ORDER BY a.amenity) amenities,
-                       ARRAY(SELECT i.image_url FROM room_image i WHERE i.room_id=r.room_id ORDER BY i.display_order) images
+                       ARRAY(SELECT COALESCE(i.image_url,i.image_id) FROM room_image i WHERE i.room_id=r.room_id ORDER BY i.display_order) images
                 FROM property_room r
                 JOIN property_branch b ON b.branch_id=r.branch_id
                 JOIN property_provider p ON p.provider_id=b.provider_id
                 LEFT JOIN discount_policy d ON d.policy_id=r.policy_id AND d.provider_id=p.provider_id AND d.active
-                    AND (d.starts_on IS NULL OR d.starts_on <= CURRENT_DATE)
-                    AND (d.ends_on IS NULL OR d.ends_on >= CURRENT_DATE)
+                    AND (d.starts_on IS NULL OR d.starts_on <= (CURRENT_TIMESTAMP AT TIME ZONE 'ZONE')::date)
+                    AND (d.ends_on IS NULL OR d.ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE 'ZONE')::date)
                 LEFT JOIN LATERAL (
                     SELECT count(*) days, min(available_quantity) quantity FROM room_inventory_day
                     WHERE room_id=r.room_id AND stay_date >= CAST(? AS date) AND stay_date < CAST(? AS date)
                 ) inv ON true
                 WHERE NOT r.archived AND NOT b.archived AND NOT p.archived
                 """;
+        sql = sql.replace("ZONE", country.equals("JP") ? "Asia/Tokyo" : "Asia/Seoul");
         if (cityCode != null) sql += " AND b.city_code=?";
         if (providerId != null) sql += " AND p.provider_id=?";
         if (roomId != null) sql += " AND r.room_id=?";
@@ -90,13 +94,14 @@ public class JdbcPropertyRepository implements PropertyRepository {
         if (providerId != null) args.add(providerId);
         if (roomId != null) args.add(roomId);
         long nights = checkIn == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(checkIn, checkOut);
-        return shard.query(sql, (rs, row) -> listing(rs, nights), args.toArray());
+        return shard.query(sql, (rs, row) -> listing(rs, nights, country), args.toArray());
     }
 
-    private Listing listing(ResultSet rs, long nights) throws SQLException {
+    private Listing listing(ResultSet rs, long nights, String country) throws SQLException {
         int listed = rs.getInt("listed_quantity");
-        // Missing inventory for any occupied night is not available for a dated stay.
-        int available = nights == 0 ? listed : rs.getLong("days") == nights ? rs.getInt("quantity") : 0;
+        int quantity = rs.getInt("quantity");
+        int available = nights == 0 || rs.getLong("days") == 0 ? listed
+                : rs.getLong("days") == nights ? quantity : Math.min(listed, quantity);
         String policyId = rs.getString("policy_id");
         DiscountPolicy policy = policyId == null ? null : new DiscountPolicy(policyId, rs.getString("package_name"),
                 rs.getBigDecimal("percentage"), "PREMIUM");
@@ -104,7 +109,7 @@ public class JdbcPropertyRepository implements PropertyRepository {
                 rs.getString("logo_url"), rs.getString("branch_id"), rs.getString("address"), rs.getString("city_code"),
                 rs.getString("room_id"), rs.getString("room_name"), rs.getString("room_type"), listed, available,
                 rs.getInt("max_guests"), rs.getBigDecimal("nightly_amount"), rs.getString("currency"), strings(rs.getArray("amenities")),
-                strings(rs.getArray("images")), policy);
+                strings(rs.getArray("images")).stream().map(id -> id.startsWith("http://") || id.startsWith("https://") ? id : publicUrl + "/api/catalogue-media/" + country + "/" + id).toList(), policy);
     }
 
     private List<String> strings(Array array) throws SQLException {

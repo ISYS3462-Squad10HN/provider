@@ -7,6 +7,8 @@ import squad10.group20.providerproperty.dto.Catalogue.*;
 
 public interface CatalogueRepository {
     ProviderView saveProvider(String country, Provider owner, ProviderInput input);
+    void syncProvider(String country, Provider owner);
+    List<ArchivedRoom> archivedRooms(String country, String owner);
     List<Branch> branches(String country, String owner);
     Branch saveBranch(String country, String owner, String id, BranchInput input);
     void archiveBranch(String country, String owner, String id);

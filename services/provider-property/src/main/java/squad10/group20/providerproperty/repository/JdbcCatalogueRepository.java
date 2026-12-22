@@ -40,6 +40,8 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
         this.publicUrl = publicUrl.replaceAll("/+$", "");
     }
 
+    private static String zone(String country) { return country.equals("JP") ? "Asia/Tokyo" : "Asia/Seoul"; }
+
     private JdbcTemplate db(String country) { return shards.get(country).jdbc(); }
 
     private <T> T write(String country, String owner, boolean create, Supplier<T> action) {
@@ -76,6 +78,32 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
                     """, owner.id(), owner.companyName(), input.category(), owner.logoUrl());
             return new ProviderView(owner.id(), owner.companyName(), input.category(), owner.logoUrl());
         });
+    }
+
+    @Override
+    public void syncProvider(String country, Provider owner) {
+        if (owner.category() == null || !java.util.Set.of("RESORT", "HOTEL", "MOTEL_HOSTEL", "HOMESTAY").contains(owner.category())) {
+            int updated = db(country).update("UPDATE property_provider SET provider_name=?,logo_url=? WHERE provider_id=? AND NOT archived",
+                    owner.companyName(), owner.logoUrl(), owner.id());
+            if (updated == 0) throw new CatalogueException(CatalogueException.Kind.INVALID, "Complete the provider category first.");
+            directory.update("INSERT INTO provider_route(provider_id,country_code) VALUES (?,?) ON CONFLICT DO NOTHING", owner.id(), country);
+            return;
+        }
+        saveProvider(country, owner, new ProviderInput(owner.category()));
+    }
+
+    @Override
+    public List<ArchivedRoom> archivedRooms(String country, String owner) {
+        return db(country).query("""
+                SELECT a.room_id,a.snapshot->>'room_name' name,a.snapshot->>'branch_id' branch_id,
+                       b.branch_name,(a.snapshot->>'listed_quantity')::integer quantity,a.archived_at,
+                       (SELECT COALESCE(image_url,image_id) FROM room_image i WHERE i.room_id=a.room_id ORDER BY display_order LIMIT 1) image_id
+                FROM property_room_archive a JOIN property_branch b ON b.branch_id=a.snapshot->>'branch_id'
+                WHERE b.provider_id=? ORDER BY a.archived_at DESC,a.room_id
+                """, (rs, row) -> new ArchivedRoom(rs.getString("room_id"), rs.getString("name"),
+                rs.getString("branch_id"), rs.getString("branch_name"), rs.getInt("quantity"),
+                rs.getString("image_id") == null ? null : storedImageUrl(country, rs.getString("image_id")),
+                rs.getTimestamp("archived_at").toInstant()), owner);
     }
 
     @Override
@@ -200,17 +228,20 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             String currency = branchCurrency(country, owner, branch);
             if (input.nightlyPrice().stripTrailingZeros().scale() > (currency.equals("KRW") || currency.equals("JPY") ? 0 : 2))
                 throw conflict("Local prices must use whole currency units.");
-            if (input.policyId() != null && !input.policyId().isBlank()) {
+            String policy = input.policyId() == null || input.policyId().isBlank() ? null : input.policyId();
+            String previous = id == null ? null : db(country).queryForObject(
+                    "SELECT policy_id FROM property_room WHERE room_id=?", String.class, id);
+            if (policy != null && !policy.equals(previous)) {
                 Integer count = db(country).queryForObject("""
                         SELECT count(*) FROM discount_policy WHERE policy_id=? AND provider_id=? AND active
-                        AND (starts_on IS NULL OR starts_on <= CURRENT_DATE)
-                        AND (ends_on IS NULL OR ends_on >= CURRENT_DATE)
-                        """, Integer.class, input.policyId(), owner);
+                        AND (starts_on IS NULL OR starts_on <= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
+                        AND (ends_on IS NULL OR ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
+                        """, Integer.class, policy, owner, zone(country), zone(country));
                 if (count == null || count == 0) throw conflict("Policy is unavailable.");
             }
             String key = id == null ? id() : id;
-            String policy = input.policyId() == null || input.policyId().isBlank() ? null : input.policyId();
             if (id == null) {
+                db(country).update("INSERT INTO property_room_identity(room_id) VALUES (?)", key);
                 db(country).update("""
                         INSERT INTO property_room(room_id,branch_id,room_name,room_type,description,shared_on_partner_sites,
                         listed_quantity,max_guests,nightly_amount,currency,policy_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)
@@ -218,8 +249,8 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
                         input.listedQuantity(), input.maxGuests(), input.nightlyPrice(), currency, policy);
             } else {
                 Integer excess = db(country).queryForObject("""
-                        SELECT count(*) FROM room_inventory_day WHERE room_id=? AND available_quantity>?
-                        """, Integer.class, id, input.listedQuantity());
+                        SELECT count(*) FROM room_inventory_day WHERE room_id=? AND available_quantity>? AND stay_date >= ?
+                        """, Integer.class, id, input.listedQuantity(), java.time.LocalDate.now(java.time.ZoneId.of(zone(country))));
                 if (excess != null && excess > 0) throw conflict("Update daily availability before reducing quantity.");
                 changed(db(country).update("""
                         UPDATE property_room SET room_name=?,room_type=?,description=?,shared_on_partner_sites=?,
@@ -245,17 +276,11 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     }
 
     private void archiveRooms(String country, String condition, String id) {
-        // Keep identity rows for booking references and a snapshot for the archive.
         db(country).update("""
                 INSERT INTO property_room_archive(room_id,snapshot)
-                SELECT r.room_id, to_jsonb(r) || jsonb_build_object(
-                    'amenities', COALESCE((SELECT jsonb_agg(a.amenity ORDER BY a.amenity)
-                        FROM room_amenity a WHERE a.room_id=r.room_id), '[]'::jsonb),
-                    'images', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',i.image_id,'url',i.image_url,
-                        'caption',i.caption) ORDER BY i.display_order) FROM room_image i WHERE i.room_id=r.room_id), '[]'::jsonb))
-                FROM property_room r WHERE
-                """ + condition + " ON CONFLICT (room_id) DO NOTHING", id);
-        db(country).update("UPDATE property_room r SET archived=true WHERE " + condition, id);
+                SELECT r.room_id,to_jsonb(r) FROM property_room r WHERE
+                """ + condition, id);
+        db(country).update("DELETE FROM property_room r WHERE " + condition, id);
     }
 
     @Override
@@ -267,7 +292,8 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     private Policy policy(ResultSet rs) throws SQLException {
         return new Policy(rs.getString("policy_id"), rs.getString("package_name"), rs.getString("description"),
                 rs.getBigDecimal("percentage"), rs.getObject("starts_on", LocalDate.class),
-                rs.getObject("ends_on", LocalDate.class), rs.getBoolean("active"));
+                rs.getObject("ends_on", LocalDate.class), rs.getBoolean("active"),
+                rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("ended_at") == null ? null : rs.getTimestamp("ended_at").toInstant());
     }
 
     @Override
@@ -276,25 +302,34 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             String key = id == null ? id() : id;
             if (id == null) {
                 db(country).update("""
-                        INSERT INTO discount_policy(policy_id,provider_id,package_name,description,percentage,starts_on,ends_on,active)
-                        VALUES (?,?,?,?,?,?,?,?)
+                        INSERT INTO discount_policy(policy_id,provider_id,package_name,description,percentage,starts_on,ends_on,active,ended_at)
+                        VALUES (?,?,?,?,?,?,?,?,CASE WHEN ? THEN NULL ELSE now() END)
                         """, key, owner, input.packageName(), input.description(), input.discountPercentage(),
-                        input.startsOn(), input.endsOn(), input.active());
+                        input.startsOn(), input.endsOn(), input.active(), input.active());
             } else {
                 changed(db(country).update("""
-                        UPDATE discount_policy SET package_name=?,description=?,percentage=?,starts_on=?,ends_on=?,active=?
+                        UPDATE discount_policy SET package_name=?,description=?,percentage=?,starts_on=?,ends_on=?,active=?,
+                        ended_at=CASE WHEN ? THEN NULL ELSE COALESCE(ended_at,now()) END
                         WHERE policy_id=? AND provider_id=?
                         """, input.packageName(), input.description(), input.discountPercentage(), input.startsOn(),
-                        input.endsOn(), input.active(), id, owner));
+                        input.endsOn(), input.active(), input.active(), id, owner));
             }
             return db(country).queryForObject("SELECT * FROM discount_policy WHERE policy_id=?",
                     (rs, row) -> policy(rs), key);
         });
     }
 
+    private String imageUrl(String country, String id) {
+        return publicUrl + "/api/catalogue-media/" + country + "/" + id;
+    }
+
+    private String storedImageUrl(String country, String value) {
+        return value.startsWith("http://") || value.startsWith("https://") ? value : imageUrl(country, value);
+    }
+
     private List<Image> images(String country, String roomId) {
         return db(country).query("SELECT image_id,image_url,caption FROM room_image WHERE room_id=? ORDER BY display_order",
-                (rs, row) -> new Image(rs.getString(1), rs.getString(2), rs.getString(3)), roomId);
+                (rs, row) -> new Image(rs.getString(1), rs.getString(2) == null ? imageUrl(country, rs.getString(1)) : rs.getString(2), rs.getString(3)), roomId);
     }
 
     @Override
@@ -302,11 +337,11 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
         return write(country, owner, false, () -> {
             roomBranch(country, owner, roomId);
             String key = id();
-            String url = publicUrl + "/api/catalogue-media/" + country + "/" + key;
+            String url = imageUrl(country, key);
             db(country).update("""
-                    INSERT INTO room_image(room_id,display_order,image_url,image_id,caption,content,content_type)
-                    SELECT ?,COALESCE(MAX(display_order),-1)+1,?,?,?,?,? FROM room_image WHERE room_id=?
-                    """, roomId, url, key, upload.caption(), upload.content(), upload.contentType(), roomId);
+                    INSERT INTO room_image(room_id,display_order,image_id,caption,content,content_type)
+                    SELECT ?,COALESCE(MAX(display_order),-1)+1,?,?,?,? FROM room_image WHERE room_id=?
+                    """, roomId, key, upload.caption(), upload.content(), upload.contentType(), roomId);
             return new Image(key, url, upload.caption());
         });
     }
@@ -341,9 +376,7 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     @Override
     public Media media(String country, String imageId) {
         return db(country).query("""
-                SELECT i.content,i.content_type FROM room_image i JOIN property_room r ON r.room_id=i.room_id
-                JOIN property_branch b ON b.branch_id=r.branch_id JOIN property_provider p ON p.provider_id=b.provider_id
-                WHERE i.image_id=? AND i.content IS NOT NULL AND NOT r.archived AND NOT b.archived AND NOT p.archived
+                SELECT content,content_type FROM room_image WHERE image_id=? AND content IS NOT NULL
                 """, (rs, row) -> new Media(rs.getBytes(1), rs.getString(2)), imageId)
                 .stream().findFirst().orElseThrow(JdbcCatalogueRepository::missing);
     }

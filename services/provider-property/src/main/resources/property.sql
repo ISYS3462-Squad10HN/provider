@@ -76,3 +76,23 @@ CREATE TABLE IF NOT EXISTS property_room_archive (
     archived_at timestamptz NOT NULL DEFAULT now(),
     snapshot jsonb NOT NULL
 );
+
+ALTER TABLE discount_policy ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE discount_policy ADD COLUMN IF NOT EXISTS ended_at timestamptz;
+UPDATE discount_policy SET ended_at=created_at WHERE NOT active AND ended_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS property_room_identity (room_id varchar(64) PRIMARY KEY);
+INSERT INTO property_room_identity SELECT room_id FROM property_room ON CONFLICT DO NOTHING;
+ALTER TABLE room_inventory_day DROP CONSTRAINT IF EXISTS room_inventory_day_room_id_fkey;
+ALTER TABLE room_inventory_day ADD CONSTRAINT room_inventory_day_room_id_fkey FOREIGN KEY (room_id) REFERENCES property_room_identity(room_id);
+ALTER TABLE room_amenity DROP CONSTRAINT IF EXISTS room_amenity_room_id_fkey;
+ALTER TABLE room_amenity ADD CONSTRAINT room_amenity_room_id_fkey FOREIGN KEY (room_id) REFERENCES property_room_identity(room_id);
+ALTER TABLE room_image DROP CONSTRAINT IF EXISTS room_image_room_id_fkey;
+ALTER TABLE room_image ADD CONSTRAINT room_image_room_id_fkey FOREIGN KEY (room_id) REFERENCES property_room_identity(room_id);
+ALTER TABLE property_room_archive DROP CONSTRAINT IF EXISTS property_room_archive_room_id_fkey;
+ALTER TABLE property_room_archive ADD CONSTRAINT property_room_archive_room_id_fkey FOREIGN KEY (room_id) REFERENCES property_room_identity(room_id);
+INSERT INTO property_room_archive(room_id,snapshot)
+SELECT room_id,to_jsonb(r) FROM property_room r WHERE archived ON CONFLICT DO NOTHING;
+DELETE FROM property_room WHERE archived;
+ALTER TABLE room_image ALTER COLUMN image_url DROP NOT NULL;
+UPDATE room_image SET image_url=NULL WHERE content IS NOT NULL AND image_id IS NOT NULL;

@@ -41,7 +41,7 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     public SearchReply search(SearchRequest r) {
-        String mode = "EXACT".equals(r.matchMode()) ? "EXACT" : null;
+        String mode = r != null && "EXACT".equals(r.matchMode()) ? "EXACT" : null;
         if (!validSearch(r)) return failure(mode, "ERR_INVALID_REQUEST", "Invalid search criteria.");
         try {
             var market = repository.market(r.country(), r.cityCode());
@@ -88,11 +88,11 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     public RoomsReply rooms(RoomsRequest r) {
-        if (r.providerId() == null || r.providerId().isBlank() || r.providerId().length() > 64
+        if (r == null || r.providerId() == null || r.providerId().isBlank() || r.providerId().length() > 64
                 || (r.roomId() != null && (r.roomId().isBlank() || r.roomId().length() > 64))
                 || !validDates(r.checkInDate(), r.checkOutDate())
                 || (r.roomQuantity() != null && r.roomQuantity() < 1)) {
-            return roomsFailure(r.providerId(), "FAILURE", "ERR_INVALID_REQUEST", "Invalid room request.");
+            return roomsFailure(r == null ? null : r.providerId(), "FAILURE", "ERR_INVALID_REQUEST", "Invalid room request.");
         }
         try {
             List<String> countries = repository.countriesForProvider(r.providerId());
@@ -135,7 +135,7 @@ public class PropertyServiceImpl implements PropertyService {
     }
 
     private boolean validDates(LocalDate in, LocalDate out) {
-        return (in == null && out == null) || (in != null && out != null && out.isAfter(in));
+        return (in == null && out == null) || (in != null && out != null && out.isAfter(in) && ChronoUnit.DAYS.between(in, out) <= 30);
     }
 
     private boolean eligible(Listing l, SearchRequest r) {
