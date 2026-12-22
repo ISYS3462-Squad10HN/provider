@@ -533,7 +533,16 @@ type RoomSeed = [
 ]
 
 const roomSeeds: RoomSeed[] = [
-  [0, 'Deluxe twin', 'TWIN_BED', 10, 2, 16000, ['FREE_WIFI', 'WASHING_MACHINE'], 'dp-winter'],
+  [
+    0,
+    'Deluxe twin',
+    'SINGLE_TWIN_BED',
+    10,
+    2,
+    16000,
+    ['FREE_WIFI', 'WASHING_MACHINE'],
+    'dp-winter',
+  ],
   [0, 'Standard double', 'DOUBLE_BED', 14, 2, 11500, ['FREE_WIFI'], null],
   [
     0,
@@ -546,13 +555,12 @@ const roomSeeds: RoomSeed[] = [
     'dp-long-stay',
   ],
   [0, 'Bunk room', 'BUNK_BED', 6, 4, 3600, ['FREE_WIFI', 'KITCHEN'], null],
-  // Saved before single and twin were split: keeps the contract's combined type (PR #145 review).
   [1, 'Japanese-style room', 'SINGLE_TWIN_BED', 8, 3, 15800, ['FREE_WIFI'], null],
   [1, 'Garden suite', 'DOUBLE_BED', 2, 3, 42000, ['FREE_WIFI', 'KITCHEN'], 'dp-winter'],
   [2, 'Standard double', 'DOUBLE_BED', 12, 2, 103000, ['FREE_WIFI', 'WASHING_MACHINE'], null],
   [2, 'Executive king', 'DOUBLE_BED', 4, 2, 189000, ['FREE_WIFI'], 'dp-winter'],
   [3, 'Ocean view double', 'DOUBLE_BED', 10, 2, 128000, ['FREE_WIFI'], null],
-  [3, 'Standard twin', 'TWIN_BED', 8, 2, 89000, [], null],
+  [3, 'Standard twin', 'SINGLE_TWIN_BED', 8, 2, 89000, [], null],
 ]
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z]+/g, '-')
@@ -1164,14 +1172,13 @@ function madeUpProvider(name: string, cityId: string, countryCode: CountryCode):
     'WASHING_MACHINE',
     'PETS_ALLOWED',
   ]
-  const types = ['DOUBLE_BED', 'TWIN_BED', 'BUNK_BED', 'SINGLE_BED'] as const
+  const types = ['DOUBLE_BED', 'SINGLE_TWIN_BED', 'BUNK_BED'] as const
   const roomCount = 1 + (seed % 3)
   const rooms = Array.from({ length: roomCount }, (_, i) => {
     const type = types[(seed + i) % types.length]
     const label = {
       DOUBLE_BED: 'Double room',
-      TWIN_BED: 'Twin room',
-      SINGLE_BED: 'Single room',
+      SINGLE_TWIN_BED: 'Twin room',
       BUNK_BED: 'Bunk room',
     }[type]
     const photoCount = (seed + i) % 4
@@ -1181,7 +1188,7 @@ function madeUpProvider(name: string, cityId: string, countryCode: CountryCode):
       type,
       count: 2 + ((seed >>> i) % 8),
       branchAddress: madeUpAddress(seed, countryCode),
-      maxGuests: { DOUBLE_BED: 2, TWIN_BED: 2, SINGLE_BED: 1, BUNK_BED: 4 }[type],
+      maxGuests: { DOUBLE_BED: 2, SINGLE_TWIN_BED: 2, BUNK_BED: 4 }[type],
       price: roundTo((type === 'BUNK_BED' ? 4200 : 7200 + (seed % 9) * 1100) * rate, 100),
       amenities: allAmenities.filter((_, a) => ((seed >>> (a + i)) & 1) === 1 || a === 0),
       photos: Array.from({ length: photoCount }, (_, p) => ({
@@ -1293,17 +1300,10 @@ const stayFrom = (params: URLSearchParams): Stay => ({
 
 const flat = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
-// A room still on the combined SINGLE_TWIN_BED matches a search for single or for twin beds.
-const sameBed = (type: Room['type'], wanted: string) =>
-  type === wanted ||
-  (type === 'SINGLE_TWIN_BED' && (wanted === 'SINGLE_BED' || wanted === 'TWIN_BED'))
-
 const typeWords: Record<Room['type'], string> = {
-  SINGLE_BED: 'single bed',
-  TWIN_BED: 'twin beds',
   DOUBLE_BED: 'double bed',
   BUNK_BED: 'bunk bed',
-  SINGLE_TWIN_BED: 'single twin beds',
+  SINGLE_TWIN_BED: 'single bed twin beds',
 }
 const amenityWords: Record<Room['amenities'][number], string> = {
   FREE_WIFI: 'free wifi',
@@ -1346,7 +1346,7 @@ function matchScore(provider: SearchProvider, params: URLSearchParams): number |
   return (
     words.filter((word) => text.includes(word)).length +
     (wanted.categories.includes(provider.category) ? 1 : 0) +
-    wanted.roomTypes.filter((t) => types.some((type) => sameBed(type, t))).length +
+    wanted.roomTypes.filter((t) => types.some((type) => type === t)).length +
     wanted.amenities.filter((a) => amenities.includes(a as Room['amenities'][number])).length
   )
 }

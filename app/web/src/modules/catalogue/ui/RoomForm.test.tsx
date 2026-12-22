@@ -6,8 +6,7 @@ import { useSessionStore } from '@/shared/stores/sessionStore'
 import type { Room } from '../services/catalogueService'
 import { NewRoomForm, RoomForm } from './RoomForm'
 
-// A room saved before single and twin were split keeps the contract's combined type (PR #145 review).
-const legacyRoom: Room = {
+const twinRoom: Room = {
   id: 'rm-1',
   branchId: 'br-kyoto',
   branchName: 'Sakura Stay Kyoto',
@@ -41,9 +40,9 @@ function stubServer() {
       if (method === 'PUT') {
         const body = JSON.parse(String(init?.body))
         saved.push(body)
-        return json({ ...legacyRoom, ...body, photos: [] })
+        return json({ ...twinRoom, ...body, photos: [] })
       }
-      return json(legacyRoom)
+      return json(twinRoom)
     }),
   )
   return saved
@@ -81,7 +80,7 @@ afterEach(() => {
   useSessionStore.getState().signOut()
 })
 
-describe('W-05 a room saved with the combined single/twin type', () => {
+describe('W-05 bed type: single and twin are one type, as in the CP–PP contract', () => {
   it('opens with that type, and saving another change keeps it', async () => {
     const saved = stubServer()
     renderAt('/branches/br-kyoto/rooms/rm-1')
@@ -104,26 +103,25 @@ describe('W-05 a room saved with the combined single/twin type', () => {
     })
   })
 
-  it('can be changed to one of the separate types', async () => {
+  it('can be changed to another type', async () => {
     const saved = stubServer()
     renderAt('/branches/br-kyoto/rooms/rm-1')
 
-    fireEvent.change(await screen.findByLabelText(/Bed type/), { target: { value: 'TWIN_BED' } })
+    fireEvent.change(await screen.findByLabelText(/Bed type/), { target: { value: 'BUNK_BED' } })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     })
 
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(saved[0]).toMatchObject({ type: 'TWIN_BED' })
+    expect(saved[0]).toMatchObject({ type: 'BUNK_BED' })
   })
 
-  it('is not offered for a new room', async () => {
+  it('offers the three contract types for a new room', async () => {
     stubServer()
     renderAt('/branches/br-kyoto/rooms/new')
 
     expect(bedOptions(await screen.findByLabelText(/Bed type/))).toEqual([
-      'Single bed',
-      'Twin beds',
+      'Single or twin beds',
       'Double bed',
       'Bunk beds',
     ])

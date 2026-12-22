@@ -54,7 +54,7 @@ export function nightsBetween(checkIn: string, checkOut: string) {
 }
 
 const CATEGORY_VALUES: ProviderCategory[] = ['RESORT', 'HOTEL', 'MOTEL_HOSTEL', 'HOMESTAY']
-const ROOM_TYPE_VALUES: RoomType[] = ['SINGLE_BED', 'TWIN_BED', 'DOUBLE_BED', 'BUNK_BED']
+const ROOM_TYPE_VALUES: RoomType[] = ['SINGLE_TWIN_BED', 'DOUBLE_BED', 'BUNK_BED']
 const AMENITY_VALUES: Amenity[] = ['FREE_WIFI', 'KITCHEN', 'WASHING_MACHINE', 'PETS_ALLOWED']
 
 /** Keeps only known values, in their usual order, so a hand-edited URL can't send anything else. */
