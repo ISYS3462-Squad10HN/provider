@@ -24,8 +24,14 @@ the browser console, then reload:
 - `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (email read-only, no password).
 - `sessionStorage.setItem('mock-latency', '4000')`: every answer takes 4 s, to look at loading states.
 - `sessionStorage.setItem('mock-fail', '/providers/me')`: the profile fails to load, to look at the error state.
+- `sessionStorage.setItem('mock-down', '/bookings')`: every address starting with this answers 503, to look at the
+  "Back in a moment" state (`/search` for room search, `/auth/login` for sign-in).
+- `sessionStorage.setItem('mock-search-partial', '1')`: room search says some results are missing.
+- `sessionStorage.removeItem('mock-api-signed-in')` while signed in, then open another page: the session has run out.
 - On Profile, the email `taken@sakurastay.jp` gets the "already used" answer; the current password for Change
   password is the demo password.
+- Continue with Google opens `/dev/google`, which stands in for Google: pick a known account, or a new one to finish
+  signing up. The phone number `+81 90 0000 0000` gets the "already used" answer.
 
 Checks (CI runs the same on every push to `main`, `develop`, `feat/**` and on pull requests, see
 `.github/workflows/web.yml`):
@@ -33,6 +39,9 @@ Checks (CI runs the same on every push to `main`, `develop`, `feat/**` and on pu
 ```bash
 npm run typecheck && npm run lint && npm run format:check && npm test && npm run build
 ```
+
+On Windows, if Git checks files out with CRLF line ends, `format:check` lists every file. Use
+`npx prettier --check --end-of-line auto src` instead.
 
 Design reference: `/dev/tokens` (development builds only) shows every colour with its contrast, type, control
 sizes, buttons by job, status marks, icons, fields, notices, full-page messages, empty states and shared parts.
@@ -64,12 +73,12 @@ src/
   headless/       Reusable behaviour (a hook) with a default look; never calls the backend
   shared/
     config/       urls.ts: every API path in one place
-    http/         httpClient.ts
+    http/         httpClient.ts, and temporary.ts: which errors may pass if tried again (network, 5xx, 408, 425, 429)
     stores/       session (Zustand, token in memory) and the TanStack Query client
     styles/       tokens.css (every colour, size, radius, shadow, timing) and base.css (fonts, reset)
     ui/           Shared look: buttons, fields, messages, logo, pictures, icons, panels (list below)
     format.ts     Dates, money and counts in en-GB through Intl
-  dev/            Token sheet, sample backend, sample payment and receipt pages (development builds only)
+  dev/            Token sheet, sample backend, sample payment, receipt and Google pages (development builds only)
 ```
 
 ## Routes and screens
@@ -88,16 +97,19 @@ src/
 | `/subscription/return` | W-11 Payment result (subscription) | built |
 | `/profile` | W-09 Profile with D-08 change password (profile); a country change is confirmed at Save | built |
 | `/ratings` | W-08 Ratings (ratings) | placeholder |
-| `/room-search` | W-12 Room search (catalogue) | placeholder |
-| `/dev/tokens`, `/dev/checkout`, `/dev/receipt` | Token sheet, sample payment page, sample receipt | development only |
+| `/room-search` | W-12 Room search across all providers; the search is kept in the address (catalogue) | built |
+| `/room-search/providers/:providerId` | W-13 One provider's rooms, ratings and comments (catalogue) | built |
+| `/auth/callback`, `/register/complete` | Return from Google, F-05 Complete Google sign-up (auth) | built |
+| any other address | S-01 Page not found | built |
+| `/dev/tokens`, `/dev/checkout`, `/dev/receipt`, `/dev/google` | Token sheet, sample payment page, sample receipt, sample Google page | development only |
 
 ## Modules
 
 | Module | Services call | Notes |
 |---|---|---|
-| `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/countries`, Google sign-in address | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 5xx unavailable. Email, phone and password rules (PP-REG-M01 to M03) in `ui/rules.ts` with tests; `PasswordRules` checklist |
+| `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/countries`, Google sign-in address, `/auth/sso/exchange`, `/auth/sso/register` | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 429 too many requests, 5xx unavailable. Email, phone and password rules (PP-REG-M01 to M03) in `ui/rules.ts` with tests; `PasswordRules` checklist |
 | `bookings` | `/bookings` (paged, by tab, search, branch), counts, approve, cancel, archive | Payment states: held, paid to you, refund pending / failed / refunded |
-| `catalogue` | `/branches`, `/cities`, rooms (paged), archive, archived rooms, photos | Room rules (name, numbers) in `ui/rules.ts` with tests |
+| `catalogue` | `/branches`, `/cities`, rooms (paged), archive, archived rooms, photos, `/search/rooms`, `/search/providers/:id` | Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
 | `discounts` | `/discount-packages` (paged; active list), one, create, update, end, room choices | One package per room; the room form takes active packages from here |
 | `subscription` | `/subscriptions/partner-network`, payments, checkout, checkout result | Renewal reminder from 30 days before the end; renewing adds a year after the current end |
 | `profile` | `/providers/me` (get, save), logo (upload, remove), country (moves the account's shard), password | One Save for fields, logo and country (a country change asks first, then moves the account); password is a dialog of its own; Google accounts: email read-only, no password. Shows the Partner network summary from `subscription` |
@@ -123,7 +135,7 @@ Each is a hook with the behaviour plus a default component with our look; screen
 - **Fields**: `TextField` (counter, prefix / suffix such as ¥ or %), `TextAreaField`, `SelectField`, `SearchField`
   (with its own clear button).
 - **Page parts**: `PageHeader`, `Breadcrumbs`, `Tabs`, `FactList`, `RoomThumb`, `EmptyState`, `PageMessage`
-  (full-page message), `SidePanel` (+ `SidePanelActions`), `LoadingText`, `Alert`, `NoticeCard`, `InlineNote`,
+  (full-page message), `MessagePage` (the same outside the signed-in layout), `SidePanel` (+ `SidePanelActions`), `LoadingText`, `Alert`, `NoticeCard`, `InlineNote`,
   `Card`.
 - **Value box**: `ValueBox`, a value shown in the shape of a field but not typed into (password dots, a Google
   account's email), with an optional action inside.
