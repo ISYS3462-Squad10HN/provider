@@ -2,13 +2,9 @@ import type { Option } from '@/headless/MultiSelect'
 import type { Amenity, CountryCode, ProviderCategory, RoomType } from '../services/catalogueService'
 import { AmenityIcon as Icon } from './AmenityIcon'
 
-/**
- * The room types offered for a new choice, shown as the bed, which is what it describes. Single and twin are
- * separate (see RoomType).
- */
+/** Room types, shown as the bed, which is what they describe. */
 export const bedTypes: Option<RoomType>[] = [
-  { value: 'SINGLE_BED', label: 'Single bed' },
-  { value: 'TWIN_BED', label: 'Twin beds' },
+  { value: 'SINGLE_TWIN_BED', label: 'Single or twin beds' },
   { value: 'DOUBLE_BED', label: 'Double bed' },
   { value: 'BUNK_BED', label: 'Bunk beds' },
 ]
@@ -78,12 +74,7 @@ const labelOf = <V extends string>(options: Option<V>[], value: V) =>
   options.find((option) => option.value === value)?.label ?? value
 
 export const categoryLabel = (value: ProviderCategory) => labelOf(categories, value)
-/** The contract's combined type, kept on rooms saved before single and twin were split; never offered new. */
-export const legacyBedType: Option<RoomType> = {
-  value: 'SINGLE_TWIN_BED',
-  label: 'Single or twin beds',
-}
-export const bedTypeLabel = (value: RoomType) => labelOf([...bedTypes, legacyBedType], value)
+export const bedTypeLabel = (value: RoomType) => labelOf(bedTypes, value)
 export const amenityLabel = (value: Amenity) => labelOf(amenities, value)
 export const countryName = (code: CountryCode) =>
   countries.find((country) => country.code === code)?.name ?? code

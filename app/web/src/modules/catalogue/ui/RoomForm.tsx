@@ -19,7 +19,7 @@ import {
 import { useBranch } from '../hooks/useBranches'
 import { useRoomForm, useRoomOptions, useSaveRoom, type RoomDraft } from '../hooks/useRoom'
 import type { Room, RoomType } from '../services/catalogueService'
-import { amenities, bedTypes, legacyBedType } from './options'
+import { amenities, bedTypes } from './options'
 import styles from './RoomForm.module.css'
 import { DESCRIPTION_MAX, digits, NAME_MAX, validateRoom, type RoomFieldErrors } from './rules'
 
@@ -131,8 +131,6 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
   const [name, setName] = useState(room.name)
   const [description, setDescription] = useState(room.description)
   const [type, setType] = useState<RoomType>(room.type)
-  // A room saved with the old combined type keeps it as a choice, so opening and saving it changes nothing.
-  const bedOptions = room.type === legacyBedType.value ? [...bedTypes, legacyBedType] : bedTypes
   const [count, setCount] = useState(startValue(room.count))
   const [guests, setGuests] = useState(startValue(room.maxGuests))
   const [price, setPrice] = useState(isNew ? '' : room.nightlyPrice.toLocaleString('en'))
@@ -284,13 +282,8 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
               required
               value={type}
               onChange={(e) => setType(e.target.value as RoomType)}
-              hint={
-                type === legacyBedType.value
-                  ? 'Saved before single and twin were separate. It stays as it is until you choose one.'
-                  : undefined
-              }
             >
-              {bedOptions.map((o) => (
+              {bedTypes.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>
