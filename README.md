@@ -12,7 +12,7 @@ Course: EEET2582/ISYS3461 — System Architecture and Design.
 - **Shared API contract:** [`ISYS3462-Squad10HN/api-contract`](https://github.com/ISYS3462-Squad10HN/api-contract) — separate squad repo.
 - **Backend architecture target:** Ultimo microservices (BE-U01…U09) with Kafka, database per service, account and review sharding, Redis, API Gateway, service discovery, rate limiting.
 - **Frontend architecture target:** Ultimo — headless components on React.
-- **Integration target:** Kafka request/reply and retry for applicable Ultimo exchanges. Each team is assessed separately and selects its own stack and effort level. Moreover, Squad is aiming for advanced requirement of shared PMS intergration between 2 Squad.
+- **Integration target:** Kafka request/reply and retry for applicable Ultimo exchanges. Each team is assessed separately and selects its own stack and effort level. The squad also aims for the advanced requirement: one PMS shared with Squad 9.
 
 Squad 10 selected **Japan and South Korea** for Milestone 2. The payment design targets the escrow bonus. The team also plans to attempt two-month favourite notification timing and full-text search.
 
@@ -20,8 +20,9 @@ Squad 10 selected **Japan and South Korea** for Milestone 2. The payment design 
 
 | Milestone | Due 18:00 | Scope |
 |---|---|---|
-| API contract (squad repo) | **2026-11-20** | endpoint, protocol, JSON request/response structures + field types, **example JSON objects for every endpoint** |
+| API contract, Milestone 1 (squad repo) | **2026-11-20** | endpoint, protocol, JSON request/response structures + field types, **example JSON objects for every endpoint** |
 | Milestone 1 — design | **2026-12-04** | design report, complete data model, C4 diagram set (ARCH-D01…D06), Project Charter, task records, stand-up minutes, contribution declaration |
+| API contract, Milestone 2 (squad repo) | **2027-01-01** | the same for every API the team supplies: REST for the web app, Kafka for the partner and the PMS (TW-S06, TW-U04) |
 | Milestone 2 — implementation | **2027-01-13** | deployed subsystem, demo, API contract, deployment evidence, contribution evidence, final ZIP **on GitHub** |
 
 Deployment stage is exempt for Milestone 1 (Common Requirements §4.1).
@@ -42,37 +43,69 @@ Deployment stage is exempt for Milestone 1 (Common Requirements §4.1).
 
 ## Workflow
 
-Project Board stages: `Product Backlog → Sprint Backlog → In-Progress → Review → Staging → Deployment → Done`, plus `Documentation` as a records column.
+Project Board stages: `Product Backlog → Sprint Backlog → In progress → Review → Staging → Deployment → Done`, plus `Documentation` as a records column.
 
 - From Sprint Backlog onward, every task carries an **assignee, deadline, effort estimate and a Definition-of-Done checklist** (TW-S03, TW-U01). Invalid Done tasks must stay < 10% (TW-U02).
-- Review tasks get a **reviewer assigned alongside the owner**; feedback resolution is documented (TW-M03).
-- **≥ 2 stand-ups per week**; each member's did / do / blocks; minutes on the board **within 24 h** (TW-S03).
+- Review tasks get a **reviewer assigned alongside the owner**; feedback resolution is documented (TW-M02).
+- **≥ 2 stand-ups per week**; each member's did / do / blocks; minutes on the board **within 24 h** (TW-S04).
+- A merged change moves to **Staging**. It moves to **Done** only when its whole checklist is ticked, deployment included (TW-U01).
 - Use GitHub continuously for all deliverable versions — up to 10 pts penalty otherwise (P1).
 
-## Repository strategy
+## Repository layout
 
-In Milestone 2, the team will use a monorepo for independently deployable services, the web application and deployment infrastructure. 
+One repository holds the web app, the backend services and the deployment files. Each service is built and deployed on its own.
 
-## Milestone 1 repository layout
+```
+provider/
+├── .github/workflows/     ← checks that run on every push and pull request
+├── app/web/               ← web app for receptionists (React, TypeScript, Vite)
+├── services/              ← backend services (Spring Boot), one folder each; added when the first service is merged
+└── doc/
+    ├── Milestone 1/       ← submitted design: diagrams, data model, charter
+    └── Milestone 2/       ← data model of the PMS shared with Squad 9
+```
+
+Each app or service has its own README with setup, settings and design notes. Start with the [web app README](app/web/README.md).
+
+## Run it locally
+
+The web app runs without the backend: a sample backend in the browser answers every call. You need Node.js 24.
+
+```bash
+cd app/web
+npm ci
+npm run dev:mock      # http://localhost:5173
+```
+
+Sign in with `reception@sakurastay.jp` / `sakura-demo` (sample data only).
+
+To use a real gateway instead, copy `.env.example` to `.env`, set `VITE_GATEWAY_URL` and run `npm run dev`.
+
+The checks to run before a pull request are in the [web app README](app/web/README.md#run-and-check).
+
+The service list, ports and deployment steps will be added here as the services are merged.
+
+## Milestone 1 design documents
+
+One frontend and one backend container diagram, two frontend and two backend component diagrams (ARCH-D01…D06), the complete data model, and the justification of six quality attributes in the report (M1-P03).
 
 ```
 doc/Milestone 1/
 ├── architecture/
-│   ├── container_diagram/             ← one frontend and one backend container diagram (ARCH-D01)
+│   ├── container_diagram/             ← ARCH-D01
 │   │   ├── backend-container.drawio.svg
 │   │   └── frontend-container.drawio.svg
-│   ├── component_diagram/             ← two frontend and two backend component diagrams (ARCH-D02, D03)
+│   ├── component_diagram/             ← ARCH-D02, D03
 │   │   ├── backend-booking-component.png
+│   │   ├── backend-room-search-catalogue-component.md   ← diagram with its description
+│   │   ├── room-search-catalogue-component.mmd          ← source of the same diagram
 │   │   ├── frontend-bookings-component.drawio.svg
-│   │   ├── frontend-pagedtable-component.drawio.svg
-│   │   └── (backend Room Search and Catalogue component: PR #54)
-│   └── ERD/                           ← Provider Portal ERD (complete data model)
-├── charter/                           ← Project Charter (M1-P04, P4)
-└── data_model/                        ← data model notes per domain
+│   │   └── frontend-pagedtable-component.drawio.svg
+│   └── ERD/                           ← Provider Portal ERD
+├── charter/                           ← Project Charter (M1-P04)
+├── data_model/                        ← data model notes per domain
+├── DoD_milestone1-grp20.pdf           ← Definition of Done
+└── Group20_Milestone1.zip             ← submitted package
 ```
 
-Diagram files are named `<frontend|backend>-<subject>-<container|component>`; folders use `snake_case`. Stand-up minutes are recorded as issues in the **Documentation** column of the [Project Board](https://github.com/orgs/ISYS3462-Squad10HN/projects/1).
-
-## Design deliverables for M1
-
-One backend container diagram, one frontend container diagram, **two backend component diagrams**, **two frontend component diagrams** (ARCH-D01…D06) + complete data model + six-quality-attribute justification (maintainability, extensibility, resilience, scalability, security, performance — 2 advantages and 2 limitations each, M1-P03).
+Diagram files are named `<frontend|backend>-<subject>-<container|component>`. Stand-up minutes are issues in the **Documentation** column of the [Project Board](https://github.com/orgs/ISYS3462-Squad10HN/projects/1).
