@@ -51,6 +51,28 @@ describe('sign-in against the account service', () => {
     expect(useSessionStore.getState()).toMatchObject({ accessToken: null, provider: null })
   })
 
+  it('keeps the newer token when "who am I" needed a refresh', async () => {
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ accessToken: 'jwe-1' })) // sign-in
+      .mockResolvedValueOnce(json({}, 401)) // who am I: jwe-1 is refused
+      .mockResolvedValueOnce(json({ accessToken: 'jwe-2' })) // refresh (HTTP client)
+      .mockResolvedValueOnce(json(me)) // who am I, with jwe-2
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useSignIn(), { wrapper })
+
+    await act(() => result.current.mutateAsync({ identifier: me.email, password: 'x' }))
+    vi.unstubAllGlobals()
+    const lastCall = fetchMock.mock.calls[3] as [string, RequestInit]
+    expect(new Headers(lastCall[1].headers).get('Authorization')).toBe('Bearer jwe-2')
+    expect(useSessionStore.getState()).toMatchObject({ accessToken: 'jwe-2', provider: me })
+  })
+
   it('says a refused sign-in may be a pause after wrong tries (one answer for both)', () => {
     expect(signInErrorMessage(new HttpError(401, { detail: 'Invalid credentials' }))).toMatch(
       /incorrect.*paused for 5 minutes/,

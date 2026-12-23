@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { isFinalAnswer } from '@/shared/http/temporary'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService } from '../services/authService'
+import { identifyProvider } from './identifyProvider'
 
 /**
  * Tries the refresh cookie once when there is no token in memory (e.g. after a reload), then asks who the token
@@ -13,27 +14,24 @@ import { authService } from '../services/authService'
 export function useRestoreSession() {
   // Signed in means both: the token and who it belongs to (the token comes first, then /providers/me).
   const provider = useSessionStore((s) => s.provider)
-  const signIn = useSessionStore((s) => s.signIn)
-  const restored = useRef<string | null>(null)
+  const restored = useRef(false)
 
   const query = useQuery({
     queryKey: ['session', 'restore'],
     queryFn: async () => {
       try {
         if (!restored.current) {
-          restored.current = (await authService.restore()).accessToken
-          // The refresh answer carries tokens only, so ask who this is with the new token.
-          useSessionStore.getState().setAccessToken(restored.current)
+          const { accessToken } = await authService.restore()
+          useSessionStore.getState().setAccessToken(accessToken)
+          restored.current = true
         }
-        const me = await authService.me()
-        // The lookup may have refreshed the token again (a 401 on the way): keep the one that worked.
-        const token = useSessionStore.getState().accessToken ?? restored.current
-        signIn(token, { id: me.id, email: me.email, companyName: me.companyName })
-        restored.current = null
+        // The refresh answer carries tokens only, so ask who this is with the new token.
+        await identifyProvider()
+        restored.current = false
         return true
       } catch (error) {
         if (!isFinalAnswer(error)) throw error
-        restored.current = null
+        restored.current = false
         useSessionStore.getState().signOut()
         return false
       }
