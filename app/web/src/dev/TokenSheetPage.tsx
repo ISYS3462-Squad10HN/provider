@@ -15,7 +15,6 @@ import {
   ChecklistPicture,
   ClosedSignPicture,
   HourglassPicture,
-  KeyPicture,
   MagnifierPicture,
   MailDonePicture,
   MailPicture,
@@ -376,13 +375,6 @@ const PAGE_MESSAGES: {
     title: 'Finish your profile',
     text: 'A few details are missing from your Google account: phone, country and company name.',
     button: 'Continue',
-    tone: 'accent',
-  },
-  {
-    id: 'F-06 reset link sent',
-    picture: <KeyPicture size={64} />,
-    title: 'Check your email',
-    text: 'If reception@sakurastay.jp has an account, a link to set a new password is on its way.',
     tone: 'accent',
   },
   {

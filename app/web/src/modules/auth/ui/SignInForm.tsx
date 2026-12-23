@@ -104,11 +104,6 @@ export function SignInForm() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           error={errors.password}
-          below={
-            <Link className={styles.forgot} to="/forgot-password">
-              Forgot password?
-            </Link>
-          }
           required
         />
 

@@ -47,13 +47,6 @@
   text-align: center;
 }
 
-.forgot {
-  width: fit-content;
-  margin-top: var(--space-1);
-  font-size: var(--type-body-sm);
-  font-weight: 500;
-}
-
 .foot a {
   font-weight: 600;
 }
