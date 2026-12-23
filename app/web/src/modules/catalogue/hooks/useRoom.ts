@@ -19,7 +19,8 @@ export function useRoomOptions() {
   const partnerNetwork = usePartnerNetwork()
   return {
     packages: packages.data ?? [],
-    partnerNetworkActive: partnerNetwork.data?.active ?? false,
+    /** Undefined until the subscription service has answered (or when it can't): not the same as "no". */
+    partnerNetworkActive: partnerNetwork.data?.active,
   }
 }
 
