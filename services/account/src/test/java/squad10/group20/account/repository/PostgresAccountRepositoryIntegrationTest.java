@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
@@ -17,9 +18,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 import squad10.group20.account.config.AccountProperties;
 import squad10.group20.account.model.AccountRoute;
@@ -30,41 +28,52 @@ import squad10.group20.account.service.ShardResolver;
 
 @Tag("postgres-integration")
 @EnabledIfSystemProperty(named = "postgres.integration", matches = "true")
-@Testcontainers
 class PostgresAccountRepositoryIntegrationTest {
-	@Container
-	private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
-			.withDatabaseName("account_directory")
-			.withUsername("provider")
-			.withPassword("provider");
+	private static final String SHARD_0 = "account_shard_0_" + UUID.randomUUID().toString().replace("-", "");
+	private static final String SHARD_1 = "account_shard_1_" + UUID.randomUUID().toString().replace("-", "");
+	private static String url;
+	private static String user;
+	private static String password;
 
 	private static AccountDataSourceRegistry databases;
 	private static JdbcAccountRepository repository;
 
 	@BeforeAll
 	static void initializeDatabases() throws Exception {
-		try (var connection = DriverManager.getConnection(
-				POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+		url = Objects.requireNonNull(System.getenv("ACCOUNT_TEST_JDBC_URL"));
+		if (!url.endsWith("/account_directory")) {
+			throw new IllegalArgumentException("ACCOUNT_TEST_JDBC_URL must end with /account_directory");
+		}
+		user = Objects.requireNonNull(System.getenv("ACCOUNT_TEST_DB_USER"));
+		password = Objects.requireNonNull(System.getenv("ACCOUNT_TEST_DB_PASSWORD"));
+		try (var connection = DriverManager.getConnection(url, user, password);
 				Statement statement = connection.createStatement()) {
-			statement.execute("CREATE DATABASE account_shard_0");
-			statement.execute("CREATE DATABASE account_shard_1");
+			statement.execute("CREATE DATABASE " + SHARD_0);
+			statement.execute("CREATE DATABASE " + SHARD_1);
 		}
 
 		AccountProperties properties = new AccountProperties();
-		properties.getDatasource().getDirectory().setUrl(POSTGRES.getJdbcUrl());
-		properties.getDatasource().getDirectory().setUsername(POSTGRES.getUsername());
-		properties.getDatasource().getDirectory().setPassword(POSTGRES.getPassword());
-		properties.getDatasource().getShards().put("shard-0", database("account_shard_0"));
-		properties.getDatasource().getShards().put("shard-1", database("account_shard_1"));
+		properties.getDatasource().getDirectory().setUrl(url);
+		properties.getDatasource().getDirectory().setUsername(user);
+		properties.getDatasource().getDirectory().setPassword(password);
+		properties.getDatasource().getShards().put("shard-0", database(SHARD_0));
+		properties.getDatasource().getShards().put("shard-1", database(SHARD_1));
 		databases = new AccountDataSourceRegistry(properties);
 		new AccountSchemaInitializer(databases).run(null);
 		repository = new JdbcAccountRepository(databases, new ShardResolver(databases));
 	}
 
 	@AfterAll
-	static void closeDatabases() {
+	static void closeDatabases() throws Exception {
 		if (databases != null) {
 			databases.close();
+		}
+		if (url != null && user != null && password != null) {
+			try (var connection = DriverManager.getConnection(url, user, password);
+					Statement statement = connection.createStatement()) {
+				statement.execute("DROP DATABASE IF EXISTS " + SHARD_0);
+				statement.execute("DROP DATABASE IF EXISTS " + SHARD_1);
+			}
 		}
 	}
 
@@ -113,9 +122,9 @@ class PostgresAccountRepositoryIntegrationTest {
 
 	private static AccountProperties.Database database(String name) {
 		AccountProperties.Database database = new AccountProperties.Database();
-		database.setUrl(POSTGRES.getJdbcUrl().replace("/account_directory", "/" + name));
-		database.setUsername(POSTGRES.getUsername());
-		database.setPassword(POSTGRES.getPassword());
+		database.setUrl(url.replace("/account_directory", "/" + name));
+		database.setUsername(user);
+		database.setPassword(password);
 		return database;
 	}
 }

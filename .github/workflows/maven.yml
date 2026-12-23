@@ -12,6 +12,19 @@ jobs:
   account-tests:
     runs-on: ubuntu-latest
     services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: account_directory
+          POSTGRES_USER: provider
+          POSTGRES_PASSWORD: provider
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U provider -d account_directory"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
       redis:
         image: redis:7-alpine
         ports:
@@ -29,6 +42,10 @@ jobs:
           java-version: '25'
           cache: maven
       - name: Run account tests
+        env:
+          ACCOUNT_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/account_directory
+          ACCOUNT_TEST_DB_USER: provider
+          ACCOUNT_TEST_DB_PASSWORD: provider
         run: mvn -f services/account/pom.xml -Dredis.integration=true -Dpostgres.integration=true test
 
   property-tests:

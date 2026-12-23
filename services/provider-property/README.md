@@ -69,4 +69,13 @@ The room request contract currently has no branch or market selector. Booking mu
 
 ## Verification
 
-Unit tests cover filtering, paging, location failures and provider lookup. PostgreSQL tests run in CI; locally set `PROPERTY_TEST_JDBC_URL`, `PROPERTY_TEST_DB_USER` and `PROPERTY_TEST_DB_PASSWORD` to enable them. Run the shared Kafka contract examples against the configured broker and populated shards for integration evidence. Verify reply ACLs, retry and dead letter delivery, database restart and actual cross-service traces before activation.
+Unit tests cover filtering, paging, location failures and provider lookup. To run the PostgreSQL integration tests locally from this directory with Java 25 and Docker Compose, run
+
+```sh
+docker compose -p property-test -f compose.test.yaml up -d --wait
+PROPERTY_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:5439/property_test \
+PROPERTY_TEST_DB_USER=property PROPERTY_TEST_DB_PASSWORD=property mvn test
+docker compose -p property-test -f compose.test.yaml down
+```
+
+The test database is temporary and uses port 5439. The environment variables enable the PostgreSQL tests, which otherwise skip. CI supplies its own PostgreSQL service. Run the shared Kafka contract examples against the configured broker and populated shards for integration evidence. Verify reply ACLs, retry and dead letter delivery, database restart and actual cross-service traces before activation.
