@@ -54,7 +54,7 @@ class AccountExceptionHandlerTest {
 
 		assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
 		assertEquals("Registration could not be completed", response.getBody().getDetail());
-		assertEquals(List.of(Map.of("field", "email")),
+		assertEquals(List.of(Map.of("field", "email", "message", "Already in use")),
 				response.getBody().getProperties().get("errors"));
 	}
 
@@ -64,7 +64,7 @@ class AccountExceptionHandlerTest {
 
 		assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
 		assertEquals("Profile could not be updated", response.getBody().getDetail());
-		assertEquals(List.of(Map.of("field", "phone")),
+		assertEquals(List.of(Map.of("field", "phone", "message", "Already in use")),
 				response.getBody().getProperties().get("errors"));
 	}
 

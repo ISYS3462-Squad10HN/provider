@@ -87,7 +87,10 @@ public class AccountSchemaInitializer implements ApplicationRunner {
 				""");
 		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS category VARCHAR(100)");
 		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS logo_url VARCHAR(2000)");
+		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS logo_version VARCHAR(100)");
+
 		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS logo_content BYTEA");
 		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS logo_content_type VARCHAR(50)");
+		shard.execute("UPDATE provider_account SET logo_version = '1' WHERE logo_content IS NOT NULL AND logo_version IS NULL");
 	}
 }

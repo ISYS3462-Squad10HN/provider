@@ -28,9 +28,9 @@ public interface AccountRepository {
 
 	boolean hasPendingLocalAccount(String email);
 
-	void updateProfile(String providerId, String companyName, String phone, String address);
+	void updateProfile(String providerId, String companyName, String phone, String address, String category);
 
-	void saveLogo(AccountRoute route, byte[] content, String contentType, String logoUrl);
+	void saveLogo(AccountRoute route, byte[] content, String contentType);
 
 	void deleteLogo(AccountRoute route);
 

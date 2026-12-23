@@ -41,7 +41,7 @@ public class AccountExceptionHandler {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
 				HttpStatus.CONFLICT, "Registration could not be completed");
 		if (exception.getField() != null) {
-			problem.setProperty("errors", List.of(Map.of("field", exception.getField())));
+			problem.setProperty("errors", List.of(Map.of("field", exception.getField(), "message", "Already in use")));
 		}
 		return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
 	}
@@ -50,7 +50,7 @@ public class AccountExceptionHandler {
 	public ResponseEntity<ProblemDetail> profileConflict(ProviderProfileConflictException exception) {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
 				HttpStatus.CONFLICT, "Profile could not be updated");
-		problem.setProperty("errors", List.of(Map.of("field", exception.getField())));
+		problem.setProperty("errors", List.of(Map.of("field", exception.getField(), "message", "Already in use")));
 		return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
 	}
 

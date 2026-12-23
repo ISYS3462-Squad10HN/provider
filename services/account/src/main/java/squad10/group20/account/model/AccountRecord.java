@@ -17,6 +17,6 @@ public record AccountRecord(
 		String ssoEmail,
 		String ssoDisplayName,
 		String category,
-		String logoUrl,
+		String logoVersion,
 		Instant createdAt) {
 }

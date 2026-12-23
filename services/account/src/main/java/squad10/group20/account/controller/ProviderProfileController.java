@@ -52,7 +52,7 @@ public class ProviderProfileController {
 				account.address(),
 				account.role(),
 				account.category(),
-				account.logoUrl(),
+				account.logoVersion() == null ? null : publicUrl + "/api/provider-logos/" + account.providerId() + "?v=" + account.logoVersion(),
 				account.authMethod());
 	}
 
@@ -61,7 +61,7 @@ public class ProviderProfileController {
 			@AuthenticationPrincipal AccountSession session,
 			@Valid @RequestBody ProviderProfileUpdateRequest request) {
 		directory.updateProfile(
-				session.providerId(), request.companyName(), request.phone(), request.address());
+				session.providerId(), request.companyName(), request.phone(), request.address(), request.category());
 		return me(session);
 	}
 
@@ -72,8 +72,7 @@ public class ProviderProfileController {
 		directory.saveLogo(
 				session.providerId(),
 				file.getBytes(),
-				file.getContentType(),
-				publicUrl + "/api/provider-logos/" + session.providerId());
+				file.getContentType());
 		return me(session);
 	}
 

@@ -30,14 +30,20 @@ class CatalogueHttpTest {
     @Test void validationAndAccessErrorsHaveMessages() throws Exception {
         var access = new ProviderAccess("http://localhost:1", "http://localhost:5173");
         var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(mock(CatalogueService.class)))
-                .setControllerAdvice(new CatalogueErrors()).build();
+                .setControllerAdvice(new CatalogueErrors(), new squad10.group20.providerproperty.controller.RequestSizeErrors()).build();
         var owner = new Provider("owner", "Name", "PROVIDER_RECEPTIONIST", "HOTEL", null);
         mvc.perform(post("/api/catalogue/JP/branches").requestAttr("catalogueProvider", owner)
                 .contentType("application/json").content("{\"name\":\"\",\"address\":\"a\",\"cityCode\":\"JP-TYO\"}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").isNotEmpty())
                 .andExpect(jsonPath("$.errors[0].field").value("name"));
+        mvc.perform(get("/api/catalogue/JP/rooms/r1/inventory").requestAttr("catalogueProvider", owner)
+                .param("from", "invalid").param("to", "2026-12-23"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].field").value("from"))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+        mvc.perform(get("/api/catalogue/JP/rooms/r1/inventory").requestAttr("catalogueProvider", owner))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").isNotEmpty());
         var secured = MockMvcBuilders.standaloneSetup(new CatalogueController(mock(CatalogueService.class)))
-                .addInterceptors(access).setControllerAdvice(new CatalogueErrors()).build();
+                .addInterceptors(access).setControllerAdvice(new CatalogueErrors(), new squad10.group20.providerproperty.controller.RequestSizeErrors()).build();
         secured.perform(get("/api/catalogue/JP/branches"))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").isNotEmpty());
     }

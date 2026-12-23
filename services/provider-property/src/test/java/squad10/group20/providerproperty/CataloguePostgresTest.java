@@ -54,6 +54,14 @@ class CataloguePostgresTest {
                 new BigDecimal("12000"), "JPY", List.of("FREE_WIFI"), policy);
     }
 
+    @Test void firstBranchUsesCategoryFromAccount() {
+        var newProvider = new Provider("new-provider", "New Hotel", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+        catalogue.syncProvider("JP", newProvider);
+        var branch = catalogue.saveBranch("JP", newProvider.id(), null, new BranchInput("Tokyo", "Street", "JP-TYO"));
+        assertNotNull(branch.branchId());
+        catalogue.syncProvider("KR", newProvider);
+    }
+
     @Test void catalogueLifecycleAndOwnership() {
         var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Tokyo", "Street", "JP-TYO"));
         var policy = catalogue.savePolicy("JP", owner.id(), null,

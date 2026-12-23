@@ -112,13 +112,13 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 	}
 
 	@Override
-	public void updateProfile(String providerId, String companyName, String phone, String address) {
+	public void updateProfile(String providerId, String companyName, String phone, String address, String category) {
 		AccountRoute route = findRouteByProviderId(providerId)
 				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
 		AccountRecord current = findAccount(route)
 				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
 		String normalizedPhone = phone.trim();
-		repository.updateProfile(providerId, companyName.trim(), normalizedPhone, address.trim());
+		repository.updateProfile(providerId, companyName.trim(), normalizedPhone, address.trim(), category);
 		if (!current.phone().equals(normalizedPhone)) {
 			routeCache.delete("PHONE", current.phone());
 			AccountRoute updatedRoute = findRouteByProviderId(providerId)
@@ -128,13 +128,13 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 	}
 
 	@Override
-	public void saveLogo(String providerId, byte[] content, String contentType, String logoUrl) {
+	public void saveLogo(String providerId, byte[] content, String contentType) {
 		if (!validLogo(content, contentType)) {
 			throw new FieldValidationException("file");
 		}
 		AccountRoute route = findRouteByProviderId(providerId)
 				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-		repository.saveLogo(route, content, contentType, logoUrl);
+		repository.saveLogo(route, resizeLogo(content), "image/png");
 	}
 
 	@Override
@@ -189,6 +189,39 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 			case "PHONE" -> value.trim();
 			default -> throw new IllegalArgumentException("Unsupported login identifier type");
 		};
+	}
+
+	static byte[] resizeLogo(byte[] content) {
+		try (var input = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(content))) {
+			var readers = javax.imageio.ImageIO.getImageReaders(input);
+			if (!readers.hasNext()) throw new FieldValidationException("file");
+			var reader = readers.next();
+			try {
+				reader.setInput(input);
+				int width = reader.getWidth(0), height = reader.getHeight(0);
+				if (Math.min(width, height) < 48 || (long) width * height > 25_000_000)
+					throw new FieldValidationException("file");
+				var source = reader.read(0);
+				double scale = 512.0 / Math.max(width, height);
+				var image = new java.awt.image.BufferedImage(Math.max(1, (int) Math.round(width * scale)),
+						Math.max(1, (int) Math.round(height * scale)), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+				var graphics = image.createGraphics();
+				try {
+					graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+							java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+					graphics.drawImage(source, 0, 0, image.getWidth(), image.getHeight(), null);
+				} finally {
+					graphics.dispose();
+				}
+				var output = new java.io.ByteArrayOutputStream();
+				javax.imageio.ImageIO.write(image, "png", output);
+				return output.toByteArray();
+			} finally {
+				reader.dispose();
+			}
+		} catch (java.io.IOException exception) {
+			throw new FieldValidationException("file");
+		}
 	}
 
 	private static boolean validLogo(byte[] bytes, String contentType) {

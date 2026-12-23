@@ -29,7 +29,7 @@ class ProviderProfileControllerTest {
 		AccountRecord account = new AccountRecord(
 				"provider-1", "provider@example.com", "+821012345678", "KR", "Hotel", "Address",
 				"PROVIDER_RECEPTIONIST", "SSO", null, "google", "subject-1",
-				"provider@example.com", "Provider", "hotel", "https://example.test/logo.png", Instant.now());
+				"provider@example.com", "Provider", "HOTEL", "2", Instant.now());
 		when(directory.findRouteByProviderId("provider-1")).thenReturn(Optional.of(route));
 		when(directory.findAccount(route)).thenReturn(Optional.of(account));
 		ProviderProfileController controller = new ProviderProfileController(directory, properties());
@@ -37,8 +37,8 @@ class ProviderProfileControllerTest {
 		ProviderProfile profile = controller.me(new AccountSession(
 				"provider-1", "PROVIDER_RECEPTIONIST", "provider@example.com", "google", "subject-1", null, null));
 
-		assertEquals("hotel", profile.category());
-		assertEquals("https://example.test/logo.png", profile.logoUrl());
+		assertEquals("HOTEL", profile.category());
+		assertEquals("https://account.example.test/api/provider-logos/provider-1?v=2", profile.logoUrl());
 		assertEquals("SSO", profile.authMethod());
 	}
 
@@ -56,17 +56,17 @@ class ProviderProfileControllerTest {
 		AccountSession session = new AccountSession(
 				"provider-1", "PROVIDER_RECEPTIONIST", "provider@example.com", "local", null, null, null);
 
-		controller.update(session, new ProviderProfileUpdateRequest("Hotel", "+821012345678", "New address"));
+		controller.update(session, new ProviderProfileUpdateRequest("Hotel", "+821012345678", "New address", "HOTEL"));
 		controller.changeCountry(session, new ProviderCountryUpdateRequest("JP"));
 
-		verify(directory).updateProfile("provider-1", "Hotel", "+821012345678", "New address");
+		verify(directory).updateProfile("provider-1", "Hotel", "+821012345678", "New address", "HOTEL");
 		verify(directory).changeCountry("provider-1", "JP");
 	}
 
 	@Test
 	void rejectsEmailAsAnUnknownProfileUpdateField() {
 		ProviderProfileUpdateRequest request = new ProviderProfileUpdateRequest(
-				"Hotel", "+821012345678", "Address");
+				"Hotel", "+821012345678", "Address", null);
 
 		assertThrows(IllegalArgumentException.class,
 				() -> request.rejectNonEditableField("email", "new@example.com"));
@@ -79,7 +79,7 @@ class ProviderProfileControllerTest {
 		AccountRecord account = new AccountRecord(
 				"provider-1", "provider@example.com", "+821012345678", "KR", "Hotel", "Address",
 				"PROVIDER_RECEPTIONIST", "LOCAL", "password-hash", null, null, null, null,
-				null, "https://account.example.test/api/provider-logos/provider-1", Instant.now());
+				null, "2", Instant.now());
 		when(directory.findRouteByProviderId("provider-1")).thenReturn(Optional.of(route));
 		when(directory.findAccount(route)).thenReturn(Optional.of(account));
 		ProviderProfileController controller = new ProviderProfileController(directory, properties());
@@ -91,10 +91,9 @@ class ProviderProfileControllerTest {
 		ProviderProfile response = controller.uploadLogo(session, file);
 		controller.deleteLogo(session);
 
-		assertEquals("https://account.example.test/api/provider-logos/provider-1", response.logoUrl());
+		assertEquals("https://account.example.test/api/provider-logos/provider-1?v=2", response.logoUrl());
 		verify(directory).saveLogo(
-				"provider-1", png, "image/png",
-				"https://account.example.test/api/provider-logos/provider-1");
+				"provider-1", png, "image/png");
 		verify(directory).deleteLogo("provider-1");
 	}
 

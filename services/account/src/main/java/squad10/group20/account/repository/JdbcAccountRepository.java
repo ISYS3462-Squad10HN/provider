@@ -85,7 +85,7 @@ public class JdbcAccountRepository implements AccountRepository {
 		return databases.shard(route.shardId()).query("""
 				SELECT provider_id, email, phone, country_code, company_name, address, role,
 				       auth_method, password_hash, sso_provider, sso_subject, sso_email, sso_display_name,
-				       category, logo_url, created_at
+				       category, logo_version, created_at
 				FROM provider_account
 				WHERE provider_id = ?
 				""", JdbcAccountRepository::mapAccount, route.providerId()).stream().findFirst();
@@ -276,7 +276,7 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
-	public void updateProfile(String providerId, String companyName, String phone, String address) {
+	public void updateProfile(String providerId, String companyName, String phone, String address, String category) {
 		String normalizedPhone = phone.trim();
 		JdbcTemplate directory = databases.directory();
 		try {
@@ -307,9 +307,9 @@ public class JdbcAccountRepository implements AccountRepository {
 				}
 				int accountUpdated = databases.shard(route.shardId()).update("""
 						UPDATE provider_account
-						SET company_name = ?, phone = ?, address = ?
+						SET company_name = ?, phone = ?, address = ?, category = COALESCE(?, category)
 						WHERE provider_id = ?
-						""", companyName.trim(), normalizedPhone, address.trim(), providerId);
+						""", companyName.trim(), normalizedPhone, address.trim(), category, providerId);
 				if (accountUpdated != 1) {
 					throw new AccountUnavailableException("Provider account is unavailable");
 				}
@@ -321,14 +321,14 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
-	public void saveLogo(AccountRoute route, byte[] content, String contentType, String logoUrl) {
+	public void saveLogo(AccountRoute route, byte[] content, String contentType) {
 		databases.inDirectoryTransaction(transaction -> {
 			lockActiveRoute(route);
 			int updated = databases.shard(route.shardId()).update("""
 					UPDATE provider_account
-					SET logo_content = ?, logo_content_type = ?, logo_url = ?
+					SET logo_content = ?, logo_content_type = ?, logo_version = ?, logo_url = NULL
 					WHERE provider_id = ?
-					""", content, contentType, logoUrl, route.providerId());
+					""", content, contentType, java.util.UUID.randomUUID().toString(), route.providerId());
 			if (updated != 1) {
 				throw new AccountUnavailableException("Provider account is unavailable");
 			}
@@ -342,7 +342,7 @@ public class JdbcAccountRepository implements AccountRepository {
 			lockActiveRoute(route);
 			int updated = databases.shard(route.shardId()).update("""
 					UPDATE provider_account
-					SET logo_content = NULL, logo_content_type = NULL, logo_url = NULL
+					SET logo_content = NULL, logo_content_type = NULL, logo_url = NULL, logo_version = NULL
 					WHERE provider_id = ?
 					""", route.providerId());
 			if (updated != 1) {
@@ -632,7 +632,7 @@ public class JdbcAccountRepository implements AccountRepository {
 				INSERT INTO provider_account(
 					provider_id, email, phone, country_code, company_name, address, role,
 					auth_method, password_hash, sso_provider, sso_subject, sso_email, sso_display_name,
-					category, logo_url, created_at
+					category, logo_version, created_at
 				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (provider_id) DO UPDATE SET
 					email = EXCLUDED.email,
@@ -648,7 +648,7 @@ public class JdbcAccountRepository implements AccountRepository {
 					sso_email = EXCLUDED.sso_email,
 					sso_display_name = EXCLUDED.sso_display_name,
 					category = EXCLUDED.category,
-					logo_url = EXCLUDED.logo_url,
+					logo_version = EXCLUDED.logo_version,
 					created_at = EXCLUDED.created_at
 				""",
 				account.providerId(),
@@ -665,7 +665,7 @@ public class JdbcAccountRepository implements AccountRepository {
 				account.ssoEmail(),
 				account.ssoDisplayName(),
 				account.category(),
-				account.logoUrl(),
+				account.logoVersion(),
 				Timestamp.from(account.createdAt()));
 	}
 
@@ -723,7 +723,7 @@ public class JdbcAccountRepository implements AccountRepository {
 				rs.getString("sso_email"),
 				rs.getString("sso_display_name"),
 				rs.getString("category"),
-				rs.getString("logo_url"),
+				rs.getString("logo_version"),
 				rs.getTimestamp("created_at").toInstant());
 	}
 

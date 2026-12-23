@@ -97,17 +97,18 @@ class PostgresAccountRepositoryIntegrationTest {
 
 		byte[] png = {(byte) 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3};
 		String logoUrl = "https://account.example.test/api/provider-logos/" + pending.providerId();
-		repository.saveLogo(pending, png, "image/png", logoUrl);
+		repository.saveLogo(pending, png, "image/png");
 		assertArrayEquals(png, repository.findLogo(pending).orElseThrow().content());
 
-		repository.updateProfile(pending.providerId(), "Updated Provider", "+821099999999", "Updated address");
+		repository.updateProfile(pending.providerId(), "Updated Provider", "+821099999999", "Updated address", "HOTEL");
 		AccountRoute moved = repository.changeCountry(pending.providerId(), "JP", "shard-0");
 		assertEquals(new AccountRoute(pending.providerId(), "shard-0"), moved);
 		var account = repository.findAccount(moved).orElseThrow();
 		assertEquals(email, account.email());
 		assertEquals("JP", account.countryCode());
 		assertEquals("Updated Provider", account.companyName());
-		assertEquals(logoUrl, account.logoUrl());
+		org.junit.jupiter.api.Assertions.assertNotNull(account.logoVersion());
+		assertEquals("HOTEL", account.category());
 		assertArrayEquals(png, repository.findLogo(moved).orElseThrow().content());
 
 		CountryChangeCooldownException cooldown = assertThrows(
@@ -117,7 +118,7 @@ class PostgresAccountRepositoryIntegrationTest {
 
 		repository.deleteLogo(moved);
 		assertTrue(repository.findLogo(moved).isEmpty());
-		assertNull(repository.findAccount(moved).orElseThrow().logoUrl());
+		assertNull(repository.findAccount(moved).orElseThrow().logoVersion());
 	}
 
 	private static AccountProperties.Database database(String name) {

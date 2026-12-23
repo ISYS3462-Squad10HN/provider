@@ -18,6 +18,18 @@ public class CatalogueErrors {
         Error(String message) { this(message, null); }
     }
 
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Error> invalidParameter(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException exception) {
+        return ResponseEntity.badRequest().body(new Error("Invalid parameter.",
+                List.of(new FieldError(exception.getName(), "Invalid value."))));
+    }
+
+    @ExceptionHandler(org.springframework.web.bind.MissingServletRequestParameterException.class)
+    public ResponseEntity<Error> missingParameter(org.springframework.web.bind.MissingServletRequestParameterException exception) {
+        return ResponseEntity.badRequest().body(new Error("Missing parameter.",
+                List.of(new FieldError(exception.getParameterName(), "Required."))));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Error> validation(MethodArgumentNotValidException exception) {
         var errors = exception.getBindingResult().getFieldErrors().stream()
