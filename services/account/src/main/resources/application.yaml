@@ -33,6 +33,10 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
 
 server:
   port: ${SERVER_PORT:8081}
@@ -47,6 +51,7 @@ server:
 account:
   frontend-callback: ${ACCOUNT_FRONTEND_CALLBACK:http://localhost:5173/auth/callback}
   frontend-origin: ${ACCOUNT_FRONTEND_ORIGIN:http://localhost:5173}
+  public-url: ${ACCOUNT_PUBLIC_URL:http://localhost:8081}
   activation-url: ${ACCOUNT_ACTIVATION_URL:http://localhost:5173/activate}
   mail-from: ${ACCOUNT_MAIL_FROM:no-reply@localhost}
   jwe-key: ${ACCOUNT_JWE_KEY:}

@@ -31,6 +31,7 @@ import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoIdentity;
+import squad10.group20.account.model.ProviderLogo;
 import squad10.group20.account.service.AccountConflictException;
 import squad10.group20.account.service.ShardResolver;
 
@@ -89,6 +90,10 @@ class JdbcAccountRepositoryTest {
 						anyString(), ArgumentMatchers.<RowMapper<MigrationRoute>>any(), any(Object[].class));
 		doReturn(List.of(account)).when(source).query(
 				anyString(), ArgumentMatchers.<RowMapper<AccountRecord>>any(), any(Object[].class));
+		doReturn(List.of()).when(source).query(
+				ArgumentMatchers.contains("SELECT logo_content"),
+				ArgumentMatchers.<RowMapper<ProviderLogo>>any(),
+				any(Object[].class));
 		doAnswer(invocation -> {
 			TransactionCallback<?> callback = invocation.getArgument(0);
 			return callback.doInTransaction(null);

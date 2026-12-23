@@ -57,10 +57,10 @@ public class AccountExceptionHandler {
 	@ExceptionHandler(CountryChangeCooldownException.class)
 	public ResponseEntity<ProblemDetail> countryChangeCooldown(CountryChangeCooldownException exception) {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-				HttpStatus.TOO_MANY_REQUESTS, exception.getMessage());
-		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-				.header(HttpHeaders.RETRY_AFTER, Long.toString(exception.retryAfterSeconds()))
-				.body(problem);
+				HttpStatus.CONFLICT, exception.getMessage());
+		problem.setProperty("code", "COUNTRY_CHANGE_COOLDOWN");
+		problem.setProperty("nextAllowedAt", exception.nextAllowedAt());
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
 	}
 
 	@ExceptionHandler({AccountUnavailableException.class, CircuitOpenException.class,

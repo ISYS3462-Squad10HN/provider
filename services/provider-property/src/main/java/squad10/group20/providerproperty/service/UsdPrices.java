@@ -13,6 +13,8 @@ public class UsdPrices {
 
     public UsdPrices(@Value("${property.prices.jpy-per-usd:0}") BigDecimal jpyPerUsd,
                      @Value("${property.prices.krw-per-usd:0}") BigDecimal krwPerUsd) {
+        if (jpyPerUsd == null || jpyPerUsd.signum() <= 0 || krwPerUsd == null || krwPerUsd.signum() <= 0)
+            throw new IllegalArgumentException("Set positive PROPERTY_JPY_PER_USD and PROPERTY_KRW_PER_USD exchange rates.");
         this.jpyPerUsd = jpyPerUsd;
         this.krwPerUsd = krwPerUsd;
     }

@@ -12,45 +12,6 @@ jobs:
   account-tests:
     runs-on: ubuntu-latest
     services:
-      account-directory:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: account_directory
-          POSTGRES_USER: provider
-          POSTGRES_PASSWORD: provider
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U provider -d account_directory"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      account-shard-0:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: provider_account
-          POSTGRES_USER: provider
-          POSTGRES_PASSWORD: provider
-        ports:
-          - 5434:5432
-        options: >-
-          --health-cmd "pg_isready -U provider -d provider_account"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      account-shard-1:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: provider_account
-          POSTGRES_USER: provider
-          POSTGRES_PASSWORD: provider
-        ports:
-          - 5435:5432
-        options: >-
-          --health-cmd "pg_isready -U provider -d provider_account"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
       redis:
         image: redis:7-alpine
         ports:
@@ -68,4 +29,34 @@ jobs:
           java-version: '25'
           cache: maven
       - name: Run account tests
-        run: mvn -f services/account/pom.xml -Dredis.integration=true test
+        run: mvn -f services/account/pom.xml -Dredis.integration=true -Dpostgres.integration=true test
+
+  property-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: property_test
+          POSTGRES_USER: property
+          POSTGRES_PASSWORD: property
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U property -d property_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Run property tests
+        env:
+          PROPERTY_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/property_test
+          PROPERTY_TEST_DB_USER: property
+          PROPERTY_TEST_DB_PASSWORD: property
+        run: mvn -f services/provider-property/pom.xml test

@@ -1,6 +1,10 @@
 package squad10.group20.providerproperty.controller;
 
+import java.util.List;
 import org.springframework.dao.DataAccessException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -9,7 +13,28 @@ import squad10.group20.providerproperty.service.CatalogueException;
 
 @RestControllerAdvice(assignableTypes={CatalogueController.class, CatalogueMediaController.class})
 public class CatalogueErrors {
-    public record Error(String message) {}
+    public record FieldError(String field, String message) {}
+    public record Error(String message, List<FieldError> errors) {
+        Error(String message) { this(message, null); }
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Error> validation(MethodArgumentNotValidException exception) {
+        var errors = exception.getBindingResult().getFieldErrors().stream()
+                .map(e -> new FieldError(e.getField(), e.getDefaultMessage() == null ? "Invalid value." : e.getDefaultMessage())).toList();
+        return ResponseEntity.badRequest().body(new Error("Validation failed.", errors));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Error> status(ResponseStatusException exception) {
+        return ResponseEntity.status(exception.getStatusCode()).body(new Error(
+                exception.getReason() == null ? "Request failed." : exception.getReason()));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Error> malformed() {
+        return ResponseEntity.badRequest().body(new Error("Invalid request body."));
+    }
 
     @ExceptionHandler(CatalogueException.class)
     public ResponseEntity<Error> catalogue(CatalogueException exception) {

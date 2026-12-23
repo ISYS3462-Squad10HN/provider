@@ -2,6 +2,7 @@ package squad10.group20.account.service.directory;
 
 import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.AccountRoute;
+import squad10.group20.account.model.ProviderLogo;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoIdentity;
 import squad10.group20.account.repository.AccountRepository;
@@ -127,6 +128,28 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 	}
 
 	@Override
+	public void saveLogo(String providerId, byte[] content, String contentType, String logoUrl) {
+		if (!validLogo(content, contentType)) {
+			throw new FieldValidationException("file");
+		}
+		AccountRoute route = findRouteByProviderId(providerId)
+				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
+		repository.saveLogo(route, content, contentType, logoUrl);
+	}
+
+	@Override
+	public void deleteLogo(String providerId) {
+		AccountRoute route = findRouteByProviderId(providerId)
+				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
+		repository.deleteLogo(route);
+	}
+
+	@Override
+	public Optional<ProviderLogo> findLogo(String providerId) {
+		return findRouteByProviderId(providerId).flatMap(repository::findLogo);
+	}
+
+	@Override
 	public void changeCountry(String providerId, String countryCode) {
 		String normalizedCountry = countryCode.trim().toUpperCase(Locale.ROOT);
 		if (!java.util.Arrays.asList(Locale.getISOCountries()).contains(normalizedCountry)) {
@@ -166,6 +189,23 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 			case "PHONE" -> value.trim();
 			default -> throw new IllegalArgumentException("Unsupported login identifier type");
 		};
+	}
+
+	private static boolean validLogo(byte[] bytes, String contentType) {
+		if (bytes == null || bytes.length == 0 || bytes.length > 5 * 1024 * 1024) {
+			return false;
+		}
+		boolean png = bytes.length >= 8 && (bytes[0] & 255) == 137 && bytes[1] == 80
+				&& bytes[2] == 78 && bytes[3] == 71 && bytes[4] == 13
+				&& bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10;
+		boolean jpeg = bytes.length >= 3 && (bytes[0] & 255) == 255
+				&& (bytes[1] & 255) == 216 && (bytes[2] & 255) == 255;
+		boolean webp = bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I'
+				&& bytes[2] == 'F' && bytes[3] == 'F' && bytes[8] == 'W'
+				&& bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+		return png && "image/png".equals(contentType)
+				|| jpeg && "image/jpeg".equals(contentType)
+				|| webp && "image/webp".equals(contentType);
 	}
 
 }

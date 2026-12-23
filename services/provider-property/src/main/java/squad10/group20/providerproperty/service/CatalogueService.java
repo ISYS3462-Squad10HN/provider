@@ -8,6 +8,8 @@ import squad10.group20.providerproperty.dto.PropertyMessages.Market;
 
 public interface CatalogueService {
     ProviderView saveProvider(String country, Provider owner, ProviderInput input);
+    String syncProvider(String country, Provider owner);
+    List<ArchivedRoom> archivedRooms(String country, String owner);
     List<Market> markets(String country);
     List<Branch> branches(String country, String owner);
     Branch saveBranch(String country, String owner, String id, BranchInput input);

@@ -46,19 +46,24 @@ public class CatalogueController {
     @PostMapping("/{country}/branches") @ResponseStatus(HttpStatus.CREATED)
     public Branch createBranch(@PathVariable String country, @RequestAttribute("catalogueProvider") Provider owner,
             @Valid @RequestBody BranchInput input) {
-        return service.saveBranch(country, owner.id(), null, input);
+        return service.saveBranch(country, service.syncProvider(country, owner), null, input);
     }
 
     @PutMapping("/{country}/branches/{id}")
     public Branch updateBranch(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner, @Valid @RequestBody BranchInput input) {
-        return service.saveBranch(country, owner.id(), id, input);
+        return service.saveBranch(country, service.syncProvider(country, owner), id, input);
     }
 
     @DeleteMapping("/{country}/branches/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void archiveBranch(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner) {
-        service.archiveBranch(country, owner.id(), id);
+        service.archiveBranch(country, service.syncProvider(country, owner), id);
+    }
+
+    @GetMapping("/{country}/rooms/archived")
+    public List<ArchivedRoom> archivedRooms(@PathVariable String country, @RequestAttribute("catalogueProvider") Provider owner) {
+        return service.archivedRooms(country, owner.id());
     }
 
     @GetMapping("/{country}/branches/{id}/rooms")
@@ -84,25 +89,25 @@ public class CatalogueController {
     @PutMapping("/{country}/rooms/{id}/inventory") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void saveInventory(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner, @RequestBody List<InventoryDay> days) {
-        service.saveInventory(country, owner.id(), id, days);
+        service.saveInventory(country, service.syncProvider(country, owner), id, days);
     }
 
     @PostMapping("/{country}/branches/{id}/rooms") @ResponseStatus(HttpStatus.CREATED)
     public Room createRoom(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner, @Valid @RequestBody RoomInput input) {
-        return service.saveRoom(country, owner.id(), id, null, input);
+        return service.saveRoom(country, service.syncProvider(country, owner), id, null, input);
     }
 
     @PutMapping("/{country}/rooms/{id}")
     public Room updateRoom(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner, @Valid @RequestBody RoomInput input) {
-        return service.saveRoom(country, owner.id(), null, id, input);
+        return service.saveRoom(country, service.syncProvider(country, owner), null, id, input);
     }
 
     @DeleteMapping("/{country}/rooms/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void archiveRoom(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner) {
-        service.archiveRoom(country, owner.id(), id);
+        service.archiveRoom(country, service.syncProvider(country, owner), id);
     }
 
     @GetMapping("/{country}/policies")
@@ -119,13 +124,13 @@ public class CatalogueController {
     @PostMapping("/{country}/policies") @ResponseStatus(HttpStatus.CREATED)
     public Policy createPolicy(@PathVariable String country, @RequestAttribute("catalogueProvider") Provider owner,
             @Valid @RequestBody PolicyInput input) {
-        return service.savePolicy(country, owner.id(), null, input);
+        return service.savePolicy(country, service.syncProvider(country, owner), null, input);
     }
 
     @PutMapping("/{country}/policies/{id}")
     public Policy updatePolicy(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner, @Valid @RequestBody PolicyInput input) {
-        return service.savePolicy(country, owner.id(), id, input);
+        return service.savePolicy(country, service.syncProvider(country, owner), id, input);
     }
 
     @PostMapping(value="/{country}/rooms/{id}/images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -135,19 +140,19 @@ public class CatalogueController {
             @RequestParam(value="caption", required=false) String caption) throws IOException {
         if (caption != null && caption.length() > 500) throw new org.springframework.web.server.ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Caption is too long.");
-        return service.addImage(country, owner.id(), id, new ImageUpload(file.getBytes(), file.getContentType(), caption));
+        return service.addImage(country, service.syncProvider(country, owner), id, new ImageUpload(file.getBytes(), file.getContentType(), caption));
     }
 
     @PutMapping("/{country}/rooms/{id}/images")
     public List<Image> orderImages(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner, @Valid @RequestBody List<@Valid ImageOrder> images) {
-        return service.orderImages(country, owner.id(), id, images);
+        return service.orderImages(country, service.syncProvider(country, owner), id, images);
     }
 
     @DeleteMapping("/{country}/rooms/{id}/images/{imageId}") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeImage(@PathVariable String country, @PathVariable String id, @PathVariable String imageId,
             @RequestAttribute("catalogueProvider") Provider owner) {
-        service.removeImage(country, owner.id(), id, imageId);
+        service.removeImage(country, service.syncProvider(country, owner), id, imageId);
     }
 
 }

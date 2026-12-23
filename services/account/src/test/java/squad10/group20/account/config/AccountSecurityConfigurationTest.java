@@ -22,5 +22,6 @@ class AccountSecurityConfigurationTest {
 		assertTrue(configuration.getAllowCredentials());
 		assertEquals(List.of("https://frontend.example"), configuration.getAllowedOrigins());
 		assertTrue(configuration.getAllowedMethods().contains("PUT"));
+		assertTrue(configuration.getAllowedMethods().contains("DELETE"));
 	}
 }

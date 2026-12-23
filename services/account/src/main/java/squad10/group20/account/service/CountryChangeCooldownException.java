@@ -1,6 +1,5 @@
 package squad10.group20.account.service;
 
-import java.time.Duration;
 import java.time.Instant;
 
 public class CountryChangeCooldownException extends RuntimeException {
@@ -11,7 +10,8 @@ public class CountryChangeCooldownException extends RuntimeException {
 		this.nextAllowedAt = nextAllowedAt;
 	}
 
-	public long retryAfterSeconds() {
-		return Math.max(1, Duration.between(Instant.now(), nextAllowedAt).getSeconds());
+	public Instant nextAllowedAt() {
+		return nextAllowedAt;
 	}
+
 }

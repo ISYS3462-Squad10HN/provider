@@ -80,10 +80,14 @@ public class AccountSchemaInitializer implements ApplicationRunner {
 					sso_display_name TEXT,
 					category VARCHAR(100),
 					logo_url VARCHAR(2000),
+					logo_content BYTEA,
+					logo_content_type VARCHAR(50),
 					created_at TIMESTAMP WITH TIME ZONE NOT NULL
 				)
 				""");
 		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS category VARCHAR(100)");
 		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS logo_url VARCHAR(2000)");
+		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS logo_content BYTEA");
+		shard.execute("ALTER TABLE provider_account ADD COLUMN IF NOT EXISTS logo_content_type VARCHAR(50)");
 	}
 }

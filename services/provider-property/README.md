@@ -12,17 +12,17 @@ Run `docker compose config --quiet` and `docker compose up --build`. Compose sta
 
 For a local JVM, configure the three JDBC URLs and credentials in `application.yaml` through environment variables. Set Kafka environment variables explicitly. Default database ports are 5436, 5437 and 5438. Compose keeps databases on its internal network.
 
-Set `PROPERTY_ACCOUNT_URL` to the Account service URL reachable from Property. REST forwards the bearer token to Account's `/api/providers/me` and requires the provider receptionist role. Account outages fail closed. Set `PROPERTY_FRONTEND_ORIGIN` to the web app origin and `PROPERTY_PUBLIC_URL` to the externally reachable Property URL for uploaded images. Configure positive `PROPERTY_JPY_PER_USD` and `PROPERTY_KRW_PER_USD` rates for CP replies. Missing rates produce a source unavailable response for affected listings. Rates are deployment configuration and must be maintained by the operator.
+Set `PROPERTY_ACCOUNT_URL` to the Account service URL reachable from Property. REST forwards the bearer token to Account's `/api/providers/me` and requires the provider receptionist role. Account outages fail closed. Set `PROPERTY_FRONTEND_ORIGIN` to the web app origin and `PROPERTY_PUBLIC_URL` to the externally reachable Property URL for uploaded images. Configure positive `PROPERTY_JPY_PER_USD` and `PROPERTY_KRW_PER_USD` rates for CP replies. Missing or nonpositive rates stop startup. Rates are deployment configuration and must be maintained by the operator.
 
 ## Data
 
-Startup creates the directory and shard tables. Populate `market` with the agreed city catalogue. Catalogue setup registers each provider's country in `provider_route`. For imported data, reconcile the shard and directory before activation. Retain existing owner IDs. New catalogue records use UUIDv7. Remove stale directory entries only after reconciling the shard.
+Startup creates the directory and shard tables. Startup seeds `market` from `markets.tsv`. Catalogue setup registers each provider's country in `provider_route`. For imported data, reconcile the shard and directory before activation. Retain existing owner IDs. New catalogue records use UUIDv7. Remove stale directory entries only after reconciling the shard.
 
-Dated queries require inventory rows for every occupied night, excluding checkout. Missing days yield zero availability. Undated queries use listed quantity. Room prices are stored in branch currency. Existing USD prices remain USD until explicitly edited. CP replies convert prices to USD per night using the configured rates, rounded half up to cents. Policy references are scoped to the provider.
+Dated queries require inventory rows for every occupied night, excluding checkout. Missing days use the listed quantity. Undated queries use listed quantity. Room prices are stored in branch currency. Existing USD prices remain USD until explicitly edited. CP replies convert prices to USD per night using the configured rates, rounded half up to cents. Policy references are scoped to the provider.
 
 ## Catalogue REST
 
-Send `Authorization: Bearer <access token>` to all catalogue routes. The authenticated provider owns every returned or modified record. Use `JP` or `KR` for `{country}`. Populate the market directory before creating branches. Initialize each country with `PUT /api/catalogue/{country}/provider` and `{"category":"HOTEL"}`; the provider name and logo come from Account.
+Send `Authorization: Bearer <access token>` to all catalogue routes. The authenticated provider owns every returned or modified record. Use `JP` or `KR` for `{country}`. The first write initializes the provider from Account. To set the category explicitly, use `PUT /api/catalogue/{country}/provider` and `{"category":"HOTEL"}`; the provider name and logo come from Account.
 
 | Route under `/api/catalogue/{country}` | Methods |
 | --- | --- |
@@ -55,9 +55,9 @@ Policy input:
 {"packageName":"Premium saver","description":"Member rate","discountPercentage":10,"startsOn":null,"endsOn":null,"active":true}
 ```
 
-Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Image uploads accept PNG, JPEG and WebP up to 5 MiB. Returned image URLs are public while the room and branch are active. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
+Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Image uploads accept PNG, JPEG and WebP up to 5 MiB. Returned image URLs remain public after archival. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
 
-Archival removes rooms from active queries and records a snapshot while retaining identity rows for references. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Booking restrictions and changes to daily inventory require coordination with the separate Booking service before live activation.
+Archival moves rooms into the archive and retains identity rows for references. List archived rooms with `GET /api/catalogue/{country}/rooms/archived`. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Booking restrictions and changes to daily inventory require coordination with the separate Booking service before live activation.
 
 ## Kafka
 
@@ -69,4 +69,4 @@ The room request contract currently has no branch or market selector. Booking mu
 
 ## Verification
 
-Unit tests cover filtering, paging, location failures and provider lookup. Run the shared Kafka contract examples against the configured broker and populated shards for integration evidence. Verify reply ACLs, retry and dead letter delivery, database restart and actual cross-service traces before activation.
+Unit tests cover filtering, paging, location failures and provider lookup. PostgreSQL tests run in CI; locally set `PROPERTY_TEST_JDBC_URL`, `PROPERTY_TEST_DB_USER` and `PROPERTY_TEST_DB_PASSWORD` to enable them. Run the shared Kafka contract examples against the configured broker and populated shards for integration evidence. Verify reply ACLs, retry and dead letter delivery, database restart and actual cross-service traces before activation.

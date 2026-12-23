@@ -10,6 +10,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class AccountProperties {
 	private String frontendCallback;
 	private String frontendOrigin;
+	private String publicUrl;
 	private String jweKey;
 	private String activationUrl;
 	private String mailFrom;
@@ -34,6 +35,14 @@ public class AccountProperties {
 
 	public void setFrontendOrigin(String frontendOrigin) {
 		this.frontendOrigin = frontendOrigin;
+	}
+
+	public String getPublicUrl() {
+		return publicUrl;
+	}
+
+	public void setPublicUrl(String publicUrl) {
+		this.publicUrl = publicUrl;
 	}
 
 	public String getJweKey() {

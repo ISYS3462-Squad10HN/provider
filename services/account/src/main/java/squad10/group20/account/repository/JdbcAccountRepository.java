@@ -2,6 +2,7 @@ package squad10.group20.account.repository;
 
 import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.AccountRoute;
+import squad10.group20.account.model.ProviderLogo;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoIdentity;
 import squad10.group20.account.service.AccountConflictException;
@@ -320,6 +321,63 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
+	public void saveLogo(AccountRoute route, byte[] content, String contentType, String logoUrl) {
+		databases.inDirectoryTransaction(transaction -> {
+			lockActiveRoute(route);
+			int updated = databases.shard(route.shardId()).update("""
+					UPDATE provider_account
+					SET logo_content = ?, logo_content_type = ?, logo_url = ?
+					WHERE provider_id = ?
+					""", content, contentType, logoUrl, route.providerId());
+			if (updated != 1) {
+				throw new AccountUnavailableException("Provider account is unavailable");
+			}
+			return null;
+		});
+	}
+
+	@Override
+	public void deleteLogo(AccountRoute route) {
+		databases.inDirectoryTransaction(transaction -> {
+			lockActiveRoute(route);
+			int updated = databases.shard(route.shardId()).update("""
+					UPDATE provider_account
+					SET logo_content = NULL, logo_content_type = NULL, logo_url = NULL
+					WHERE provider_id = ?
+					""", route.providerId());
+			if (updated != 1) {
+				throw new AccountUnavailableException("Provider account is unavailable");
+			}
+			return null;
+		});
+	}
+
+	@Override
+	public Optional<ProviderLogo> findLogo(AccountRoute route) {
+		return databases.shard(route.shardId()).query("""
+				SELECT logo_content, logo_content_type
+				FROM provider_account
+				WHERE provider_id = ? AND logo_content IS NOT NULL
+				""", (rs, rowNum) -> new ProviderLogo(
+						rs.getBytes("logo_content"), rs.getString("logo_content_type")),
+				route.providerId()).stream().findFirst();
+	}
+
+	private void lockActiveRoute(AccountRoute expectedRoute) {
+		var routes = databases.directory().query("""
+				SELECT provider_id, shard_id
+				FROM provider_account_route
+				WHERE provider_id = ? AND status = 'ACTIVE'
+				FOR UPDATE
+				""", (rs, rowNum) -> new AccountRoute(
+						rs.getString("provider_id"), rs.getString("shard_id")),
+				expectedRoute.providerId());
+		if (routes.isEmpty() || !routes.getFirst().equals(expectedRoute)) {
+			throw new AccountUnavailableException("Provider account is unavailable");
+		}
+	}
+
+	@Override
 	public AccountRoute changeCountry(String providerId, String countryCode, String targetShardId) {
 		JdbcTemplate directory = databases.directory();
 		Instant now = Instant.now();
@@ -355,6 +413,11 @@ public class JdbcAccountRepository implements AccountRepository {
 					.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
 			if (!current.shardId().equals(targetShardId)) {
 				insertAccountSnapshot(databases.shard(targetShardId), account, countryCode);
+				findLogo(previousRoute).ifPresent(logo -> databases.shard(targetShardId).update("""
+						UPDATE provider_account
+						SET logo_content = ?, logo_content_type = ?
+						WHERE provider_id = ?
+						""", logo.content(), logo.contentType(), providerId));
 			} else {
 				databases.shard(targetShardId).update(
 						"UPDATE provider_account SET country_code = ? WHERE provider_id = ?",

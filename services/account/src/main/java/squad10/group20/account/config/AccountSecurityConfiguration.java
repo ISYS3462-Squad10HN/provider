@@ -40,7 +40,7 @@ public class AccountSecurityConfiguration {
 		}
 		CorsConfiguration configuration = new CorsConfiguration();
 		configuration.setAllowedOrigins(List.of(properties.getFrontendOrigin()));
-		configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
+		configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
 		configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
 		configuration.setAllowCredentials(true);
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -59,7 +59,8 @@ public class AccountSecurityConfiguration {
 				.csrf(csrf -> csrf.disable())
 				.cors(cors -> cors.configurationSource(corsConfigurationSource))
 				.authorizeHttpRequests(authorize -> authorize
-						.requestMatchers("/api/auth/**", "/oauth2/**", "/login/oauth2/**", "/actuator/health").permitAll()
+						.requestMatchers("/api/auth/**", "/api/provider-logos/**",
+								"/oauth2/**", "/login/oauth2/**", "/actuator/health").permitAll()
 						.anyRequest().authenticated())
 				.oauth2Login(oauth -> oauth
 						.successHandler(successHandler)

@@ -4,6 +4,7 @@ import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoIdentity;
+import squad10.group20.account.model.ProviderLogo;
 
 import java.util.Optional;
 import java.time.Instant;
@@ -28,6 +29,12 @@ public interface AccountRepository {
 	boolean hasPendingLocalAccount(String email);
 
 	void updateProfile(String providerId, String companyName, String phone, String address);
+
+	void saveLogo(AccountRoute route, byte[] content, String contentType, String logoUrl);
+
+	void deleteLogo(AccountRoute route);
+
+	Optional<ProviderLogo> findLogo(AccountRoute route);
 
 	AccountRoute changeCountry(String providerId, String countryCode, String targetShardId);
 

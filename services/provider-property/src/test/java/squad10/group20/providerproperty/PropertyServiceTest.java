@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 
 class PropertyServiceTest {
     private final PropertyRepository repository = mock(PropertyRepository.class);
-    private final PropertyServiceImpl service = new PropertyServiceImpl(repository, new UsdPrices(BigDecimal.ZERO, BigDecimal.ZERO));
+    private final PropertyServiceImpl service = new PropertyServiceImpl(repository, new UsdPrices(new BigDecimal("150"), new BigDecimal("1350")));
     private final Market market = new Market("JP", "JP-TYO", "Tokyo", "Asia/Tokyo");
 
     private SearchRequest request(String mode, String cursor) {
@@ -52,6 +52,19 @@ class PropertyServiceTest {
         var result = service.search(request("EXACT", null));
         assertEquals("EXACT", result.matchMode());
         assertEquals("ERR_SOURCE_UNAVAILABLE", result.error().errorCode());
+    }
+
+    @Test void staysAllowThirtyNightsButRejectThirtyOne() {
+        var start = java.time.LocalDate.of(2027, 1, 1);
+        var valid = new RoomsRequest("P", null, start, start.plusDays(30), 1);
+        var invalid = new RoomsRequest("P", null, start, start.plusDays(31), 1);
+        assertEquals("NOT_FOUND", service.rooms(valid).status());
+        assertEquals("ERR_INVALID_REQUEST", service.rooms(invalid).error().errorCode());
+    }
+
+    @Test void ratesMustBePositive() {
+        assertThrows(IllegalArgumentException.class, () -> new UsdPrices(BigDecimal.ZERO, BigDecimal.ONE));
+        assertThrows(IllegalArgumentException.class, () -> new UsdPrices(BigDecimal.ONE, BigDecimal.ONE.negate()));
     }
 
     @Test void roomLookupUsesOnlyRegisteredCountries() {

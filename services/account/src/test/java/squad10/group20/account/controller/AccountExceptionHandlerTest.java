@@ -18,6 +18,7 @@ import squad10.group20.account.service.AccountLockedException;
 import squad10.group20.account.service.AccountConflictException;
 import squad10.group20.account.service.ProviderProfileConflictException;
 import squad10.group20.account.service.InvalidCredentialsException;
+import squad10.group20.account.service.CountryChangeCooldownException;
 
 class AccountExceptionHandlerTest {
 	private final AccountExceptionHandler handler = new AccountExceptionHandler();
@@ -65,5 +66,16 @@ class AccountExceptionHandlerTest {
 		assertEquals("Profile could not be updated", response.getBody().getDetail());
 		assertEquals(List.of(Map.of("field", "phone")),
 				response.getBody().getProperties().get("errors"));
+	}
+
+	@Test
+	void countryCooldownReturnsConflictWithCodeAndNextAllowedDate() {
+		java.time.Instant nextAllowedAt = java.time.Instant.parse("2027-01-15T12:00:00Z");
+
+		var response = handler.countryChangeCooldown(new CountryChangeCooldownException(nextAllowedAt));
+
+		assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+		assertEquals("COUNTRY_CHANGE_COOLDOWN", response.getBody().getProperties().get("code"));
+		assertEquals(nextAllowedAt, response.getBody().getProperties().get("nextAllowedAt"));
 	}
 }
