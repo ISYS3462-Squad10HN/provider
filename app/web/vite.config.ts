@@ -9,6 +9,15 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          // React, the router and TanStack Query change far less often than the app: their own file
+          // stays cached in the browser across releases.
+          codeSplitting: { groups: [{ name: 'libraries', test: /node_modules/ }] },
+        },
+      },
+    },
     server: {
       // In development the gateway runs separately; /api calls are forwarded to it.
       proxy: {
