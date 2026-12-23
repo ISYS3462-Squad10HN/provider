@@ -134,7 +134,8 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 		}
 		AccountRoute route = findRouteByProviderId(providerId)
 				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-		repository.saveLogo(route, resizeLogo(content), "image/png");
+		ProviderLogo logo = resizeLogo(content, contentType);
+		repository.saveLogo(route, logo.content(), logo.contentType());
 	}
 
 	@Override
@@ -191,7 +192,7 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 		};
 	}
 
-	static byte[] resizeLogo(byte[] content) {
+	static ProviderLogo resizeLogo(byte[] content, String contentType) {
 		try (var input = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(content))) {
 			var readers = javax.imageio.ImageIO.getImageReaders(input);
 			if (!readers.hasNext()) throw new FieldValidationException("file");
@@ -202,9 +203,11 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 				if (Math.min(width, height) < 48 || (long) width * height > 25_000_000)
 					throw new FieldValidationException("file");
 				var source = reader.read(0);
+				if (Math.max(width, height) <= 512) return new ProviderLogo(content, contentType);
 				double scale = 512.0 / Math.max(width, height);
 				var image = new java.awt.image.BufferedImage(Math.max(1, (int) Math.round(width * scale)),
-						Math.max(1, (int) Math.round(height * scale)), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+						Math.max(1, (int) Math.round(height * scale)), "image/jpeg".equals(contentType)
+						? java.awt.image.BufferedImage.TYPE_INT_RGB : java.awt.image.BufferedImage.TYPE_INT_ARGB);
 				var graphics = image.createGraphics();
 				try {
 					graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
@@ -214,8 +217,8 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 					graphics.dispose();
 				}
 				var output = new java.io.ByteArrayOutputStream();
-				javax.imageio.ImageIO.write(image, "png", output);
-				return output.toByteArray();
+				javax.imageio.ImageIO.write(image, "image/jpeg".equals(contentType) ? "jpeg" : "png", output);
+				return new ProviderLogo(output.toByteArray(), contentType);
 			} finally {
 				reader.dispose();
 			}
@@ -233,12 +236,8 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 				&& bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10;
 		boolean jpeg = bytes.length >= 3 && (bytes[0] & 255) == 255
 				&& (bytes[1] & 255) == 216 && (bytes[2] & 255) == 255;
-		boolean webp = bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I'
-				&& bytes[2] == 'F' && bytes[3] == 'F' && bytes[8] == 'W'
-				&& bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
 		return png && "image/png".equals(contentType)
-				|| jpeg && "image/jpeg".equals(contentType)
-				|| webp && "image/webp".equals(contentType);
+				|| jpeg && "image/jpeg".equals(contentType);
 	}
 
 }

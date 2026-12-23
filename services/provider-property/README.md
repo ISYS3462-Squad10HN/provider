@@ -22,20 +22,24 @@ Dated queries require inventory rows for every occupied night, excluding checkou
 
 ## Catalogue REST
 
-Send `Authorization: Bearer <access token>` to all catalogue routes. The authenticated provider owns every returned or modified record. Use `JP` or `KR` for `{country}`. The first write initializes the provider from Account. To set the category explicitly, use `PUT /api/catalogue/{country}/provider` and `{"category":"HOTEL"}`; the provider name and logo come from Account.
+Send `Authorization: Bearer <access token>` to all catalogue routes. The authenticated provider owns every returned or modified record. Use `JP` or `KR` for `{country}`. The first write initializes the provider from Account. Set the category in Account with `PUT /api/providers/me` before creating catalogue records. The country-specific provider endpoint also accepts `{"category":"HOTEL"}`. Provider name and logo come from Account.
 
-| Route under `/api/catalogue/{country}` | Methods |
-| --- | --- |
-| `/markets` | GET |
-| `/branches` | GET, POST |
-| `/branches/{id}` | GET, PUT, DELETE (archive) |
-| `/branches/{id}/rooms` | GET, POST |
-| `/rooms/{id}` | GET, PUT, DELETE (archive) |
-| `/rooms/{id}/inventory` | GET with inclusive `from` and `to` dates; PUT array of date and availableQuantity |
-| `/rooms/{id}/images` | POST multipart `file` and optional `caption`; PUT ordered array of `{"imageId":"...","caption":"..."}` |
-| `/rooms/{id}/images/{imageId}` | DELETE |
-| `/policies` | GET, POST |
-| `/policies/{id}` | GET, PUT (set `active` to false to cancel) |
+| Method | Route under `/api/catalogue/{country}` | Purpose |
+| --- | --- | --- |
+| PUT | `/provider` | Set country-specific category |
+| GET | `/markets` | List supported cities and time zones |
+| GET, POST | `/branches` | List or create branches |
+| GET, PUT, DELETE | `/branches/{id}` | Read, update or archive a branch |
+| GET, POST | `/branches/{id}/rooms` | List or create rooms |
+| GET | `/rooms/archived` | List archived rooms |
+| GET, PUT, DELETE | `/rooms/{id}` | Read, update or archive a room |
+| GET, PUT | `/rooms/{id}/inventory` | Read inclusive `from` and `to` ISO dates or upsert a JSON array of `{"date":"2026-12-24","availableQuantity":2}` |
+| POST, PUT | `/rooms/{id}/images` | Upload multipart `file` and optional `caption`, or replace image order with an array of `{"imageId":"...","caption":"..."}` |
+| DELETE | `/rooms/{id}/images/{imageId}` | Remove an image |
+| GET, POST | `/policies` | List or create discount packages |
+| GET, PUT | `/policies/{id}` | Read or update a package, setting `active` to false to cancel |
+
+`GET /api/catalogue-media/{country}/{imageId}` serves public room images without a token. Use the URLs returned in room responses. All catalogue routes require a provider token. POST creation returns 201 and successful deletes and inventory writes return 204.
 
 Branch input:
 
@@ -43,7 +47,7 @@ Branch input:
 {"name":"Tokyo East","address":"1 Example Street","cityCode":"JP-TYO"}
 ```
 
-Room input:
+Room input (use `JPY` for JP or `KRW` for KR, in whole currency units):
 
 ```json
 {"name":"Double","roomType":"DOUBLE_BED","description":"Courtyard view","sharedOnPartnerSites":false,"listedQuantity":3,"maxGuests":2,"nightlyPrice":12000,"currency":"JPY","amenities":["FREE_WIFI"],"policyId":null}
@@ -55,7 +59,7 @@ Policy input:
 {"packageName":"Premium saver","description":"Member rate","discountPercentage":10,"startsOn":null,"endsOn":null,"active":true}
 ```
 
-Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Image uploads accept PNG, JPEG and WebP up to 5 MiB. Returned image URLs remain public after archival. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
+Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Room photo uploads accept PNG, JPEG and WebP up to 5 MiB. Provider logos are managed by Account and accept PNG and JPEG only. Returned image URLs remain public after archival. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
 
 Archival moves rooms into the archive and retains identity rows for references. List archived rooms with `GET /api/catalogue/{country}/rooms/archived`. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Booking restrictions and changes to daily inventory require coordination with the separate Booking service before live activation.
 
@@ -64,6 +68,28 @@ Archival moves rooms into the archive and retains identity rows for references. 
 The service consumes `rs.cp.pp.room-search.request` and `rs.cp.pp.provider-rooms.request`. Replies use `rs.pp.cp.room-search.reply` and `rs.pp.cp.provider-rooms.reply` respectively. Payloads are JSON. Header values are UTF-8 strings using the AsyncAPI names `correlationId`, `idempotencyKey`, `replyTo`, `sentAt` and optional `traceparent`. Replies copy the correlation ID.
 
 EXACT applies filters to one room before grouping and paging. Omitted mode retains legacy OR matching. Cursors bind to normalized criteria. Reusing an idempotency key with different payload bytes is rejected. Read retries can observe updated inventory. Request bindings persist in the directory; define retention before production use.
+
+### Request and reply examples
+
+Publish JSON to the request topics with UTF-8 headers `correlationId` (UUID), `idempotencyKey` (16–128 characters), `replyTo` (the matching reply topic), and `sentAt` (ISO instant). Optional `traceparent` is copied to the reply. Invalid headers and invalid room requests are sent through the configured retry/dead-letter handling.
+
+Search request:
+
+```json
+{"matchMode":"EXACT","city":"Tokyo","country":"JP","cityCode":"JP-TYO","roomTypes":["DOUBLE_BED"],"categories":["HOTEL"],"amenities":["FREE_WIFI"],"checkInDate":"2026-12-24","checkOutDate":"2026-12-26","roomQuantity":1,"adults":2,"children":0,"limit":20}
+```
+
+`city`, `country`, `cityCode` and `limit` (1–50) are required. Optional `q` filters text, and `cursor` takes the previous `nextCursor`. Supply both dates or neither, with checkout after check-in and at most 30 nights. Room types are `BUNK_BED`, `SINGLE_TWIN_BED`, `DOUBLE_BED`. Categories are `RESORT`, `HOTEL`, `MOTEL_HOSTEL`, `HOMESTAY`. Amenities are `FREE_WIFI`, `KITCHEN`, `WASHING_MACHINE`, `PETS_ALLOWED`.
+
+Search replies contain `status`, `items`, `nextCursor`, `hasMore`, optional `matchMode` and `error`. Each item includes provider identity, location, offered room types, amenities, availability and starting USD price per night.
+
+Rooms request:
+
+```json
+{"providerId":"...","roomId":"...","checkInDate":"2026-12-24","checkOutDate":"2026-12-26","roomQuantity":1}
+```
+
+Only `providerId` is required. Rooms replies contain `status`, provider details and `rooms` with branch address, availability, USD nightly price, amenities, image URLs and nullable discount policy. Failures include `error.errorCode` and `error.message`.
 
 The room request contract currently has no branch or market selector. Booking must verify the selected provider and room against the returned branch and obtain an authoritative quote. This service does not implement booking creation, payment, PMS routing or inventory reservation.
 

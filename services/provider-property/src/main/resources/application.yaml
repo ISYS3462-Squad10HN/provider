@@ -36,6 +36,8 @@ spring:
       ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
       ssl.endpoint.identification.algorithm: https
 server:
+  tomcat:
+    max-swallow-size: -1
   port: ${SERVER_PORT:8082}
 property:
   prices:

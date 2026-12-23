@@ -39,6 +39,8 @@ spring:
       max-request-size: 6MB
 
 server:
+  tomcat:
+    max-swallow-size: -1
   port: ${SERVER_PORT:8081}
   forward-headers-strategy: framework
   servlet:
