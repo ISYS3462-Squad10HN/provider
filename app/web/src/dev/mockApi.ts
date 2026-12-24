@@ -25,8 +25,6 @@
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
   ArchivedRoom,
-  Branch,
-  BranchInput,
   City,
   CountryCode,
   ProviderCategory,
@@ -34,8 +32,6 @@ import type {
   ProviderRooms,
   RatingComment,
   Room,
-  RoomSummary,
-  RoomUpdate,
   SearchResult,
   Stay,
 } from '@/modules/catalogue/services/catalogueService'
@@ -154,15 +150,24 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
   return null
 }
 
+// A few of the catalogue service's cities, with its codes; it lists them by name.
 const cities: Record<CountryCode, City[]> = {
-  JP: ['Tokyo', 'Osaka', 'Kyoto', 'Sapporo', 'Fukuoka', 'Naha'].map((name) => ({
-    id: `ct-${name.toLowerCase()}`,
-    name,
-  })),
-  KR: ['Seoul', 'Busan', 'Jeju', 'Incheon', 'Gyeongju', 'Gangneung'].map((name) => ({
-    id: `ct-${name.toLowerCase()}`,
-    name,
-  })),
+  JP: [
+    { id: 'JP-FUK', name: 'Fukuoka' },
+    { id: 'JP-KYO', name: 'Kyoto' },
+    { id: 'JP-BPR', name: 'Naha' },
+    { id: 'JP-OSA', name: 'Osaka' },
+    { id: 'JP-SPK', name: 'Sapporo' },
+    { id: 'JP-TYO', name: 'Tokyo' },
+  ],
+  KR: [
+    { id: 'KR-PUS', name: 'Busan' },
+    { id: 'KR-AJV', name: 'Gangneung' },
+    { id: 'KR-AMC', name: 'Gyeongju' },
+    { id: 'KR-ICN', name: 'Incheon' },
+    { id: 'KR-CJU', name: 'Jeju' },
+    { id: 'KR-SEL', name: 'Seoul' },
+  ],
 }
 const currencyOf: Record<CountryCode, string> = { JP: 'JPY', KR: 'KRW' }
 const cityById = (id: string) => [...cities.JP, ...cities.KR].find((c) => c.id === id)
@@ -181,7 +186,7 @@ const branches: BranchRecord[] = [
     id: 'br-osaka',
     name: 'Osaka Namba',
     countryCode: 'JP',
-    cityId: 'ct-osaka',
+    cityId: 'JP-OSA',
     address: '2-14-7 Namba, Chuo-ku',
     currency: 'JPY',
   },
@@ -189,7 +194,7 @@ const branches: BranchRecord[] = [
     id: 'br-kyoto',
     name: 'Kyoto Gion',
     countryCode: 'JP',
-    cityId: 'ct-kyoto',
+    cityId: 'JP-KYO',
     address: '570-8 Gionmachi Minamigawa, Higashiyama-ku',
     currency: 'JPY',
   },
@@ -197,7 +202,7 @@ const branches: BranchRecord[] = [
     id: 'br-seoul',
     name: 'Seoul Gangnam',
     countryCode: 'KR',
-    cityId: 'ct-seoul',
+    cityId: 'KR-SEL',
     address: '152 Teheran-ro, Gangnam-gu',
     currency: 'KRW',
   },
@@ -205,7 +210,7 @@ const branches: BranchRecord[] = [
     id: 'br-busan',
     name: 'Busan Haeundae',
     countryCode: 'KR',
-    cityId: 'ct-busan',
+    cityId: 'KR-PUS',
     address: '264 Haeundaehaebyeon-ro, Haeundae-gu',
     currency: 'KRW',
   },
@@ -584,7 +589,8 @@ const roomSeeds: RoomSeed[] = [
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z]+/g, '-')
 
-const rooms: Room[] = roomSeeds.map(
+/** The rooms, with the branch name the discount screens still get from here. */
+const rooms: (Room & { branchName: string })[] = roomSeeds.map(
   ([b, name, type, count, guests, nightly, chosen, packageId], index) => {
     const branch = branches[b]
     return {
@@ -788,39 +794,197 @@ const pendingFor = (branchId: string, roomName?: string) =>
       (!roomName || b.roomName === roomName),
   ).length
 
-function branchView(record: BranchRecord): Branch {
-  const own = rooms.filter((r) => r.branchId === record.id)
-  return {
-    id: record.id,
-    name: record.name,
-    countryCode: record.countryCode,
-    city: cityById(record.cityId)!,
-    address: record.address,
-    currency: record.currency,
-    roomTypes: own.length,
-    sharedRoomTypes: own.filter((r) => r.onPartnerSites).length,
-    roomCount: own.reduce((sum, r) => sum + r.count, 0),
-    pendingBookings: pendingFor(record.id),
-    coverPhotoUrl: own.find((r) => r.photos.length)?.photos[0].url ?? null,
-  }
+// ---- Branches and rooms, as the catalogue service answers (services/provider-property) ----
+const branchView = (record: BranchRecord) => ({
+  branchId: record.id,
+  name: record.name,
+  address: record.address,
+  cityCode: record.cityId,
+  currency: record.currency,
+})
+
+const roomView = (room: Room) => ({
+  roomId: room.id,
+  branchId: room.branchId,
+  name: room.name,
+  roomType: room.type,
+  description: room.description,
+  sharedOnPartnerSites: room.onPartnerSites,
+  listedQuantity: room.count,
+  maxGuests: room.maxGuests,
+  nightlyPrice: room.nightlyPrice,
+  currency: room.currency,
+  amenities: [...room.amenities].sort(),
+  policyId: room.discountPackageId,
+  images: room.photos.map((p) => ({
+    imageId: p.id,
+    url: p.url,
+    caption: p.description || null,
+  })),
+})
+
+interface CatalogueRoomInput {
+  name: string
+  roomType: Room['type']
+  description: string | null
+  sharedOnPartnerSites: boolean
+  listedQuantity: number
+  maxGuests: number
+  nightlyPrice: number
+  currency: string
+  amenities: Room['amenities']
+  policyId: string | null
 }
 
-function roomSummary(room: Room): RoomSummary {
-  return {
-    id: room.id,
-    name: room.name,
-    type: room.type,
-    count: room.count,
-    maxGuests: room.maxGuests,
-    nightlyPrice: room.nightlyPrice,
-    currency: room.currency,
-    amenities: room.amenities,
-    discountPackageName:
-      discountPackages.find((p) => p.id === room.discountPackageId)?.name ?? null,
-    onPartnerSites: room.onPartnerSites,
-    coverPhotoUrl: room.photos[0]?.url ?? null,
-    pendingBookings: pendingFor(room.branchId, room.name),
+const catalogueMissing = () => new Reply(404, { message: 'Catalogue item not found.' })
+
+function catalogueRoutes(method: string, path: string, body: unknown): Reply {
+  const [, , country, ...rest] = path.split('/').map(decodeURIComponent)
+  if (country !== 'JP' && country !== 'KR')
+    return new Reply(400, { message: 'Unsupported country.' })
+  const [what, id, inside] = rest
+  const mine = emptyCatalogue() ? [] : branches.filter((b) => b.countryCode === country)
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+  const countryOfRoom = (branchId: string) => branches.find((b) => b.id === branchId)?.countryCode
+
+  if (what === 'markets' && method === 'GET')
+    return new Reply(
+      200,
+      cities[country].map((c) => ({
+        countryCode: country,
+        cityCode: c.id,
+        name: c.name,
+        timeZone: country === 'JP' ? 'Asia/Tokyo' : 'Asia/Seoul',
+      })),
+    )
+
+  // A new Google account hasn't chosen a category yet.
+  const incomplete = () =>
+    profile.category ? null : new Reply(400, { message: 'Complete the provider category first.' })
+
+  if (what === 'branches' && !id) {
+    if (method === 'GET') return new Reply(200, [...mine].sort(byName).map(branchView))
+    if (method === 'POST') {
+      const input = body as { name: string; address: string; cityCode: string }
+      const refusal = incomplete()
+      if (refusal) return refusal
+      if (!cities[country].some((c) => c.id === input.cityCode))
+        return new Reply(400, { message: 'City does not belong to this country.' })
+      const record: BranchRecord = {
+        id: `br-${slug(input.name)}-${Date.now().toString(36)}`,
+        name: input.name,
+        countryCode: country,
+        cityId: input.cityCode,
+        address: input.address,
+        currency: currencyOf[country],
+      }
+      branches.push(record)
+      sessionStorage.removeItem('mock-api-empty')
+      return new Reply(201, branchView(record))
+    }
   }
+
+  const assign = (room: Room, input: CatalogueRoomInput) =>
+    Object.assign(room, {
+      name: input.name,
+      description: input.description ?? '',
+      type: input.roomType,
+      count: input.listedQuantity,
+      maxGuests: input.maxGuests,
+      nightlyPrice: input.nightlyPrice,
+      amenities: input.amenities,
+      discountPackageId: input.policyId,
+      onPartnerSites: input.sharedOnPartnerSites,
+    })
+  const refuseRoom = (input: CatalogueRoomInput, previous: string | null) => {
+    if (input.currency !== currencyOf[country])
+      return new Reply(400, { message: 'Price currency must match the branch country.' })
+    if (
+      input.policyId &&
+      input.policyId !== previous &&
+      !discountPackages.some((p) => p.id === input.policyId && p.status === 'ACTIVE')
+    )
+      return new Reply(409, { message: 'Policy is unavailable.' })
+    return null
+  }
+
+  if (what === 'branches' && id) {
+    const record = mine.find((b) => b.id === id)
+    if (!record) return catalogueMissing()
+    const own = rooms.filter((r) => r.branchId === record.id)
+    if (!inside && method === 'GET') return new Reply(200, branchView(record))
+    if (!inside && method === 'PUT') {
+      const input = body as { name: string; address: string; cityCode: string }
+      Object.assign(record, { name: input.name, cityId: input.cityCode, address: input.address })
+      own.forEach((r) => (r.branchName = input.name))
+      return new Reply(200, branchView(record))
+    }
+    if (inside === 'rooms' && method === 'GET')
+      return new Reply(200, [...own].sort(byName).map(roomView))
+    if (inside === 'rooms' && method === 'POST') {
+      const input = body as CatalogueRoomInput
+      const refusal = refuseRoom(input, null)
+      if (refusal) return refusal
+      const room = assign(
+        {
+          id: `rm-${slug(input.name)}-${Date.now().toString(36)}`,
+          branchId: record.id,
+          currency: record.currency,
+          photos: [] as Room['photos'],
+        } as Room,
+        input,
+      )
+      rooms.push({ ...room, branchName: record.name })
+      return new Reply(201, roomView(room))
+    }
+  }
+
+  if (what === 'rooms' && id === 'archived' && method === 'GET')
+    return new Reply(
+      200,
+      (emptyCatalogue() ? [] : archivedRooms)
+        .filter((r) => countryOfRoom(r.branchId) === country)
+        .sort((a, b) => b.archivedAt.localeCompare(a.archivedAt))
+        .map((r) => ({
+          roomId: r.id,
+          name: r.name,
+          branchId: r.branchId,
+          branchName: r.branchName,
+          listedQuantity: r.count,
+          coverPhoto: r.coverPhotoUrl,
+          archivedAt: r.archivedAt,
+        })),
+    )
+
+  if (what === 'rooms' && id && !inside) {
+    const index = rooms.findIndex((r) => r.id === id && countryOfRoom(r.branchId) === country)
+    if (index < 0) return catalogueMissing()
+    const room = rooms[index]
+    if (method === 'GET') return new Reply(200, roomView(room))
+    if (method === 'PUT') {
+      const input = body as CatalogueRoomInput
+      const refusal = refuseRoom(input, room.discountPackageId)
+      if (refusal) return refusal
+      return new Reply(200, roomView(assign(room, input)))
+    }
+    if (method === 'DELETE') {
+      // Agreed in the contract; the real service checks it once the booking service is there.
+      if (pendingFor(room.branchId, room.name))
+        return new Reply(409, { message: 'This room has pending bookings.' })
+      rooms.splice(index, 1)
+      archivedRooms.push({
+        id: room.id,
+        name: room.name,
+        branchId: room.branchId,
+        branchName: room.branchName,
+        count: room.count,
+        coverPhotoUrl: room.photos[0]?.url ?? null,
+        archivedAt: new Date().toISOString(),
+      })
+      return new Reply(204)
+    }
+  }
+  return new Reply(404, { message: `No sample answer for ${method} ${path}` })
 }
 
 function page<T>(rows: T[], params: URLSearchParams) {
@@ -1085,7 +1249,7 @@ interface SearchProvider {
 }
 
 const otherProviders: Record<string, string[]> = {
-  'ct-osaka': [
+  'JP-OSA': [
     'Kansai Stays',
     'Tenma House',
     'Dotonbori Inn',
@@ -1102,26 +1266,16 @@ const otherProviders: Record<string, string[]> = {
     'Minoo Onsen Resort',
     'Fukushima Corner Inn',
   ],
-  'ct-tokyo': [
-    'Tokyo Lotus Homestay',
-    'Asakusa Lantern Inn',
-    'Shibuya Micro Hotel',
-    'Yanaka House',
-  ],
-  'ct-kyoto': ['Gion Machiya Stay', 'Arashiyama Riverside Resort', 'Kyoto Station Hostel'],
-  'ct-sapporo': ['Snow Lantern Lodge', 'Odori Park Hotel'],
-  'ct-fukuoka': ['Hakata Yatai Inn', 'Tenjin Central Hotel'],
-  'ct-naha': ['Kokusai Street Guesthouse'],
-  'ct-seoul': [
-    'Bukchon Hanok Stay',
-    'Hongdae Backpackers',
-    'Myeongdong Plaza Hotel',
-    'Seongsu Loft',
-  ],
-  'ct-busan': ['Haeundae Wave Resort', 'Gamcheon Homestay'],
-  'ct-jeju': ['Jeju Stone House', 'Hallasan View Resort'],
-  'ct-incheon': ['Songdo Airport Hotel'],
-  'ct-gyeongju': ['Silla Hanok Inn'],
+  'JP-TYO': ['Tokyo Lotus Homestay', 'Asakusa Lantern Inn', 'Shibuya Micro Hotel', 'Yanaka House'],
+  'JP-KYO': ['Gion Machiya Stay', 'Arashiyama Riverside Resort', 'Kyoto Station Hostel'],
+  'JP-SPK': ['Snow Lantern Lodge', 'Odori Park Hotel'],
+  'JP-FUK': ['Hakata Yatai Inn', 'Tenjin Central Hotel'],
+  'JP-BPR': ['Kokusai Street Guesthouse'],
+  'KR-SEL': ['Bukchon Hanok Stay', 'Hongdae Backpackers', 'Myeongdong Plaza Hotel', 'Seongsu Loft'],
+  'KR-PUS': ['Haeundae Wave Resort', 'Gamcheon Homestay'],
+  'KR-CJU': ['Jeju Stone House', 'Hallasan View Resort'],
+  'KR-ICN': ['Songdo Airport Hotel'],
+  'KR-AMC': ['Silla Hanok Inn'],
 }
 
 const searchCategories: ProviderCategory[] = ['HOMESTAY', 'HOTEL', 'MOTEL_HOSTEL', 'RESORT']
@@ -1501,97 +1655,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   if (method === 'POST' && path === '/auth/sso/register') return ssoRegister(body)
   if (!signedIn) return new Reply(401)
 
-  if (method === 'GET' && path === '/branches')
-    return new Reply(200, emptyCatalogue() ? [] : branches.map(branchView))
-
-  if (method === 'GET' && path === '/cities') {
-    const country = params.get('country') as CountryCode
-    return new Reply(200, cities[country] ?? [])
-  }
-
-  if (method === 'POST' && path === '/branches') {
-    const input = body as BranchInput
-    if (branches.some((b) => b.name.toLowerCase() === input.name.toLowerCase()))
-      return new Reply(409, { message: 'A branch with this name already exists.' })
-    const record: BranchRecord = {
-      id: `br-${slug(input.name)}-${Date.now().toString(36)}`,
-      name: input.name,
-      countryCode: input.countryCode,
-      cityId: input.cityId,
-      address: input.address,
-      currency: currencyOf[input.countryCode],
-    }
-    branches.push(record)
-    sessionStorage.removeItem('mock-api-empty')
-    return new Reply(201, branchView(record))
-  }
-
-  if (method === 'GET' && path === '/rooms/archived')
-    return new Reply(
-      200,
-      page(
-        emptyCatalogue()
-          ? []
-          : [...archivedRooms].sort((a, b) => b.archivedAt.localeCompare(a.archivedAt)),
-        params,
-      ),
-    )
-
-  const branchMatch = path.match(/^\/branches\/([^/]+)(\/rooms)?$/)
-  if (branchMatch) {
-    const record = branches.find((b) => b.id === decodeURIComponent(branchMatch[1]))
-    if (!record) return new Reply(404, { message: 'Branch not found' })
-    if (!branchMatch[2]) {
-      if (method === 'GET') return new Reply(200, branchView(record))
-      if (method === 'PUT') {
-        const input = body as BranchInput
-        Object.assign(record, { name: input.name, cityId: input.cityId, address: input.address })
-        rooms.filter((r) => r.branchId === record.id).forEach((r) => (r.branchName = input.name))
-        return new Reply(200, branchView(record))
-      }
-    } else {
-      if (method === 'GET')
-        return new Reply(
-          200,
-          page(rooms.filter((r) => r.branchId === record.id).map(roomSummary), params),
-        )
-      if (method === 'POST') {
-        const fields = body as RoomUpdate
-        const room: Room = {
-          ...fields,
-          id: `rm-${slug(fields.name)}-${Date.now().toString(36)}`,
-          branchId: record.id,
-          branchName: record.name,
-          currency: record.currency,
-          photos: [],
-        }
-        rooms.push(room)
-        return new Reply(201, room)
-      }
-    }
-  }
-
-  const archiveMatch = path.match(/^\/branches\/([^/]+)\/rooms\/([^/]+)\/archive$/)
-  if (archiveMatch && method === 'POST') {
-    const index = rooms.findIndex(
-      (r) => r.branchId === archiveMatch[1] && r.id === decodeURIComponent(archiveMatch[2]),
-    )
-    if (index < 0) return new Reply(404, { message: 'Room not found' })
-    const room = rooms[index]
-    if (pendingFor(room.branchId, room.name))
-      return new Reply(409, { message: 'This room has pending bookings.' })
-    rooms.splice(index, 1)
-    archivedRooms.push({
-      id: room.id,
-      name: room.name,
-      branchId: room.branchId,
-      branchName: room.branchName,
-      count: room.count,
-      coverPhotoUrl: room.photos[0]?.url ?? null,
-      archivedAt: new Date().toISOString(),
-    })
-    return new Reply(204)
-  }
+  if (path.startsWith('/catalogue/')) return catalogueRoutes(method, path, body)
 
   if (method === 'GET' && path === '/bookings/counts') {
     const branchId = params.get('branchId')
@@ -1654,21 +1718,12 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     return new Reply(409, { message: 'This booking was changed by someone else.' })
   }
 
-  const roomMatch = path.match(/^\/branches\/([^/]+)\/rooms\/([^/]+)(\/photos)?$/)
-  if (roomMatch) {
-    const room = rooms.find((r) => r.branchId === roomMatch[1] && r.id === roomMatch[2])
+  // Room photos: the app's own guess until #131 uses the catalogue service's.
+  const photosOf = path.match(/^\/branches\/([^/]+)\/rooms\/([^/]+)\/photos$/)
+  if (photosOf) {
+    const room = rooms.find((r) => r.id === decodeURIComponent(photosOf[2]))
     if (!room) return new Reply(404, { message: 'Room not found' })
-    if (method === 'GET' && !roomMatch[3]) return new Reply(200, room)
-    if (method === 'PUT' && !roomMatch[3]) {
-      const { photos: order, ...update } = body as RoomUpdate
-      Object.assign(room, update)
-      room.photos = order.flatMap(({ id, description }) => {
-        const found = room.photos.find((p) => p.id === id)
-        return found ? [{ ...found, description }] : []
-      })
-      return new Reply(200, room)
-    }
-    if (method === 'POST' && roomMatch[3]) {
+    if (method === 'POST') {
       const files = (body as FormData).getAll('photos') as File[]
       const added = files.map((file, i) => ({
         id: `ph-new-${Date.now()}-${i}`,
@@ -1678,6 +1733,14 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
       }))
       room.photos.push(...added)
       return new Reply(200, added)
+    }
+    if (method === 'PUT') {
+      const { photos: order } = body as { photos: { id: string; description: string }[] }
+      room.photos = order.flatMap(({ id, description }) => {
+        const found = room.photos.find((p) => p.id === id)
+        return found ? [{ ...found, description }] : []
+      })
+      return new Reply(200, room.photos)
     }
   }
 

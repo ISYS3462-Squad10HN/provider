@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PickedImage } from '@/headless/ImageUploader'
 import { HttpError } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { gardenDouble } from '@/test/catalogue'
 import { catalogueService, type Room } from '../services/catalogueService'
 import { catalogueKeys, useSaveRoom, type RoomDraft } from './useRoom'
 
@@ -46,22 +47,22 @@ afterEach(() => {
 })
 
 describe('useSaveRoom when the session ends during the save', () => {
-  it('sends no photo upload or room update after the provider signed out', async () => {
+  it('sends no photo upload after the provider signed out', async () => {
     const fetchMock = vi.fn(async () => {
       useSessionStore.getState().signOut()
-      return json({ id: 'rm-1' })
+      return json(gardenDouble)
     })
     vi.stubGlobal('fetch', fetchMock)
-    const { result } = renderHook(() => useSaveRoom('br-1'), { wrapper })
+    const { result } = renderHook(() => useSaveRoom('br-1', undefined, 'JP'), { wrapper })
 
     await act(async () => {
       await result.current.save(draft, [photo]).catch(() => undefined)
     })
 
-    // Only the "add room" request went out; the photos and the final update were not sent.
+    // Only the "add room" request went out; the photos were not sent.
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]).toEqual([
-      expect.stringMatching(/\/branches\/br-1\/rooms$/),
+      expect.stringMatching(/\/catalogue\/JP\/branches\/br-1\/rooms$/),
       expect.objectContaining({ method: 'POST' }),
     ])
   })
@@ -73,33 +74,34 @@ describe('useSaveRoom when another provider signs in during the save', () => {
   it.each([
     ['another provider signed in', () => useSessionStore.getState().signIn('token-2', other)],
     ['the provider signed out', () => useSessionStore.getState().signOut()],
-  ])('doesn’t save the fields after the photos when %s', async (_, change) => {
-    const fetchMock = vi.fn(async () => {
+  ])('doesn’t save the photo order after the upload when %s', async (_, change) => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') return json(gardenDouble)
       change()
       return json([{ id: 'ph-1', name: 'a.jpg', url: '/a.jpg', description: '' }])
     })
     vi.stubGlobal('fetch', fetchMock)
-    const { result } = renderHook(() => useSaveRoom('br-1', 'rm-1'), { wrapper })
+    const { result } = renderHook(() => useSaveRoom('br-1', 'rm-1', 'JP'), { wrapper })
     await act(async () => {
       await result.current.save(draft, [photo]).catch(() => undefined)
     })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    // The fields and the upload; not the order after them.
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(['PUT', 'POST'])
   })
 
   it('keeps nothing of the saved room for the next provider', async () => {
-    const saved = { id: 'rm-1', photos: [] }
     const key = catalogueKeys.room('br-1', 'rm-1')
     let change = () => {}
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
         change()
-        return json(saved)
+        return json(gardenDouble)
       }),
     )
-    const { result } = renderHook(() => useSaveRoom('br-1', 'rm-1'), { wrapper })
+    const { result } = renderHook(() => useSaveRoom('br-1', 'rm-1', 'JP'), { wrapper })
     await act(async () => void (await result.current.save(draft, [])))
-    expect(client.getQueryData(key)).toEqual(saved)
+    expect(client.getQueryData(key)).toMatchObject({ id: 'rm-1', name: 'Garden double' })
 
     client.clear()
     change = () => useSessionStore.getState().signIn('token-2', other)
@@ -110,31 +112,38 @@ describe('useSaveRoom when another provider signs in during the save', () => {
 
 describe('useSaveRoom when a later step fails', () => {
   it('adds a new room and its photos once, however many times Save is pressed', async () => {
-    const create = vi
-      .spyOn(catalogueService, 'createRoom')
-      .mockResolvedValue({ id: 'rm-1' } as Room)
+    const added = { id: 'rm-1', branchId: 'br-1', photos: [] as Room['photos'] } as Room
+    const create = vi.spyOn(catalogueService, 'createRoom').mockResolvedValue(added)
+    const update = vi.spyOn(catalogueService, 'updateRoom').mockResolvedValue(added)
     const upload = vi
       .spyOn(catalogueService, 'uploadPhotos')
       .mockResolvedValue([{ id: 'ph-1', name: 'a.jpg', url: '/a.jpg', description: '' }])
-    const update = vi
-      .spyOn(catalogueService, 'updateRoom')
+    const order = vi
+      .spyOn(catalogueService, 'savePhotoOrder')
       .mockRejectedValueOnce(new HttpError(503, null))
-      .mockResolvedValueOnce({ id: 'rm-1', photos: [] } as unknown as Room)
-    const { result } = renderHook(() => useSaveRoom('br-1'), { wrapper })
+      .mockResolvedValueOnce([])
+    const { result } = renderHook(() => useSaveRoom('br-1', undefined, 'JP'), { wrapper })
 
     let failure: Error | undefined
     await act(async () => {
       await result.current.save(draft, [photo]).catch((e: Error) => (failure = e))
     })
-    expect(failure?.message).toMatch(/^The room is added, but not everything saved\./)
+    expect(failure?.message).toMatch(/^The room is added, but its photos aren’t saved\./)
 
+    // What was typed in between is saved too, in the same room.
     await act(async () => {
-      await result.current.save(draft, [photo])
+      await result.current.save({ ...draft, name: 'Garden suite' }, [photo])
     })
 
     expect(create).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(update.mock.calls[0].slice(0, 3)).toEqual([
+      'JP',
+      'rm-1',
+      { ...draft, name: 'Garden suite' },
+    ])
     expect(upload).toHaveBeenCalledTimes(1)
-    expect(update).toHaveBeenCalledTimes(2)
-    expect(update.mock.calls[1][2].photos).toEqual([{ id: 'ph-1', description: '' }])
+    expect(order).toHaveBeenCalledTimes(2)
+    expect(order.mock.calls[1][2]).toEqual([{ id: 'ph-1', description: '' }])
   })
 })

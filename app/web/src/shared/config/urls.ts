@@ -6,6 +6,9 @@ export const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 export const GOOGLE_SIGN_IN_URL =
   import.meta.env.VITE_GOOGLE_SIGN_IN_URL ?? '/oauth2/authorization/google'
 
+/** The countries a branch can be in (PP-ROOM-S01). A provider's branches are asked for in each. */
+export const BRANCH_COUNTRIES = ['JP', 'KR'] as const
+
 export const urls = {
   auth: {
     login: '/auth/login',
@@ -33,21 +36,21 @@ export const urls = {
     cancellation: (id: string) => `/bookings/${encodeURIComponent(id)}/cancellation`,
     archive: (id: string) => `/bookings/${encodeURIComponent(id)}/archive`,
   },
-  branches: {
-    list: '/branches',
-    one: (branchId: string) => `/branches/${encodeURIComponent(branchId)}`,
-    rooms: (branchId: string) => `/branches/${encodeURIComponent(branchId)}/rooms`,
-    roomArchive: (branchId: string, roomId: string) =>
-      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/archive`,
-    room: (branchId: string, roomId: string) =>
-      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}`,
-    roomPhotos: (branchId: string, roomId: string) =>
-      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/photos`,
+  // Branches and rooms: the catalogue service keeps each country apart, so every address starts with one.
+  catalogue: {
+    markets: (country: string) => `/catalogue/${country}/markets`,
+    branches: (country: string) => `/catalogue/${country}/branches`,
+    branch: (country: string, branchId: string) =>
+      `/catalogue/${country}/branches/${encodeURIComponent(branchId)}`,
+    rooms: (country: string, branchId: string) =>
+      `/catalogue/${country}/branches/${encodeURIComponent(branchId)}/rooms`,
+    room: (country: string, roomId: string) =>
+      `/catalogue/${country}/rooms/${encodeURIComponent(roomId)}`,
+    archivedRooms: (country: string) => `/catalogue/${country}/rooms/archived`,
   },
-  rooms: {
-    archived: '/rooms/archived',
-  },
-  cities: '/cities',
+  // Sample backend only, until room photos use the catalogue service (#131).
+  roomPhotos: (branchId: string, roomId: string) =>
+    `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/photos`,
   // Room search for providers (W-12, W-13); the catalogue service answers it (#138, paths guessed until agreed).
   search: {
     rooms: '/search/rooms',

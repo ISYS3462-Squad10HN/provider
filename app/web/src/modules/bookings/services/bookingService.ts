@@ -1,4 +1,4 @@
-import { urls } from '@/shared/config/urls'
+import { BRANCH_COUNTRIES, urls } from '@/shared/config/urls'
 import { httpClient, type Page } from '@/shared/http/httpClient'
 
 export type BookingTab = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'ARCHIVED'
@@ -70,7 +70,15 @@ export const bookingService = {
   counts: (branchId: string | null) =>
     httpClient.get<BookingCounts>(urls.bookings.counts, { query: { branchId } }),
 
-  branches: () => httpClient.get<BranchOption[]>(urls.branches.list),
+  /** The branches of both countries; the catalogue service keeps them apart. */
+  branches: async (): Promise<BranchOption[]> => {
+    const found = await Promise.all(
+      BRANCH_COUNTRIES.map((country) =>
+        httpClient.get<{ branchId: string; name: string }[]>(urls.catalogue.branches(country)),
+      ),
+    )
+    return found.flat().map((b) => ({ id: b.branchId, name: b.name }))
+  },
 
   get: (id: string) => httpClient.get<Booking>(urls.bookings.one(id)),
 

@@ -13,7 +13,7 @@ import { useCities, useSaveBranch } from '../hooks/useBranches'
 import type { Branch, CountryCode } from '../services/catalogueService'
 import styles from './BranchDialog.module.css'
 import { countries } from './options'
-import { NAME_MAX, validateBranch } from './rules'
+import { NAME_MAX, refusedBranchFields, validateBranch, type BranchFieldErrors } from './rules'
 
 interface BranchDialogProps {
   open: boolean
@@ -122,7 +122,17 @@ function BranchFields({
     return () => el.removeEventListener('close', onForcedClose)
   }, [dialog])
 
-  const errors = tried ? validateBranch(name, cityId, address) : {}
+  // What the service refused, until something in the form is changed.
+  const [refused, setRefused] = useState<{ errors: BranchFieldErrors; at: string } | null>(null)
+  const typed = JSON.stringify([name, country, cityId, address])
+  const errors: BranchFieldErrors = {
+    ...(refused?.at === typed ? refused.errors : {}),
+    ...(tried ? validateBranch(name, cityId, address) : {}),
+  }
+  const focusFirstError = () =>
+    requestAnimationFrame(() =>
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+    )
   const currency = countries.find((c) => c.code === country)!.currency
 
   const onSubmit = async (event: FormEvent) => {
@@ -131,9 +141,7 @@ function BranchFields({
     setTried(true)
     const found = validateBranch(name, cityId, address)
     if (Object.keys(found).length) {
-      requestAnimationFrame(() =>
-        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-      )
+      focusFirstError()
       return
     }
     try {
@@ -145,7 +153,11 @@ function BranchFields({
       })
       onSaved(saved)
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the branch.')
+      const fields = refusedBranchFields(e instanceof Error ? e.cause : undefined)
+      if (Object.keys(fields).length) {
+        setRefused({ errors: fields, at: typed })
+        focusFirstError()
+      } else setSaveError(e instanceof Error ? e.message : 'Could not save the branch.')
     }
   }
 

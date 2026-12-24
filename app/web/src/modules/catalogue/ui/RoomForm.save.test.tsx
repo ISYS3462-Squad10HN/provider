@@ -13,39 +13,33 @@ import {
   stubServer,
   type,
 } from '@/test/screen'
-import type { Room } from '../services/catalogueService'
+import { gardenDouble, oneBranch } from '@/test/catalogue'
 import { NewRoomForm, RoomForm } from './RoomForm'
 
-const room: Room = {
-  id: 'rm-1',
-  branchId: 'br-1',
-  branchName: 'Kyoto Gion',
-  name: 'Garden double',
-  description: '',
-  type: 'DOUBLE_BED',
-  count: 2,
-  maxGuests: 2,
-  nightlyPrice: 12000,
-  currency: 'JPY',
-  amenities: [],
-  discountPackageId: 'pk-1',
-  onPartnerSites: true,
-  photos: [
-    { id: 'ph-1', url: '/1.jpg', name: '1.jpg', description: 'Bed' },
-    { id: 'ph-2', url: '/2.jpg', name: '2.jpg', description: 'Garden' },
+const room = {
+  ...gardenDouble,
+  policyId: 'pk-1',
+  images: [
+    { imageId: 'ph-1', url: '/1.jpg', caption: 'Bed' },
+    { imageId: 'ph-2', url: '/2.jpg', caption: 'Garden' },
   ],
 }
 const NETWORK = 'GET /subscriptions/partner-network'
-const ROOM = 'GET /branches/br-1/rooms/rm-1'
-const SAVE = 'PUT /branches/br-1/rooms/rm-1'
+const ROOM = 'GET /catalogue/JP/rooms/rm-1'
+const SAVE = 'PUT /catalogue/JP/rooms/rm-1'
+const ADD = 'POST /catalogue/JP/branches/br-1/rooms'
+const UPLOAD = 'POST /branches/br-1/rooms/rm-1/photos'
+const PHOTOS = 'PUT /branches/br-1/rooms/rm-1/photos'
 
 function open(path = '/branches/br-1/rooms/rm-1/edit', answers: Record<string, unknown> = {}) {
   const server = stubServer({
-    'GET /branches/br-1': { id: 'br-1', name: 'Kyoto Gion', currency: 'JPY' },
+    ...oneBranch,
     'GET /discount-packages': [{ id: 'pk-1', name: 'Winter 10%' }],
     [NETWORK]: { active: true },
     [ROOM]: room,
-    [SAVE]: ({ body }: { body: object }) => ({ ...room, ...body, photos: room.photos }),
+    [SAVE]: ({ body }: { body: object }) => ({ ...room, ...body }),
+    [PHOTOS]: ({ body }: { body: { photos: object[] } }) =>
+      body.photos.map((p, i) => ({ ...p, url: `/${i}.jpg`, name: `${i}.jpg` })),
     ...answers,
   })
   const { router } = renderScreen(
@@ -82,7 +76,7 @@ afterEach(() => {
 describe('W-05 typing is kept when the page data can’t be refreshed', () => {
   it.each([
     ['a room', '/branches/br-1/rooms/rm-1/edit', ROOM],
-    ['a new room', '/branches/br-1/rooms/new', 'GET /branches/br-1'],
+    ['a new room', '/branches/br-1/rooms/new', 'GET /catalogue/JP/branches'],
   ])('keeps what was typed in %s', async (_, path, call) => {
     const { server } = open(path)
     await screen.findByLabelText(/Room name/)
@@ -108,7 +102,7 @@ describe('W-05 partner sites: saving something else never changes whether the ro
     expect(share.checked).toBe(true)
     await renameAndSave()
     await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
-    expect(server.calls(SAVE)[0].body).toMatchObject({ onPartnerSites: true })
+    expect(server.calls(SAVE)[0].body).toMatchObject({ sharedOnPartnerSites: true })
   })
 
   it('keeps a shared room shared when the subscription can’t be checked', async () => {
@@ -117,7 +111,7 @@ describe('W-05 partner sites: saving something else never changes whether the ro
     await waitFor(() => expect(server.calls(NETWORK)).toHaveLength(1))
     await renameAndSave()
     await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
-    expect(server.calls(SAVE)[0].body).toMatchObject({ onPartnerSites: true })
+    expect(server.calls(SAVE)[0].body).toMatchObject({ sharedOnPartnerSites: true })
     expect(screen.queryByText('Needs a Partner network subscription.')).toBeNull()
   })
 
@@ -128,7 +122,7 @@ describe('W-05 partner sites: saving something else never changes whether the ro
     expect([share.checked, share.disabled]).toEqual([false, true])
     await renameAndSave()
     await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
-    expect(server.calls(SAVE)[0].body).toMatchObject({ onPartnerSites: false })
+    expect(server.calls(SAVE)[0].body).toMatchObject({ sharedOnPartnerSites: false })
   })
 })
 
@@ -144,13 +138,77 @@ describe('W-05 save', () => {
     await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
     expect(server.calls(SAVE)[0].body).toMatchObject({
       nightlyPrice: 13500,
-      discountPackageId: 'pk-1',
+      policyId: 'pk-1',
+    })
+    expect(await screen.findByText('Saved just now')).toBeTruthy()
+    expect(server.calls(PHOTOS)[0].body).toEqual({
       photos: [
         { id: 'ph-2', description: 'Garden view' },
         { id: 'ph-1', description: 'Bed' },
       ],
     })
+    expect(server.calls(UPLOAD)).toHaveLength(0)
+  })
+
+  it('sends every field the service needs, and leaves the photos alone when they didn’t change', async () => {
+    const { server } = open()
+    await screen.findByLabelText(/Room name/)
+    await renameAndSave()
     expect(await screen.findByText('Saved just now')).toBeTruthy()
+    expect(server.calls(SAVE)[0].body).toEqual({
+      name: 'Garden twin',
+      roomType: 'DOUBLE_BED',
+      description: '',
+      sharedOnPartnerSites: true,
+      listedQuantity: 2,
+      maxGuests: 2,
+      nightlyPrice: 12000,
+      currency: 'JPY',
+      amenities: ['FREE_WIFI'],
+      policyId: 'pk-1',
+    })
+    expect(server.sent.some((s) => s.call.endsWith('/photos'))).toBe(false)
+  })
+
+  it('says the other changes are saved when only the photos failed', async () => {
+    const { server } = open()
+    server.answer(PHOTOS, new Failure(503))
+    await screen.findByLabelText(/Room name/)
+    press('Move photo 2 earlier')
+    await renameAndSave()
+    expect(await screen.findByText(/^Your other changes are saved, but the photos/)).toBeTruthy()
+  })
+
+  it.each([
+    [
+      'Policy is unavailable.',
+      /^Package/,
+      'This package has ended. Choose another one, or no discount.',
+    ],
+    [
+      'Update daily availability before reducing quantity.',
+      /Number of rooms/,
+      'On some coming days more rooms than this are open for booking.',
+    ],
+  ])('puts “%s” under its field in our words', async (message, label, shown) => {
+    const { server } = open()
+    server.answer(SAVE, new Failure(409, { message }))
+    await screen.findByLabelText(/Room name/)
+    await renameAndSave()
+    expect(await screen.findByText(shown)).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(label)))
+    expect(screen.queryByText(message)).toBeNull()
+    type(/Room name/, 'Garden suite')
+    expect(screen.queryByText(shown)).toBeNull()
+  })
+
+  it('keeps the room’s package in the list when the packages can’t be loaded', async () => {
+    const { server } = open(undefined, { 'GET /discount-packages': new Failure(503) })
+    const select = (await screen.findByLabelText(/^Package/)) as HTMLSelectElement
+    expect(select.selectedOptions[0].textContent).toBe('Current package')
+    await renameAndSave()
+    await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
+    expect(server.calls(SAVE)[0].body).toMatchObject({ policyId: 'pk-1' })
   })
 
   it('says the save failed next to the button, and keeps what was typed', async () => {
@@ -175,10 +233,9 @@ describe('W-05 save', () => {
 
   it('moves a new room to its own address after adding it, without asking to discard', async () => {
     const { server, router } = open('/branches/br-1/rooms/new')
-    const added = { ...room, id: 'rm-9', name: 'Bunk room', photos: [] }
-    server.answer('POST /branches/br-1/rooms', added)
-    server.answer('PUT /branches/br-1/rooms/rm-9', added)
-    server.answer('GET /branches/br-1/rooms/rm-9', added)
+    const added = { ...room, roomId: 'rm-9', name: 'Bunk room', images: [] }
+    server.answer(ADD, added)
+    server.answer('GET /catalogue/JP/rooms/rm-9', added)
     await screen.findByLabelText(/Room name/)
     type(/Room name/, 'Bunk room')
     type(/Guests per room/, '4')
@@ -190,6 +247,7 @@ describe('W-05 save', () => {
       expect(router.state.location.pathname).toBe('/branches/br-1/rooms/rm-9/edit'),
     )
     expect(await screen.findByText('Saved just now')).toBeTruthy()
+    expect(server.calls(ADD)[0].body).toMatchObject({ currency: 'JPY', listedQuantity: 3 })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

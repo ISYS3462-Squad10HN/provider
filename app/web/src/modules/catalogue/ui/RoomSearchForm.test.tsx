@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { Failure, OFFLINE, press, renderScreen, signIn, stubServer, type } from '@/test/screen'
+import { market } from '@/test/catalogue'
 import type { SearchResult } from '../services/catalogueService'
 import { ProviderRoomsScreen } from './ProviderRoomsScreen'
 import { RoomSearchScreen } from './RoomSearchScreen'
@@ -29,8 +30,8 @@ const tenma: SearchResult = {
 
 function open(path = base) {
   const server = stubServer({
-    'GET /cities': ({ query }: { query: Record<string, string> }) =>
-      query.country === 'JP' ? [{ id: 'ct-osaka', name: 'Osaka' }] : [],
+    'GET /catalogue/JP/markets': [market('ct-osaka', 'Osaka')],
+    'GET /catalogue/KR/markets': [],
     [SEARCH]: { items: [tenma], nextCursor: null, partial: false },
     'GET /search/providers/prv-tenma': {
       providerId: 'prv-tenma',

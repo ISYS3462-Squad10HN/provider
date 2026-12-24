@@ -3,24 +3,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import type { Room } from '../services/catalogueService'
+import { gardenDouble, kyotoBranch } from '@/test/catalogue'
 import { NewRoomForm, RoomForm } from './RoomForm'
 
-const twinRoom: Room = {
-  id: 'rm-1',
+const twinRoom = {
+  ...gardenDouble,
   branchId: 'br-kyoto',
-  branchName: 'Sakura Stay Kyoto',
   name: 'Japanese-style room',
-  description: 'Tatami floor and futons.',
-  type: 'SINGLE_TWIN_BED',
-  count: 8,
-  maxGuests: 3,
-  nightlyPrice: 15800,
-  currency: 'JPY',
-  amenities: ['FREE_WIFI'],
-  discountPackageId: null,
-  onPartnerSites: false,
-  photos: [],
+  roomType: 'SINGLE_TWIN_BED',
 }
 
 const json = (body: unknown) =>
@@ -35,12 +25,12 @@ function stubServer() {
       const method = init?.method ?? 'GET'
       if (url.includes('/discount-packages')) return json([])
       if (url.includes('/subscriptions/')) return json({ active: false })
-      if (url.endsWith('/branches/br-kyoto'))
-        return json({ id: 'br-kyoto', name: 'Sakura Stay Kyoto', currency: 'JPY' })
+      if (url.endsWith('/JP/branches')) return json([{ ...kyotoBranch, branchId: 'br-kyoto' }])
+      if (url.endsWith('/KR/branches') || url.endsWith('/markets')) return json([])
       if (method === 'PUT') {
         const body = JSON.parse(String(init?.body))
         saved.push(body)
-        return json({ ...twinRoom, ...body, photos: [] })
+        return json({ ...twinRoom, ...body })
       }
       return json(twinRoom)
     }),
@@ -99,7 +89,7 @@ describe('W-05 bed type: single and twin are one type, as in the CP–PP contrac
     await waitFor(() => expect(saved).toHaveLength(1))
     expect(saved[0]).toMatchObject({
       name: 'Japanese-style room with garden',
-      type: 'SINGLE_TWIN_BED',
+      roomType: 'SINGLE_TWIN_BED',
     })
   })
 
@@ -113,7 +103,7 @@ describe('W-05 bed type: single and twin are one type, as in the CP–PP contrac
     })
 
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(saved[0]).toMatchObject({ type: 'BUNK_BED' })
+    expect(saved[0]).toMatchObject({ roomType: 'BUNK_BED' })
   })
 
   it('offers the three contract types for a new room', async () => {

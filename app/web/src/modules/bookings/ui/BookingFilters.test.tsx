@@ -39,10 +39,8 @@ function open(path: string, items: Booking[] = [booking]) {
   const server = stubServer({
     [LIST]: { items, nextCursor: null },
     'GET /bookings/counts': { PENDING: 1, CONFIRMED: 4, CANCELLED: 0, ARCHIVED: 0 },
-    'GET /branches': [
-      { id: 'br-1', name: 'Kyoto Gion' },
-      { id: 'br-2', name: 'Osaka Namba' },
-    ],
+    'GET /catalogue/JP/branches': [{ branchId: 'br-1', name: 'Kyoto Gion' }],
+    'GET /catalogue/KR/branches': [{ branchId: 'br-2', name: 'Osaka Namba' }],
     'GET /bookings/bk-0001-aiko': booking,
   })
   const { router } = renderScreen(

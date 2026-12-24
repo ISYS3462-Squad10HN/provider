@@ -13,6 +13,7 @@ npm install
 npm run dev               # http://localhost:5173, /api goes to the gateway
 npm run dev:mock          # http://localhost:5173, a sample backend in the browser answers /api (no gateway)
 npm run dev:live          # sign-in and profile from the account service on localhost:8081, sample backend for the rest
+npm run dev:live-catalogue # the same, plus branches and rooms from the catalogue service on localhost:8082
 ```
 
 Sample backend (`dev:mock`): sign in with `reception@sakurastay.jp` / `sakura-demo`. Data resets on reload, except
@@ -110,7 +111,7 @@ src/
 |---|---|---|
 | `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/countries`, Google sign-in address, `/auth/sso/exchange`, `/auth/sso/register` | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 429 too many requests, 5xx unavailable. Email, phone and password rules (PP-REG-M01 to M03) in `ui/rules.ts` with tests; `PasswordRules` checklist |
 | `bookings` | `/bookings` (paged, by tab, search, branch), counts, approve, cancel, archive | Payment states: held, paid to you, refund pending / failed / refunded |
-| `catalogue` | `/branches`, `/cities`, rooms (paged), archive, archived rooms, photos, `/search/rooms`, `/search/providers/:id` | Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
+| `catalogue` | `/catalogue/{JP,KR}/…`: branches, cities (`markets`), rooms, archived rooms; photos (sample only, #131); `/search/rooms`, `/search/providers/:id` | The service keeps the countries apart: lists ask both and are joined, a branch's country is looked up from them. A branch's room numbers and cover come from its room list. Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
 | `discounts` | `/discount-packages` (paged; active list), one, create, update, end, room choices | One package per room; the room form takes active packages from here |
 | `subscription` | `/subscriptions/partner-network`, payments, checkout, checkout result | Renewal reminder from 30 days before the end; renewing adds a year after the current end |
 | `profile` | `/providers/me` (get, save), logo (upload, remove), country (moves the account's shard), password | One Save for fields, logo and country (a country change asks first, then moves the account); password is a dialog of its own; The email can't be changed; Google accounts have no password. Shows the Partner network summary from `subscription` |

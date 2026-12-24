@@ -21,8 +21,8 @@ import {
   RoomThumb,
   LoadingText,
 } from '@/shared/ui'
-import { useArchiveRoom, useBranch, useBranchRooms } from '../hooks/useBranches'
-import type { RoomSummary } from '../services/catalogueService'
+import { useArchiveRoom, useBranch, useBranchRooms, useRoomTotals } from '../hooks/useBranches'
+import type { Room } from '../services/catalogueService'
 import { BranchDialog } from './BranchDialog'
 import styles from './BranchDetailScreen.module.css'
 import { amenities, bedTypeLabel, countries } from './options'
@@ -33,15 +33,16 @@ const amenityLabel = (value: string) => amenities.find((a) => a.value === value)
 export function BranchDetailScreen() {
   const { branchId = '' } = useParams()
   const branch = useBranch(branchId)
-  const rooms = useBranchRooms(branchId)
-  const archive = useArchiveRoom(branchId)
+  const rooms = useBranchRooms(branchId, branch.data?.countryCode)
+  const totals = useRoomTotals(branch.data)
+  const archive = useArchiveRoom()
   const confirm = useConfirmDialog()
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
   const [archived, setArchived] = useState<string | null>(null)
 
   const crumbs = <Breadcrumbs items={[{ label: 'Branches and rooms', to: '/branches' }]} />
-  const roomPath = (room: RoomSummary) =>
+  const roomPath = (room: Room) =>
     `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(room.id)}/edit`
   const newRoomPath = `/branches/${encodeURIComponent(branchId)}/rooms/new`
 
@@ -74,28 +75,29 @@ export function BranchDetailScreen() {
 
   const b = branch.data
   const country = countries.find((c) => c.code === b.countryCode)?.name
-  const someShared = b.sharedRoomTypes > 0
+  // Not known while the rooms load, or when they can't be loaded: then nothing is claimed about them.
+  const { roomTypes = 0, sharedRoomTypes = 0 } = totals.data ?? {}
+  const someShared = sharedRoomTypes > 0
   const sharedLine =
-    b.roomTypes === 0
+    roomTypes === 0
       ? null
-      : b.sharedRoomTypes === b.roomTypes
-        ? `All ${plural(b.roomTypes, 'room')} shared on partner sites`
+      : sharedRoomTypes === roomTypes
+        ? `All ${plural(roomTypes, 'room')} shared on partner sites`
         : someShared
-          ? `${b.sharedRoomTypes} of ${plural(b.roomTypes, 'room')} shared on partner sites`
+          ? `${sharedRoomTypes} of ${plural(roomTypes, 'room')} shared on partner sites`
           : 'No rooms shared on partner sites'
 
-  const askArchive = (room: RoomSummary) => {
+  const sayPending = (room: Room) =>
+    confirm.open({
+      title: `${room.name} has pending bookings`,
+      message: 'Approve or cancel them first, then archive the room.',
+      confirmLabel: 'Go to bookings',
+      cancelLabel: 'Close',
+      onConfirm: () => navigate(`/bookings?branch=${encodeURIComponent(branchId)}`),
+    })
+
+  const askArchive = (room: Room) => {
     setArchived(null)
-    if (room.pendingBookings) {
-      confirm.open({
-        title: `${room.name} has ${plural(room.pendingBookings, 'pending booking')}`,
-        message: `Approve or cancel ${room.pendingBookings === 1 ? 'it' : 'them'} first, then archive the room.`,
-        confirmLabel: 'Go to bookings',
-        cancelLabel: 'Close',
-        onConfirm: () => navigate(`/bookings?branch=${encodeURIComponent(branchId)}`),
-      })
-      return
-    }
     confirm.open({
       title: `Archive ${room.name}?`,
       message:
@@ -104,19 +106,21 @@ export function BranchDetailScreen() {
       cancelLabel: 'Keep room',
       danger: true,
       onConfirm: async () => {
-        await archive(room.id)
-        setArchived(room.name)
+        const result = await archive(b.countryCode, room.id)
+        if (result === 'ARCHIVED') setArchived(room.name)
+        // Once this question has closed: the dialog shows one at a time.
+        else setTimeout(() => sayPending(room))
       },
     })
   }
 
-  const columns: Column<RoomSummary>[] = [
+  const columns: Column<Room>[] = [
     {
       id: 'room',
       header: 'Room',
       cell: (r) => (
         <span className={styles.roomCell}>
-          <RoomThumb url={r.coverPhotoUrl} />
+          <RoomThumb url={r.photos[0]?.url ?? null} />
           <span>
             <Link className={styles.roomName} to={roomPath(r)}>
               {r.name}
@@ -147,7 +151,7 @@ export function BranchDetailScreen() {
       id: 'discount',
       header: 'Premium discount',
       hideOnPhone: true,
-      cell: (r) => r.discountPackageName ?? <span className={styles.none}>None</span>,
+      cell: (r) => rooms.packageName(r) ?? <span className={styles.none}>None</span>,
     },
     {
       id: 'count',
@@ -202,7 +206,7 @@ export function BranchDetailScreen() {
               Edit branch
             </Button>
             {/* With no rooms, the empty state below carries the button instead. */}
-            {b.roomTypes ? (
+            {roomTypes || totals.isLoadingError ? (
               <Link className={buttonClassName('primary')} to={newRoomPath}>
                 <PlusIcon />
                 Add room
