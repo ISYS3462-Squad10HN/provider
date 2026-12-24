@@ -130,3 +130,74 @@ describe('provider registration and activation fixture', () => {
     expect(screen.getByRole('link', { name: 'Back to registration' })).toBeTruthy()
   })
 })
+
+describe('Account REST registration contract', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('sends both passwords to Account and shows check-email feedback without a preview link', async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url === '/api/auth/countries') return Response.json([{ code: 'KR', name: 'South Korea' }])
+      return Response.json({ status: 'ACTIVATION_REQUIRED' })
+    })
+    vi.stubGlobal('fetch', fetch)
+    renderFlow()
+    await fillForm()
+    submitRegistration()
+
+    await screen.findByRole('heading', { name: 'Check your email' })
+    expect(screen.queryByRole('link', { name: 'Open sample activation link' })).toBeNull()
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/auth/register/local',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          companyName: 'Sample Stay',
+          address: '1 Sample Street',
+          countryCode: 'KR',
+          email: 'desk@sample.jp',
+          phone: '+819012345678',
+          password: 'Sample1!',
+          repeatPassword: 'Sample1!',
+        }),
+      }),
+    )
+  })
+
+  it('offers to request a new activation link after Account rejects the old one', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          { detail: 'Invalid credentials' },
+          {
+            status: 401,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ status: 'ACTIVATION_EMAIL_SENT' }))
+    vi.stubGlobal('fetch', fetch)
+    renderFlow('/activate?token=expired')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Activate account' }))
+    await screen.findByText('This activation link is invalid or has expired.')
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      '/api/auth/activate',
+      expect.objectContaining({ method: 'POST', body: '{"activationToken":"expired"}' }),
+    )
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'desk@sample.jp' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Request a new activation link' }))
+    await screen.findByText(/a new link has been requested/)
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      '/api/auth/activation/resend',
+      expect.objectContaining({ method: 'POST', body: '{"email":"desk@sample.jp"}' }),
+    )
+  })
+})

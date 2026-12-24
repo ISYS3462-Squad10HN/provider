@@ -29,5 +29,7 @@ export const registrationService = {
   countries: () => httpClient.get<RegistrationCountry[]>(urls.auth.countries),
   register: (request: RegistrationRequest) =>
     httpClient.post<RegistrationReceipt>(urls.auth.register, request),
-  activate: (activationToken: string) => httpClient.post<void>(urls.auth.activation, { activationToken }),
+  resend: (email: string) => httpClient.post<unknown>(urls.auth.resendActivation, { email }),
+  activate: (activationToken: string) =>
+    httpClient.post<void>(urls.auth.activation, { activationToken }),
 }

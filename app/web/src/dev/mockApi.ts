@@ -1473,6 +1473,9 @@ function createRegistrationRoutes() {
       pendingActivations.set(previewToken, Date.now() + activationValidityMs)
       return new Reply(200, { status: 'ACTIVATION_REQUIRED', previewToken })
     }
+    if (method === 'POST' && path === urls.auth.resendActivation) {
+      return new Reply(200, { status: 'ACTIVATION_EMAIL_SENT' })
+    }
     if (method === 'POST' && path === urls.auth.activation) {
       const { activationToken: token } = body as { activationToken: string }
       if (token === 'expired-sample') return new Reply(410, { message: 'Activation link expired' })

@@ -8,7 +8,7 @@ export const urls = {
     logout: '/auth/logout',
     register: '/auth/register/local',
     activation: '/auth/activate',
-    countries: '/auth/countries',
+    resendActivation: '/auth/activation/resend',
     google: '/auth/oauth2/google',
     // Country of residence list (PP-REG-S04); the account service serves it (PR #89).
     countries: '/auth/countries',
