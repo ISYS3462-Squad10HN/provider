@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { urls } from '@/shared/config/urls'
 import { HttpError } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { rememberReturn } from '../returnTo'
 import { authService, type SsoExchange } from '../services/authService'
 import { CompleteSignUpForm } from './CompleteSignUpForm'
 import { GoogleCallback } from './GoogleCallback'
@@ -24,6 +26,11 @@ const newProvider = (email: string | null): SsoExchange => ({
   ],
 })
 
+function ReturnPage() {
+  const location = useLocation()
+  return <p>back at {location.pathname + location.search}</p>
+}
+
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -33,6 +40,7 @@ function renderAt(path: string) {
           <Route path="/auth/callback" element={<GoogleCallback />} />
           <Route path="/register/complete" element={<CompleteSignUpForm />} />
           <Route path="/bookings" element={<p>bookings page</p>} />
+          <Route path="/subscription/return" element={<ReturnPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -80,12 +88,47 @@ describe('Google callback', () => {
     })
   })
 
+  it('comes back to the full address the person was signing in from (PR #94 case, through Google)', async () => {
+    rememberReturn('/subscription/return?session_id=cs_1')
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue({
+      status: 'AUTHENTICATED',
+      tokens: { accessToken: 'jwe-1' },
+    })
+    renderAt('/auth/callback?ticket=t-0')
+    expect(await screen.findByText('back at /subscription/return?session_id=cs_1')).toBeTruthy()
+    expect(sessionStorage.getItem('sign-in-return')).toBeNull()
+  })
+
+  it('never follows an address outside the app', async () => {
+    sessionStorage.setItem('sign-in-return', '//evil.example/x')
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue({
+      status: 'AUTHENTICATED',
+      tokens: { accessToken: 'jwe-1' },
+    })
+    renderAt('/auth/callback?ticket=t-0')
+    expect(await screen.findByText('bookings page')).toBeTruthy()
+  })
+
   it('sends a new provider to F-05', async () => {
     vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
     renderAt('/auth/callback?ticket=t-1')
     expect(
       await screen.findByRole('heading', { name: 'Finish setting up your account' }),
     ).toBeTruthy()
+  })
+
+  it.each([
+    ['rate-limited', new HttpError(429, null)],
+    ['unreachable', new TypeError('Failed to fetch')],
+  ])('offers Try again, not a new link, when "who am I" is %s', async (_, error) => {
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue({
+      status: 'AUTHENTICATED',
+      tokens: { accessToken: 'jwe-1' },
+    })
+    vi.mocked(authService.me).mockRejectedValueOnce(error)
+    renderAt('/auth/callback?ticket=t-0')
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('bookings page')).toBeTruthy()
   })
 
   it('offers Google again when the ticket is old or used', async () => {
@@ -185,5 +228,87 @@ describe('F-05 finish Google sign-up', () => {
     expect(
       await screen.findByRole('heading', { name: 'This sign-in link doesn’t work any more' }),
     ).toBeTruthy()
+  })
+})
+
+describe('Google sign-in and sign-up when the first token is refused', () => {
+  const me = { id: 'p-9', email: 'aiko.tanaka@gmail.com', companyName: 'Tanaka Inn' }
+  /** The tokens "who am I" was asked with, and how many refreshes it took. */
+  let asked: string[]
+  let refreshes: number
+  let outages: number
+
+  // An account service that refuses the first token (jwe-1) and accepts the refreshed one (jwe-2).
+  beforeEach(() => {
+    vi.mocked(authService.me).mockRestore()
+    asked = []
+    refreshes = 0
+    outages = 0
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        const body = init.body ? (JSON.parse(String(init.body)) as { ticket?: string }) : {}
+        if (url.endsWith(urls.auth.ssoExchange))
+          return json(
+            body.ticket === 't-new'
+              ? { ...newProvider(me.email), ticket: 't-new' }
+              : { status: 'AUTHENTICATED', tokens: { accessToken: 'jwe-1' } },
+          )
+        if (url.endsWith(urls.auth.ssoRegister)) return json({ accessToken: 'jwe-1' })
+        if (url.endsWith(urls.auth.refresh)) {
+          refreshes += 1
+          return json({ accessToken: 'jwe-2' })
+        }
+        if (!url.endsWith(urls.profile.me)) throw new Error(`Unexpected request: ${url}`)
+        const token = new Headers(init.headers).get('Authorization') ?? 'none'
+        asked.push(token)
+        if (token !== 'Bearer jwe-2') return json({}, 401)
+        if (outages > 0) {
+          outages -= 1
+          return json({}, 503)
+        }
+        return json(me)
+      }),
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const flows: [string, () => Promise<void>][] = [
+    [
+      'sign-in',
+      async () => {
+        renderAt('/auth/callback?ticket=t-0')
+      },
+    ],
+    [
+      'sign-up',
+      async () => {
+        renderAt('/register/complete?ticket=t-new')
+        await fillIn()
+        fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+      },
+    ],
+  ]
+
+  it.each(flows)('%s keeps the token that loaded the profile', async (_, start) => {
+    await start()
+    expect(await screen.findByText('bookings page')).toBeTruthy()
+    expect(asked).toEqual(['Bearer jwe-1', 'Bearer jwe-2'])
+    expect(useSessionStore.getState()).toMatchObject({ accessToken: 'jwe-2', provider: me })
+  })
+
+  it.each(flows)('%s tries again with the refreshed token, not the first one', async (_, start) => {
+    outages = 1
+    await start()
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('bookings page')).toBeTruthy()
+    expect(asked).toEqual(['Bearer jwe-1', 'Bearer jwe-2', 'Bearer jwe-2'])
+    expect(refreshes).toBe(1)
+    expect(useSessionStore.getState()).toMatchObject({ accessToken: 'jwe-2', provider: me })
   })
 })
