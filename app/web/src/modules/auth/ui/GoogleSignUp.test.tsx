@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { urls } from '@/shared/config/urls'
 import { HttpError } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { errorIsAtTheButtons } from '@/test/screen'
 import { rememberReturn } from '../returnTo'
 import { authService, type SsoExchange } from '../services/authService'
 import { CompleteSignUpForm } from './CompleteSignUpForm'
@@ -221,6 +222,7 @@ describe('F-05 finish Google sign-up', () => {
     expect(
       await screen.findByText(/Another account already uses this phone number or email/),
     ).toBeTruthy()
+    expect(errorIsAtTheButtons(/Another account already uses/, 'Save and continue')).toBe(true)
     expect((screen.getByLabelText(/Company name/) as HTMLInputElement).value).toBe('Tanaka Inn')
   })
 

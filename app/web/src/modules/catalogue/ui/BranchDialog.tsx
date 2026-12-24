@@ -153,7 +153,6 @@ function BranchFields({
     <form id={formId} ref={formRef} className={styles.form} onSubmit={onSubmit} noValidate>
       <h2 id="branch-dialog-title">{branch ? 'Edit branch' : 'Add a branch'}</h2>
       <p className={styles.note}>Fields marked * are required.</p>
-      {saveError ? <Alert tone="error">{saveError}</Alert> : null}
 
       <TextField
         label="Branch name"
@@ -220,6 +219,7 @@ function BranchFields({
         required
       />
 
+      {saveError ? <Alert tone="error">{saveError}</Alert> : null}
       <div className="dialog__actions">
         <Button variant="ghost" type="button" onClick={close} disabled={saving}>
           Cancel

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import {
   dialog,
+  errorIsAtTheButtons,
   Failure,
   OFFLINE,
   press,
@@ -157,6 +158,7 @@ describe('D-07 add a branch', () => {
     type(/^Address/, '2-14-7 Namba')
     press('Add branch', await dialog('Add a branch'))
     expect(await screen.findByText(message)).toBeTruthy()
+    expect(errorIsAtTheButtons(message, 'Add branch')).toBe(true)
     expect(field(/Branch name/).value).toBe('Osaka Namba')
   })
 

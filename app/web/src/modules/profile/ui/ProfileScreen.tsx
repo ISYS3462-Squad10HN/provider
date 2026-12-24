@@ -293,8 +293,6 @@ function ProfileForm({ profile }: { profile: Profile }) {
       <PageHeader title="Profile" description={DESCRIPTION} />
 
       <form ref={formRef} className={styles.form} onSubmit={onSubmit} noValidate>
-        {saveError ? <Alert tone="error">{saveError}</Alert> : null}
-
         <section className={styles.section} aria-labelledby="profile-business">
           <h2 id="profile-business">Business</h2>
           <p className={styles.hint}>Fields marked * are required.</p>
@@ -471,6 +469,12 @@ function ProfileForm({ profile }: { profile: Profile }) {
         </section>
 
         <div className={styles.saveBar}>
+          {/* Next to the button that was pressed, so it is seen wherever the page is scrolled. */}
+          {saveError ? (
+            <div className={styles.saveError}>
+              <Alert tone="error">{saveError}</Alert>
+            </div>
+          ) : null}
           <div className={styles.saveInner}>
             {dirty ? (
               // Underlined Cancel, the same in every form (Minh, 13 Dec).

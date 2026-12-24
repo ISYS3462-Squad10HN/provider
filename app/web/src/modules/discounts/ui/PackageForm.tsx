@@ -84,7 +84,6 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
         Fields marked * are required.
         {pkg ? ' Changes apply to new bookings; bookings already made keep their price.' : ''}
       </p>
-      {saveError ? <Alert tone="error">{saveError}</Alert> : null}
 
       <TextField
         label="Package name"
@@ -139,6 +138,7 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
       )}
 
       <SidePanelActions>
+        {saveError ? <Alert tone="error">{saveError}</Alert> : null}
         <Button variant="ghost" type="button" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>

@@ -193,8 +193,6 @@ function Form({
           <p>You signed in with Google. We need a few details Google doesn’t share.</p>
         </div>
 
-        {problem ? <Alert tone="error">{problem}</Alert> : null}
-
         {askEmail ? (
           <TextField
             label="Email"
@@ -289,6 +287,7 @@ function Form({
           />
         </fieldset>
 
+        {problem ? <Alert tone="error">{problem}</Alert> : null}
         <Button type="submit" variant="accent" busy={complete.isPending}>
           Save and continue
         </Button>

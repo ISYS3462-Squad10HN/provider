@@ -262,8 +262,6 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
       />
 
       <form id="room-form" ref={formRef} className={styles.form} onSubmit={onSubmit} noValidate>
-        {saveError ? <Alert tone="error">{saveError}</Alert> : null}
-
         <section className={styles.section} aria-labelledby="room-details">
           <h2 id="room-details">Details</h2>
           <p className={styles.hint}>Fields marked * are required.</p>
@@ -388,6 +386,12 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
         </section>
 
         <div className={styles.saveBar}>
+          {/* Next to the button that was pressed, so it is seen wherever the page is scrolled. */}
+          {saveError ? (
+            <div className={styles.saveError}>
+              <Alert tone="error">{saveError}</Alert>
+            </div>
+          ) : null}
           <div className={styles.saveInner}>
             {/* Underlined Cancel, the same in every form (Minh, 13 Dec). */}
             <Link to={branchPath} className={buttonClassName('ghost')}>

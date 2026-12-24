@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import {
   dialog,
+  errorIsAtTheButtons,
   Failure,
   OFFLINE,
   press,
@@ -108,6 +109,7 @@ describe('W-09 save', () => {
     type(/Company name/, 'Sakura Stay Namba')
     press('Save changes')
     expect(await screen.findByText('Invalid request')).toBeTruthy()
+    expect(errorIsAtTheButtons('Invalid request', 'Save changes')).toBe(true)
   })
 
   it('sends only what the service lets a provider change, with the phone as one number', async () => {
@@ -353,6 +355,7 @@ describe('D-08 change password', () => {
     fill('Old-pass1', 'New-pass1')
     press('Change password', form)
     expect(await within(form).findByText(/Try again in a moment/)).toBeTruthy()
+    expect(errorIsAtTheButtons(/Try again in a moment/, 'Change password')).toBe(true)
     expect(within(form).queryByText('That isn’t your current password.')).toBeNull()
   })
 })
