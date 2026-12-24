@@ -12,6 +12,9 @@ spring:
       host: ${ACCOUNT_REDIS_HOST:localhost}
       port: ${ACCOUNT_REDIS_PORT:6379}
       password: ${ACCOUNT_REDIS_PASSWORD:}
+      # Without these a request waits 60 seconds when Redis is down (PP-LOGIN-U06: fail fast).
+      timeout: ${ACCOUNT_REDIS_TIMEOUT:2s}
+      connect-timeout: ${ACCOUNT_REDIS_TIMEOUT:2s}
   session:
     store-type: redis
     timeout: 30m
