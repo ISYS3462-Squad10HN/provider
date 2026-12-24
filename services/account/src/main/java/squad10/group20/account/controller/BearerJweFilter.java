@@ -7,11 +7,14 @@ import squad10.group20.account.service.InvalidCredentialsException;
 import java.io.IOException;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -21,9 +24,13 @@ import jakarta.servlet.http.HttpServletResponse;
 @Component
 public class BearerJweFilter extends OncePerRequestFilter {
 	private final AccessTokenService accessTokens;
+	private final HandlerExceptionResolver errors;
 
-	public BearerJweFilter(AccessTokenService accessTokens) {
+	public BearerJweFilter(
+			AccessTokenService accessTokens,
+			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
 		this.accessTokens = accessTokens;
+		this.errors = errors;
 	}
 
 	@Override
@@ -48,6 +55,13 @@ public class BearerJweFilter extends OncePerRequestFilter {
 			} catch (InvalidCredentialsException exception) {
 				SecurityContextHolder.clearContext();
 				response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+				return;
+			} catch (DataAccessException exception) {
+				// The revocation list can't be read: 503 from AccountExceptionHandler, which filters don't reach by themselves.
+				SecurityContextHolder.clearContext();
+				if (errors.resolveException(request, response, null, exception) == null) {
+					throw exception;
+				}
 				return;
 			}
 		}

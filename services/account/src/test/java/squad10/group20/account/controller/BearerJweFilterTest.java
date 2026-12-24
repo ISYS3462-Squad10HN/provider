@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import squad10.group20.account.service.AccessTokenService;
 
@@ -15,7 +16,8 @@ class BearerJweFilterTest {
 	@Test
 	void letsLogoutValidateItsOwnRefreshAndAccessCredentials() throws Exception {
 		AccessTokenService accessTokens = Mockito.mock(AccessTokenService.class);
-		BearerJweFilter filter = new BearerJweFilter(accessTokens);
+		BearerJweFilter filter = new BearerJweFilter(
+				accessTokens, Mockito.mock(HandlerExceptionResolver.class));
 		MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/logout");
 		request.setServletPath("/api/auth/logout");
 		request.addHeader("Authorization", "Bearer expired-token");
