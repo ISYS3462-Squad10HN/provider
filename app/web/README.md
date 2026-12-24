@@ -46,6 +46,26 @@ On Windows, if Git checks files out with CRLF line ends, `format:check` lists ev
 Design reference: `/dev/tokens` (development builds only) shows every colour with its contrast, type, control
 sizes, buttons by job, status marks, icons, fields, notices, full-page messages, empty states and shared parts.
 
+## Container
+
+The image builds the app and serves it with nginx, which also forwards `/api` and the Google sign-in addresses to the
+gateway. The gateway's address is read when the container starts, so one image fits every machine.
+
+```bash
+docker build -t provider-web app/web        # from the repository root
+docker run -p 8088:8080 -e GATEWAY_URL=http://192.168.1.14:8080 provider-web      # http://localhost:8088
+```
+
+- `GATEWAY_URL` has no slash at the end. Use an IP address or a DNS name: nginx doesn't read `/etc/hosts`, so Docker's
+  `extra_hosts` names don't work.
+- The HTTPS ingress in front must set `X-Forwarded-Proto` itself and keep the `Host` header. The account service builds
+  Google's return address from them, and its refresh cookie needs HTTPS (browsers also accept it on `localhost`).
+- `ACCOUNT_FRONTEND_ORIGIN` and `ACCOUNT_FRONTEND_CALLBACK` in the account service must use the address people open.
+- Files in `/assets` have a hash in their name and are cached for a year; every other address is checked on each visit.
+
+`node docker/check-image.mjs` (in `app/web`) runs the image next to a stand-in gateway and checks all of this. CI does
+the same on every change.
+
 ## How a request travels
 
 ```

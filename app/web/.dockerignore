@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+*.log
+# Local settings must not end up in the image
+.env
+.env.local
+.env.*.local
+Dockerfile
+.dockerignore
+README.md
+docker/check-image.mjs

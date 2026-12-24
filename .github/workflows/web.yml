@@ -1,4 +1,5 @@
-# Checks the frontend (app/web) on every change to it: types, lint, formatting, unit tests, production build.
+# Checks the frontend (app/web) on every change to it: types, lint, formatting, unit tests, production build,
+# and the Docker image.
 name: Web frontend
 
 on:
@@ -49,3 +50,14 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build -t provider-web app/web
+
+      - name: Check the running image
+        run: node app/web/docker/check-image.mjs
