@@ -13,17 +13,20 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class RedisLoginSecurityRepository implements LoginSecurityRepository {
-	private static final String FAILURE_PREFIX = "account:login-failures:";
+	private static final String FAILURE_PREFIX = "account:login-failure-times:";
 	private static final String LOCK_PREFIX = "account:login-lock:";
 	private static final String ACCESS_PREFIX = "account:revoked-access:";
 	private static final String ACTIVATION_RESEND_PREFIX = "account:activation-resend:";
+	// Keeps the times of the last five failures, so any five within the window lock the account (PP-LOGIN-M02).
 	private static final DefaultRedisScript<Long> FAILURE_SCRIPT = new DefaultRedisScript<>("""
-			local count = redis.call('INCR', KEYS[1])
-			if count == 1 then
-			  redis.call('EXPIRE', KEYS[1], ARGV[1])
-			end
-			if count >= 5 then
-			  redis.call('SET', KEYS[2], '1', 'EX', ARGV[2])
+			local time = redis.call('TIME')
+			local now = time[1] * 1000 + math.floor(time[2] / 1000)
+			redis.call('LPUSH', KEYS[1], now)
+			redis.call('LTRIM', KEYS[1], 0, 4)
+			redis.call('PEXPIRE', KEYS[1], ARGV[1])
+			local fifthLast = redis.call('LINDEX', KEYS[1], 4)
+			if fifthLast and now - fifthLast <= tonumber(ARGV[1]) then
+			  redis.call('SET', KEYS[2], '1', 'PX', ARGV[2])
 			  redis.call('DEL', KEYS[1])
 			  return 1
 			end
@@ -56,8 +59,8 @@ public class RedisLoginSecurityRepository implements LoginSecurityRepository {
 	public boolean recordFailure(String providerId, Duration attemptWindow, Duration lockDuration) {
 		Long locked = redis.execute(FAILURE_SCRIPT,
 				List.of(FAILURE_PREFIX + providerId, LOCK_PREFIX + providerId),
-				Long.toString(attemptWindow.getSeconds()),
-				Long.toString(lockDuration.getSeconds()));
+				Long.toString(attemptWindow.toMillis()),
+				Long.toString(lockDuration.toMillis()));
 		return Long.valueOf(1).equals(locked);
 	}
 
