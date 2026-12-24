@@ -1743,7 +1743,10 @@ export function installMockApi() {
       ? new Response(null, { status: reply.status })
       : new Response(JSON.stringify(reply.body), {
           status: reply.status,
-          headers: { 'Content-Type': 'application/json' },
+          // Errors with Spring's own type, as the real services send them.
+          headers: {
+            'Content-Type': reply.status >= 400 ? 'application/problem+json' : 'application/json',
+          },
         })
   }
 }
