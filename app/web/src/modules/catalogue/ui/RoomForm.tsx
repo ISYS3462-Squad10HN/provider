@@ -88,7 +88,7 @@ export function RoomForm() {
 export function NewRoomForm() {
   const { branchId = '' } = useParams()
   const branch = useBranch(branchId)
-  const { packages, partnerNetworkActive } = useRoomOptions()
+  const { packages, partnerNetworkActive } = useRoomOptions(branch.data?.countryCode)
 
   if (branch.isPending) return <Loading title="New room" what="branch" />
   if (branch.isLoadingError)
@@ -125,7 +125,8 @@ interface RoomFieldsProps {
   room: Room
   /** An empty form that adds the room on Save. */
   isNew?: boolean
-  packages: { id: string; name: string }[]
+  /** Ended ones too: a room may still have one. */
+  packages: { id: string; name: string; status: 'ACTIVE' | 'ENDED' }[]
   /** Undefined while it isn't known. */
   partnerNetworkActive: boolean | undefined
   /** When the last save happened, if it was on the page before this one. */
@@ -382,11 +383,13 @@ function RoomFields({
             {packageId && !packages.some((p) => p.id === packageId) ? (
               <option value={packageId}>Current package</option>
             ) : null}
-            {packages.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            {packages
+              .filter((p) => p.status === 'ACTIVE' || p.id === room.discountPackageId)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.status === 'ACTIVE' ? p.name : `${p.name} (ended, no discount)`}
+                </option>
+              ))}
           </SelectField>
         </section>
 

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { usePendingCount } from '@/modules/bookings'
+import { countryName } from '@/shared/config/countries'
 import { plural } from '@/shared/format'
 import {
   Alert,
@@ -16,9 +17,6 @@ import { useBranchList, useRoomTotals } from '../hooks/useBranches'
 import type { Branch } from '../services/catalogueService'
 import { BranchDialog } from './BranchDialog'
 import styles from './BranchesScreen.module.css'
-import { countries } from './options'
-
-const countryName = (code: Branch['countryCode']) => countries.find((c) => c.code === code)?.name
 
 /** One branch. Its rooms and waiting bookings load on their own, so the names are there at once. */
 function BranchTile({ branch: b }: { branch: Branch }) {

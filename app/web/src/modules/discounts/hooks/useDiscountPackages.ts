@@ -1,24 +1,91 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { HttpError } from '@/shared/http/httpClient'
+import { useState } from 'react'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
+import type { CountryCode } from '@/shared/config/countries'
+import { BRANCH_COUNTRIES } from '@/shared/config/urls'
+import { HttpError, signedInProviderId, type Page } from '@/shared/http/httpClient'
 import { isTemporary } from '@/shared/http/temporary'
 import {
   discountService,
+  hasEnded,
+  toPackage,
+  toSummary,
+  type BranchRoom,
   type DiscountPackage,
   type PackageInput,
+  type Policy,
+  type RoomChoice,
 } from '../services/discountService'
 
-// Every key starts with 'discounts', so one invalidation refreshes the list, the panel and the room form's choice.
+// Every key starts with 'branches': packages show rooms and rooms show packages, so a change to either refreshes both.
 export const discountKeys = {
-  all: ['discounts'] as const,
-  list: ['discounts', 'list'] as const,
-  active: ['discounts', 'active'] as const,
-  one: (packageId: string) => ['discounts', 'one', packageId] as const,
-  roomChoices: ['discounts', 'room-choices'] as const,
+  everything: ['branches'] as const,
+  policies: (country: CountryCode) => ['branches', 'packages', 'policies', country] as const,
+  rooms: (country: CountryCode) => ['branches', 'packages', 'rooms', country] as const,
+  list: ['branches', 'packages', 'list'] as const,
+  one: (packageId: string) => ['branches', 'packages', 'one', packageId] as const,
+  roomChoices: ['branches', 'packages', 'room-choices'] as const,
 }
 
-/** Rows for W-07's PagedTable: the table loads the pages, this hook only says how. */
+/**
+ * After a change: what is on screen is asked for again. Rooms kept by the room form are dropped, because the form
+ * starts from them and Save would put the old package back.
+ */
+function refresh(client: QueryClient) {
+  client.removeQueries({ queryKey: ['catalogue', 'room'] })
+  void client.invalidateQueries({ queryKey: discountKeys.everything })
+}
+
+const policiesQuery = (country: CountryCode) => ({
+  queryKey: discountKeys.policies(country),
+  queryFn: () => discountService.policies(country),
+})
+
+const roomsQuery = (country: CountryCode) => ({
+  queryKey: discountKeys.rooms(country),
+  queryFn: () => discountService.rooms(country),
+})
+
+/** Both countries' packages and rooms. All or nothing: a missing part would show packages with too few rooms. */
+const loadCountries = (client: QueryClient) =>
+  Promise.all(
+    BRANCH_COUNTRIES.map(async (country) => {
+      const [policies, rooms] = await Promise.all([
+        client.fetchQuery(policiesQuery(country)),
+        client.fetchQuery(roomsQuery(country)),
+      ])
+      return { country, policies, rooms }
+    }),
+  )
+
+/** Active first, newest first within each group. */
+const listOrder = (a: DiscountPackage, b: DiscountPackage) =>
+  a.status === b.status
+    ? Date.parse(b.startedAt) - Date.parse(a.startedAt)
+    : a.status === 'ACTIVE'
+      ? -1
+      : 1
+
+const loadPackages = async (client: QueryClient) =>
+  (await loadCountries(client))
+    .flatMap(({ country, policies, rooms }) => policies.map((p) => toPackage(country, p, rooms)))
+    .sort(listOrder)
+
+/** Rows for W-07's PagedTable. The service sends every package at once: one page. */
 export function usePackageList() {
-  return { queryKey: discountKeys.list, loadPage: discountService.packages }
+  const client = useQueryClient()
+  return {
+    queryKey: discountKeys.list,
+    loadPage: async (): Promise<Page<DiscountPackage>> => ({
+      items: await loadPackages(client),
+      nextCursor: null,
+    }),
+  }
 }
 
 /**
@@ -26,83 +93,219 @@ export function usePackageList() {
  * Reads the list's first page from the same cache as the table, so it costs no extra request.
  */
 export function useHasPackages() {
+  const { queryKey, loadPage } = usePackageList()
   const query = useInfiniteQuery({
-    queryKey: discountKeys.list,
-    queryFn: ({ pageParam }) => discountService.packages(pageParam),
+    queryKey,
+    queryFn: loadPage,
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
   })
   return query.data ? query.data.pages[0].items.length > 0 : undefined
 }
 
-/** One package for the panel. */
+/** One package for the panel. The address doesn't say its country, so it is looked up among all of them. */
 export function usePackage(packageId: string | null) {
+  const client = useQueryClient()
   return useQuery({
     queryKey: discountKeys.one(packageId ?? ''),
-    queryFn: () => discountService.package(packageId!),
+    queryFn: async () => {
+      const found = (await loadPackages(client)).find((p) => p.id === packageId)
+      if (!found) throw new HttpError(404, { message: 'Discount package not found' })
+      return found
+    },
     enabled: Boolean(packageId),
   })
 }
 
-/** The packages a room can use now (room form W-05). */
-export function useActivePackages() {
-  return useQuery({ queryKey: discountKeys.active, queryFn: discountService.activePackages })
+/** The country's packages, ended ones too, without their rooms (room form W-05 and the branch's room list). */
+export function usePackageSummaries(country: CountryCode | undefined) {
+  return useQuery({
+    ...policiesQuery(country ?? 'JP'),
+    enabled: country !== undefined,
+    select: (policies) => policies.map((p) => toSummary(country!, p)),
+  })
 }
 
 /** Every active room with its current package, for the package form's room list. */
 export function useRoomChoices() {
-  return useQuery({ queryKey: discountKeys.roomChoices, queryFn: discountService.roomChoices })
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: discountKeys.roomChoices,
+    queryFn: async (): Promise<RoomChoice[]> =>
+      (await loadCountries(client)).flatMap(({ country, policies, rooms }) =>
+        rooms.map(({ room, branchName }) => {
+          // An ended package gives no discount, so the room counts as having none.
+          const current = policies.find((p) => p.policyId === room.policyId && !hasEnded(p))
+          return {
+            id: room.roomId,
+            countryCode: country,
+            name: room.name,
+            branchName,
+            nightlyPrice: room.nightlyPrice,
+            currency: room.currency,
+            packageId: current?.policyId ?? null,
+            packageName: current?.packageName ?? null,
+          }
+        }),
+      ),
+  })
 }
 
-function saveMessage(error: unknown) {
-  if (error instanceof HttpError) {
-    if (error.status === 409) return 'You already have a package with this name. Use another name.'
-    if (isTemporary(error))
-      return 'The discount service is not responding. Your changes are still here; try again.'
-    return error.message
+/** Why a package wasn't saved, in our words. The catalogue service's own are short and for developers. */
+function refusalMessage(error: unknown) {
+  if (!(error instanceof HttpError))
+    return 'Could not reach the server. Your changes are still here; check your connection and try again.'
+  if (isTemporary(error))
+    return 'The discount service is not responding. Your changes are still here; try again.'
+  if (error.status === 403) return 'This account isn’t allowed to change discount packages.'
+  if (error.status === 404)
+    return 'This package or one of its rooms is no longer there. Close this and look again.'
+  if (error.status === 409)
+    return 'This package has ended, so it can’t be changed. Close this and look again.'
+  // A new provider hasn't chosen a category yet: sign-up doesn't ask for one.
+  if (error.status === 400 && /provider (category|profile) first/i.test(error.message))
+    return 'Your profile isn’t complete yet. Open Profile, choose your category and save, then try again.'
+  return error.message
+}
+
+/** The package itself is on the server, but not every room was moved. */
+class RoomsNotSaved extends Error {
+  constructor(cause: unknown) {
+    super('Rooms not saved', { cause })
   }
-  return 'Could not reach the server. Your changes are still here; check your connection and try again.'
 }
 
-/** Adds a package, or saves one when `packageId` is given. Rooms and bookings lists refresh too. */
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** The name and the discount. What our form doesn't show (description, dates) is sent back as it was. */
+async function savePolicy(input: PackageInput, id: string | undefined, asProvider: string | null) {
+  const { countryCode: country, name, percentage } = input
+  // The service neither refuses a second package with the same name nor a change to an ended one (a change would
+  // start it again), so both are checked here, against what it holds now.
+  const policies = await discountService.policies(country, { asProvider })
+  const current = policies.find((p) => p.policyId === id)
+  if (id && !current) throw new HttpError(404, { message: 'Discount package not found' })
+  if (current && hasEnded(current)) throw new HttpError(409, { message: 'Package has ended' })
+  if (policies.some((p) => p.policyId !== id && !hasEnded(p) && sameName(p.packageName, name)))
+    throw new HttpError(409, { errors: [{ field: 'packageName', message: 'Already used' }] })
+
+  const body = {
+    packageName: name,
+    description: current?.description,
+    discountPercentage: percentage,
+    startsOn: current?.startsOn,
+    endsOn: current?.endsOn,
+    active: true,
+  }
+  if (!current) return discountService.createPolicy(country, body, { asProvider })
+  if (current.packageName === name && current.discountPercentage === percentage) return current
+  return discountService.updatePolicy(country, current.policyId, body, { asProvider })
+}
+
+/**
+ * Gives the package to the chosen rooms and takes it from the others. Starts from what the service holds now, so
+ * trying again only sends the rooms still to change.
+ */
+async function moveRooms(
+  { countryCode: country, roomIds }: PackageInput,
+  policy: Policy,
+  asProvider: string | null,
+) {
+  const rooms: BranchRoom[] = []
+  for (const { room, branchName } of await discountService.rooms(country, { asProvider })) {
+    const chosen = roomIds.includes(room.roomId)
+    const change = chosen !== (room.policyId === policy.policyId)
+    rooms.push({
+      branchName,
+      room: change
+        ? await discountService.setRoomPackage(country, room, chosen ? policy.policyId : null, {
+            asProvider,
+          })
+        : room,
+    })
+  }
+  return rooms
+}
+
+/**
+ * Adds a package, or saves one when `packageId` is given: first the package, then its rooms. When the rooms fail,
+ * `added` is the new package, and Save again continues with it instead of adding a second one.
+ */
 export function useSavePackage(packageId?: string) {
   const queryClient = useQueryClient()
+  const [added, setAdded] = useState<string | undefined>()
   const mutation = useMutation({
-    mutationFn: (input: PackageInput) =>
-      packageId ? discountService.update(packageId, input) : discountService.create(input),
-    onSuccess: (saved: DiscountPackage) => {
-      queryClient.setQueryData(discountKeys.one(saved.id), saved)
-      void queryClient.invalidateQueries({ queryKey: discountKeys.all })
-      // A room's discount shows in the branch room lists.
-      void queryClient.invalidateQueries({ queryKey: ['branches'] })
+    mutationFn: async ({
+      input,
+      providerId,
+    }: {
+      input: PackageInput
+      providerId: string | null
+    }) => {
+      const policy = await savePolicy(input, packageId ?? added, providerId)
+      if (!packageId) setAdded(policy.policyId)
+      try {
+        return toPackage(input.countryCode, policy, await moveRooms(input, policy, providerId))
+      } catch (error) {
+        throw new RoomsNotSaved(error)
+      }
     },
+    onSuccess: (saved, { providerId }) => {
+      if (signedInProviderId() === providerId)
+        queryClient.setQueryData(discountKeys.one(saved.id), saved)
+    },
+    // Also after a failure: part of it may be saved.
+    onSettled: () => refresh(queryClient),
   })
   return {
     save: async (input: PackageInput) => {
       try {
-        return await mutation.mutateAsync(input)
+        return await mutation.mutateAsync({ input, providerId: signedInProviderId() })
       } catch (e) {
-        throw new Error(saveMessage(e))
+        if (e instanceof RoomsNotSaved) {
+          // Say what is already saved, so Save again doesn't look risky.
+          const saved = packageId
+            ? 'The name and discount are saved, but not every room is.'
+            : 'The package is added, but not every room is in it yet.'
+          throw new Error(`${saved} ${refusalMessage(e.cause)}`)
+        }
+        // The HttpError rides along so the form can place field errors; the message is plain words.
+        throw new Error(refusalMessage(e), { cause: e })
       }
     },
     saving: mutation.isPending,
+    /** The package is on the server already, so its country can't change any more. */
+    isAdded: added !== undefined,
   }
 }
 
 /** D-06: ends a package. Throws a plain message the confirm dialog can show. */
 export function useEndPackage() {
   const queryClient = useQueryClient()
-  return async (packageId: string) => {
+  return async ({ id, countryCode }: Pick<DiscountPackage, 'id' | 'countryCode'>) => {
+    const providerId = signedInProviderId()
+    const as = { asProvider: providerId }
     try {
-      const ended = await discountService.end(packageId)
-      queryClient.setQueryData(discountKeys.one(ended.id), ended)
-      void queryClient.invalidateQueries({ queryKey: discountKeys.all })
-      void queryClient.invalidateQueries({ queryKey: ['branches'] })
+      // Ending saves the whole package, so it starts from what the service holds now.
+      const current = (await discountService.policies(countryCode, as)).find(
+        (p) => p.policyId === id,
+      )
+      if (!current || hasEnded(current)) throw new HttpError(409, { message: 'Package has ended' })
+      const { packageName, description, discountPercentage, startsOn, endsOn } = current
+      const body = { packageName, description, discountPercentage, startsOn, endsOn, active: false }
+      const ended = toPackage(
+        countryCode,
+        await discountService.updatePolicy(countryCode, id, body, as),
+        [],
+      )
+      if (signedInProviderId() === providerId) queryClient.setQueryData(discountKeys.one(id), ended)
       return ended
     } catch (e) {
       if (e instanceof HttpError && e.status === 409)
         throw new Error('This package has already ended. Close this and look again.')
-      throw new Error('Couldn’t end the package. Nothing changed; try again.')
+      throw new Error('Couldn’t end the package. Try again.')
+    } finally {
+      refresh(queryClient)
     }
   }
 }

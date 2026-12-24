@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { PagedTable, type Column } from '@/headless/PagedTable'
+import { countryName } from '@/shared/config/countries'
 import { formatMoney, plural } from '@/shared/format'
 import {
   Alert,
@@ -25,7 +26,7 @@ import { useArchiveRoom, useBranch, useBranchRooms, useRoomTotals } from '../hoo
 import type { Room } from '../services/catalogueService'
 import { BranchDialog } from './BranchDialog'
 import styles from './BranchDetailScreen.module.css'
-import { amenities, bedTypeLabel, countries } from './options'
+import { amenities, bedTypeLabel } from './options'
 
 const amenityLabel = (value: string) => amenities.find((a) => a.value === value)?.label ?? value
 
@@ -74,7 +75,7 @@ export function BranchDetailScreen() {
   }
 
   const b = branch.data
-  const country = countries.find((c) => c.code === b.countryCode)?.name
+  const country = countryName(b.countryCode)
   // Not known while the rooms load, or when they can't be loaded: then nothing is claimed about them.
   const { roomTypes = 0, sharedRoomTypes = 0 } = totals.data ?? {}
   const someShared = sharedRoomTypes > 0

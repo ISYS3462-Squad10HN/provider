@@ -7,7 +7,7 @@ import {
   type RoomSearchQuery,
   type Stay,
 } from '../services/catalogueService'
-import { countries } from '../ui/options'
+import { countries } from '@/shared/config/countries'
 import { isoDay } from '../ui/searchRules'
 import { citiesQuery } from './useBranches'
 

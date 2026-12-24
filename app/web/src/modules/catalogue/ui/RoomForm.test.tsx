@@ -23,7 +23,7 @@ function stubServer() {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
-      if (url.includes('/discount-packages')) return json([])
+      if (url.endsWith('/policies')) return json([])
       if (url.includes('/subscriptions/')) return json({ active: false })
       if (url.endsWith('/JP/branches')) return json([{ ...kyotoBranch, branchId: 'br-kyoto' }])
       if (url.endsWith('/KR/branches') || url.endsWith('/markets')) return json([])

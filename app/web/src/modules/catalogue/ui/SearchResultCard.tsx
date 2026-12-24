@@ -1,8 +1,9 @@
 import { Link } from 'react-router'
+import { countryName } from '@/shared/config/countries'
 import { formatMoney, plural } from '@/shared/format'
 import { BedIcon, BuildingIcon, DoorIcon, PinIcon } from '@/shared/ui'
 import type { RatingSummary, SearchResult } from '../services/catalogueService'
-import { amenities, bedTypeLabel, categoryLabel, countryName } from './options'
+import { amenities, bedTypeLabel, categoryLabel } from './options'
 import { ProviderLogo } from './ProviderLogo'
 import styles from './SearchResultCard.module.css'
 

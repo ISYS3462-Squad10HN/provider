@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useParams, useSearchParams } from 'react-router'
+import { countryName } from '@/shared/config/countries'
 import { formatDate, formatMoney, plural } from '@/shared/format'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
@@ -27,7 +28,7 @@ import type {
   RatingComment,
   Stay,
 } from '../services/catalogueService'
-import { amenities, bedTypeLabel, categoryLabel, countryName } from './options'
+import { amenities, bedTypeLabel, categoryLabel } from './options'
 import { PhotoStepper } from './PhotoStepper'
 import { ProviderLogo } from './ProviderLogo'
 import styles from './ProviderRoomsScreen.module.css'

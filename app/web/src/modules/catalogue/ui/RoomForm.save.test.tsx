@@ -13,7 +13,7 @@ import {
   stubServer,
   type,
 } from '@/test/screen'
-import { gardenDouble, oneBranch } from '@/test/catalogue'
+import { gardenDouble, oneBranch, onePolicy, winterPolicy } from '@/test/catalogue'
 import { NewRoomForm, RoomForm } from './RoomForm'
 
 const room = {
@@ -34,7 +34,7 @@ const PHOTOS = 'PUT /branches/br-1/rooms/rm-1/photos'
 function open(path = '/branches/br-1/rooms/rm-1/edit', answers: Record<string, unknown> = {}) {
   const server = stubServer({
     ...oneBranch,
-    'GET /discount-packages': [{ id: 'pk-1', name: 'Winter 10%' }],
+    ...onePolicy,
     [NETWORK]: { active: true },
     [ROOM]: room,
     [SAVE]: ({ body }: { body: object }) => ({ ...room, ...body }),
@@ -203,12 +203,32 @@ describe('W-05 save', () => {
   })
 
   it('keeps the room’s package in the list when the packages can’t be loaded', async () => {
-    const { server } = open(undefined, { 'GET /discount-packages': new Failure(503) })
+    const { server } = open(undefined, { 'GET /catalogue/JP/policies': new Failure(503) })
     const select = (await screen.findByLabelText(/^Package/)) as HTMLSelectElement
     expect(select.selectedOptions[0].textContent).toBe('Current package')
     await renameAndSave()
     await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
     expect(server.calls(SAVE)[0].body).toMatchObject({ policyId: 'pk-1' })
+  })
+
+  it('offers the active packages of the branch’s country, and the room’s own one when it has ended', async () => {
+    const { server } = open(undefined, {
+      'GET /catalogue/JP/policies': [
+        { ...winterPolicy, active: false, endedAt: '2026-12-20T03:00:00Z' },
+        { ...winterPolicy, policyId: 'pk-2', packageName: 'Spring' },
+        { ...winterPolicy, policyId: 'pk-3', packageName: 'Old', active: false },
+      ],
+      'GET /catalogue/KR/policies': [{ ...winterPolicy, policyId: 'pk-4', packageName: 'Seoul' }],
+    })
+    await screen.findByRole('option', { name: 'Spring' })
+    const select = screen.getByLabelText(/^Package/) as HTMLSelectElement
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'No discount',
+      'Winter 10% (ended, no discount)',
+      'Spring',
+    ])
+    expect(select.value).toBe('pk-1')
+    expect(server.calls('GET /catalogue/KR/policies')).toHaveLength(0)
   })
 
   it('says the save failed next to the button, and keeps what was typed', async () => {

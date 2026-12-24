@@ -1,5 +1,6 @@
 import type { ConfirmOptions } from '@/headless/ConfirmDialog'
 import { HttpError } from '@/shared/http/httpClient'
+import { countryName } from '@/shared/config/countries'
 import { formatDate, formatMoney, plural } from '@/shared/format'
 import {
   Alert,
@@ -25,7 +26,7 @@ interface PackagePanelProps {
   onStopEditing: () => void
   onSaved: (saved: DiscountPackage) => void
   onClose: () => void
-  onDirtyChange: (dirty: boolean) => void
+  onDirtyChange: (dirty: boolean, isAdded?: boolean) => void
   askConfirm: (options: ConfirmOptions) => void
 }
 
@@ -132,10 +133,20 @@ function PackageDetails({
         <dd>
           <StatusWord status={pkg.status} />
         </dd>
+        <dt>Country</dt>
+        <dd>{countryName(pkg.countryCode)}</dd>
         <dt>Started</dt>
-        <dd>{formatDate(pkg.createdAt)}</dd>
+        <dd>{formatDate(pkg.startedAt)}</dd>
         <dt>{active ? 'Runs' : 'Ended'}</dt>
-        <dd>{active || !pkg.endedAt ? 'Until you end it' : formatDate(pkg.endedAt)}</dd>
+        <dd>
+          {active
+            ? pkg.endsOn
+              ? `Until ${formatDate(pkg.endsOn)}, or until you end it`
+              : 'Until you end it'
+            : pkg.endedAt
+              ? formatDate(pkg.endedAt)
+              : 'Date not known'}
+        </dd>
       </dl>
 
       {active ? (
@@ -195,7 +206,7 @@ function PackageDetails({
                   confirmLabel: 'End package',
                   cancelLabel: 'Keep package',
                   danger: true,
-                  onConfirm: () => endPackage(pkg.id),
+                  onConfirm: () => endPackage(pkg),
                 })
               }
             >

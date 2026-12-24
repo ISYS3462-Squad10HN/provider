@@ -1,5 +1,6 @@
-import { httpClient, type Page } from '@/shared/http/httpClient'
+import type { CountryCode } from '@/shared/config/countries'
 import { urls } from '@/shared/config/urls'
+import { httpClient } from '@/shared/http/httpClient'
 
 /** Active packages apply to new bookings; ended ones are kept for the record (ERD DISCOUNT_POLICY). */
 export type PackageStatus = 'ACTIVE' | 'ENDED'
@@ -15,20 +16,29 @@ export interface PackageRoom {
   coverPhotoUrl: string | null
 }
 
-export interface DiscountPackage {
+/** A package without its rooms: enough to name it. */
+export interface PackageSummary {
   id: string
+  /** The service keeps the countries apart, so a package is for rooms in one of them. */
+  countryCode: CountryCode
   name: string
   /** Off the nightly price for Premium customers; more than 0, up to 100 (contract DiscountPolicy). */
   percentage: number
   status: PackageStatus
-  createdAt: string
+  startedAt: string
   endedAt: string | null
+  /** The last day (yyyy-mm-dd), when the package was given one. Ours run until someone ends them. */
+  endsOn: string | null
+}
+
+export interface DiscountPackage extends PackageSummary {
   /** Rooms that use it now; empty once ended (the rooms went back to their normal price). */
   rooms: PackageRoom[]
 }
 
 /** What the package form saves: a room can have one package, so choosing a room moves it here. */
 export interface PackageInput {
+  countryCode: CountryCode
   name: string
   percentage: number
   roomIds: string[]
@@ -37,6 +47,7 @@ export interface PackageInput {
 /** Every active room, for the form's room list, with the package it uses now. */
 export interface RoomChoice {
   id: string
+  countryCode: CountryCode
   name: string
   branchName: string
   nightlyPrice: number
@@ -45,24 +56,119 @@ export interface RoomChoice {
   packageName: string | null
 }
 
-// The only part of the discounts module that talks to the backend.
+// ---- What the catalogue service sends. Empty fields are left out, not sent as null. ----
+
+export interface Policy {
+  policyId: string
+  packageName: string
+  description?: string
+  discountPercentage: number
+  startsOn?: string
+  endsOn?: string
+  active: boolean
+  createdAt: string
+  endedAt?: string
+}
+
+type PolicyBody = Omit<Policy, 'policyId' | 'createdAt' | 'endedAt'>
+
+/** The room as the service holds it. A save sends all of it back, so nothing we don't know about is lost. */
+export interface RoomRecord {
+  roomId: string
+  branchId: string
+  name: string
+  nightlyPrice: number
+  currency: string
+  policyId?: string
+  images: { url: string }[]
+}
+
+export interface BranchRoom {
+  branchName: string
+  room: RoomRecord
+}
+
+/** Today in the package's country; Japan and Korea share one time zone. */
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })
+
+/** Ended by someone, or past its last day: the service gives no discount either way. */
+export const hasEnded = (policy: Policy) =>
+  !policy.active || (policy.endsOn !== undefined && policy.endsOn < today())
+
+export const toSummary = (countryCode: CountryCode, policy: Policy): PackageSummary => ({
+  id: policy.policyId,
+  countryCode,
+  name: policy.packageName,
+  percentage: policy.discountPercentage,
+  status: hasEnded(policy) ? 'ENDED' : 'ACTIVE',
+  startedAt: policy.startsOn ?? policy.createdAt,
+  endedAt: policy.endedAt ?? (hasEnded(policy) ? policy.endsOn : null) ?? null,
+  endsOn: policy.endsOn ?? null,
+})
+
+/** The service leaves an ended package on its rooms, without the discount. We show such a package with no rooms. */
+export const toPackage = (
+  countryCode: CountryCode,
+  policy: Policy,
+  rooms: BranchRoom[],
+): DiscountPackage => ({
+  ...toSummary(countryCode, policy),
+  rooms: hasEnded(policy)
+    ? []
+    : rooms
+        .filter(({ room }) => room.policyId === policy.policyId)
+        .map(({ room, branchName }) => ({
+          id: room.roomId,
+          name: room.name,
+          branchId: room.branchId,
+          branchName,
+          nightlyPrice: room.nightlyPrice,
+          currency: room.currency,
+          coverPhotoUrl: room.images[0]?.url ?? null,
+        })),
+})
+
+/** `asProvider`: a save takes several requests, all for the provider who pressed Save. */
+type As = { asProvider?: string | null }
+
+// The only part of the discounts module that talks to the backend: the catalogue service's packages ("policies")
+// and the package each room has. Every request names the country.
 export const discountService = {
-  packages: (cursor: string | null) =>
-    httpClient.get<Page<DiscountPackage>>(urls.discounts.packages, { query: { cursor } }),
+  /** Active and ended. */
+  policies: (country: CountryCode, as?: As) =>
+    httpClient.get<Policy[]>(urls.catalogue.policies(country), as),
 
-  /** Active packages only, for the room form's choice (W-05). */
-  activePackages: () =>
-    httpClient.get<DiscountPackage[]>(urls.discounts.packages, { query: { status: 'ACTIVE' } }),
+  createPolicy: (country: CountryCode, body: PolicyBody, as?: As) =>
+    httpClient.post<Policy>(urls.catalogue.policies(country), body, as),
 
-  package: (packageId: string) => httpClient.get<DiscountPackage>(urls.discounts.one(packageId)),
+  /** Also ends a package: `active` false. */
+  updatePolicy: (country: CountryCode, policyId: string, body: PolicyBody, as?: As) =>
+    httpClient.put<Policy>(urls.catalogue.policy(country, policyId), body, as),
 
-  create: (input: PackageInput) => httpClient.post<DiscountPackage>(urls.discounts.packages, input),
+  /** Every active room in the country, with its branch's name. */
+  rooms: async (country: CountryCode, as?: As): Promise<BranchRoom[]> => {
+    const branches = await httpClient.get<{ branchId: string; name: string }[]>(
+      urls.catalogue.branches(country),
+      as,
+    )
+    const lists = await Promise.all(
+      branches.map(async (branch) =>
+        (
+          await httpClient.get<RoomRecord[]>(urls.catalogue.rooms(country, branch.branchId), as)
+        ).map((room) => ({ branchName: branch.name, room })),
+      ),
+    )
+    return lists.flat()
+  },
 
-  update: (packageId: string, input: PackageInput) =>
-    httpClient.put<DiscountPackage>(urls.discounts.one(packageId), input),
-
-  /** Ends the program (PP-DISCOUNT-S01); bookings already made keep their price. */
-  end: (packageId: string) => httpClient.post<DiscountPackage>(urls.discounts.end(packageId)),
-
-  roomChoices: () => httpClient.get<RoomChoice[]>(urls.discounts.rooms),
+  /**
+   * Gives one room this package, or none. The service has no call for all of a package's rooms yet (agreed as
+   * `PUT /policies/{id}/rooms` in the contract, api-contract PR #46); until then each room is saved on its own.
+   */
+  setRoomPackage: (country: CountryCode, room: RoomRecord, policyId: string | null, as?: As) =>
+    httpClient.put<RoomRecord>(
+      urls.catalogue.room(country, room.roomId),
+      { ...room, policyId },
+      as,
+    ),
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useActivePackages } from '@/modules/discounts'
+import { usePackageSummaries } from '@/modules/discounts'
 import { BRANCH_COUNTRIES } from '@/shared/config/urls'
 import { HttpError, type Page } from '@/shared/http/httpClient'
 import {
@@ -114,15 +114,18 @@ const onePage = <T>(items: T[]): Page<T> => ({ items, nextCursor: null })
 /** Rows for W-04's PagedTable. The service sends every room at once: one page, one request with the header. */
 export function useBranchRooms(branchId: string, country: CountryCode | undefined) {
   const client = useQueryClient()
-  const packages = useActivePackages()
+  const packages = usePackageSummaries(country)
   return {
     queryKey: branchKeys.roomTable(branchId),
     loadPage: async () => onePage(await client.fetchQuery(roomListQuery(country!, branchId))),
-    /** The room's discount package: its name, or null when the room has none. */
-    packageName: (room: Room) =>
-      room.discountPackageId === null
-        ? null
-        : (packages.data?.find((p) => p.id === room.discountPackageId)?.name ?? 'Has a package'),
+    /** The room's discount package: its name, or null when the room gets no discount. */
+    packageName: (room: Room) => {
+      if (room.discountPackageId === null) return null
+      const found = packages.data?.find((p) => p.id === room.discountPackageId)
+      if (!found) return 'Has a package'
+      // The service leaves an ended package on its rooms, without the discount.
+      return found.status === 'ACTIVE' ? found.name : null
+    },
   }
 }
 

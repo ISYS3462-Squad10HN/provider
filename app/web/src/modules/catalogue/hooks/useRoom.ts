@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PickedImage } from '@/headless/ImageUploader'
 import { signedInProviderId } from '@/shared/http/httpClient'
-import { useActivePackages } from '@/modules/discounts'
+import { usePackageSummaries } from '@/modules/discounts'
 import { usePartnerNetwork } from '@/modules/subscription'
 import {
   catalogueService,
@@ -18,9 +18,9 @@ export const catalogueKeys = {
 }
 
 /** What the room form offers besides the room itself: discount packages and the partner switch. */
-export function useRoomOptions() {
-  // Packages belong to the discounts module (W-07); the room form only picks one.
-  const packages = useActivePackages()
+export function useRoomOptions(country: CountryCode | undefined) {
+  // Packages belong to the discounts module (W-07); the room form only picks one, from the branch's country.
+  const packages = usePackageSummaries(country)
   const partnerNetwork = usePartnerNetwork()
   return {
     packages: packages.data ?? [],
@@ -38,7 +38,7 @@ export function useRoomForm(branchId: string, roomId: string) {
     queryFn: () => catalogueService.room(branch.data!.countryCode, roomId),
     enabled: branch.data !== undefined,
   })
-  return { branch, room, ...useRoomOptions() }
+  return { branch, room, ...useRoomOptions(branch.data?.countryCode) }
 }
 
 export type RoomDraft = RoomInput

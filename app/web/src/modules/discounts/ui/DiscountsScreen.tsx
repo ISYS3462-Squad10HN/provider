@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useBlocker, useNavigate, useParams } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { PagedTable, type Column } from '@/headless/PagedTable'
+import { countryName } from '@/shared/config/countries'
 import { formatDate, plural } from '@/shared/format'
 import { Button, EmptyState, PageHeader, PlusIcon, PriceTagPicture } from '@/shared/ui'
 import { useHasPackages, usePackageList } from '../hooks/useDiscountPackages'
@@ -24,8 +25,10 @@ export function DiscountsScreen() {
   const [editingId, setEditingId] = useState<string | null>(null)
   // The form reports unsaved typing here, so leaving the panel can ask first (DESIGN.md §9).
   const dirty = useRef(false)
-  const onDirtyChange = useCallback((value: boolean) => {
+  const added = useRef(false)
+  const onDirtyChange = useCallback((value: boolean, isAdded = false) => {
     dirty.current = value
+    added.current = isAdded
   }, [])
 
   const { open: openConfirm } = confirm
@@ -35,7 +38,9 @@ export function DiscountsScreen() {
       openConfirm({
         title: 'Discard your changes?',
         message: isNew
-          ? 'The new package is not added.'
+          ? added.current
+            ? 'The package is added, but the rooms still missing stay out of it.'
+            : 'The new package is not added.'
           : 'The package stays as it was before you started editing.',
         confirmLabel: 'Discard changes',
         cancelLabel: 'Keep editing',
@@ -117,10 +122,16 @@ export function DiscountsScreen() {
       ),
     },
     {
+      id: 'country',
+      header: 'Country',
+      hideOnPhone: true,
+      cell: (p) => countryName(p.countryCode),
+    },
+    {
       id: 'started',
       header: 'Started',
       hideOnPhone: true,
-      cell: (p) => <span className={styles.date}>{formatDate(p.createdAt)}</span>,
+      cell: (p) => <span className={styles.date}>{formatDate(p.startedAt)}</span>,
     },
     {
       id: 'rooms',

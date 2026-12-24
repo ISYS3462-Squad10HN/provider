@@ -11,41 +11,43 @@ import {
   stubServer,
   type,
 } from '@/test/screen'
-import type { DiscountPackage, RoomChoice } from '../services/discountService'
+import { gardenDouble, kyotoBranch, oneBranch, winterPolicy } from '@/test/catalogue'
 import { DiscountsScreen } from './DiscountsScreen'
 
-const garden = {
-  id: 'rm-1',
-  name: 'Garden double',
-  branchId: 'br-1',
-  branchName: 'Kyoto',
-  nightlyPrice: 12000,
-  currency: 'JPY',
-  coverPhotoUrl: null,
-}
-const bunk = { ...garden, id: 'rm-2', name: 'Bunk room', nightlyPrice: 4000 }
-const winter: DiscountPackage = {
-  id: 'pk-1',
-  name: 'Winter 10%',
-  percentage: 10,
-  status: 'ACTIVE',
-  createdAt: '2026-12-01T03:00:00Z',
-  endedAt: null,
-  rooms: [garden, bunk],
-}
-const choices: RoomChoice[] = [
-  { ...garden, packageId: 'pk-1', packageName: 'Winter 10%' },
-  { ...bunk, packageId: 'pk-1', packageName: 'Winter 10%' },
-  { ...bunk, id: 'rm-3', name: 'Family suite', packageId: null, packageName: null },
-]
+const garden = { ...gardenDouble, policyId: 'pk-1' as string | undefined }
+const bunk = { ...garden, roomId: 'rm-2', name: 'Bunk room', nightlyPrice: 4000 }
+const suite = { ...garden, roomId: 'rm-3', name: 'Family suite', policyId: undefined }
+const POLICIES = 'GET /catalogue/JP/policies'
+const ADD = 'POST /catalogue/JP/policies'
+const SAVE = 'PUT /catalogue/JP/policies/pk-1'
+const saveRoom = (id: string) => `PUT /catalogue/JP/rooms/${id}`
 
-function open(path = '/discounts', packages: DiscountPackage[] = [winter]) {
+/** The catalogue service with these packages and rooms in Japan: what is saved is there on the next request. */
+function open(path = '/discounts', given = [winterPolicy], korea: Record<string, unknown> = {}) {
+  const policies = given.map((p) => ({ ...p }))
+  const rooms = [garden, bunk, suite].map((r) => ({ ...r }))
+  const store =
+    <T extends object>(list: T[], key: keyof T, id: string) =>
+    ({ body }: { body: unknown }) =>
+      Object.assign(
+        list.find((x) => x[key] === id)!,
+        body,
+      )
   const server = stubServer({
-    'GET /discount-packages': { items: packages, nextCursor: null },
-    'GET /discount-packages/pk-1': winter,
-    'GET /discount-packages/rooms': choices,
+    ...oneBranch,
+    [POLICIES]: () => policies,
+    'GET /catalogue/KR/policies': [],
+    'GET /catalogue/JP/branches/br-1/rooms': () => rooms,
+    [ADD]: ({ body }: { body: object }) => {
+      const added = { ...winterPolicy, ...body, policyId: `pk-${policies.length + 8}` }
+      policies.push(added)
+      return added
+    },
+    [SAVE]: store(policies, 'policyId', 'pk-1'),
+    ...Object.fromEntries(rooms.map((r) => [saveRoom(r.roomId), store(rooms, 'roomId', r.roomId)])),
+    ...korea,
   })
-  const { router } = renderScreen(
+  const { router, client } = renderScreen(
     [
       { path: '/discounts', element: <DiscountsScreen /> },
       { path: '/discounts/:packageId', element: <DiscountsScreen /> },
@@ -53,7 +55,19 @@ function open(path = '/discounts', packages: DiscountPackage[] = [winter]) {
     ],
     path,
   )
-  return { server, router }
+  const roomSaves = () =>
+    server.sent
+      .filter((s) => /^PUT .*\/rooms\//.test(s.call))
+      .map((s) => [s.call.split('/').at(-1), (s.body as { policyId: string | null }).policyId])
+  return { server, router, client, policies, rooms, roomSaves }
+}
+
+/** One branch in Seoul with one room, next to the Kyoto one. */
+const seoul = {
+  'GET /catalogue/KR/branches': [{ ...kyotoBranch, branchId: 'br-9', name: 'Seoul Gangnam' }],
+  'GET /catalogue/KR/branches/br-9/rooms': [
+    { ...suite, roomId: 'rm-9', branchId: 'br-9', name: 'Ondol room', currency: 'KRW' },
+  ],
 }
 
 beforeEach(() => signIn())
@@ -64,27 +78,149 @@ afterEach(() => {
 })
 
 describe('W-07 new package', () => {
-  it('sends the name, the discount as a number and the chosen rooms, then opens the package', async () => {
-    const { server, router } = open('/discounts/new')
-    server.answer('POST /discount-packages', { ...winter, id: 'pk-9', name: 'Spring' })
-    server.answer('GET /discount-packages/pk-9', { ...winter, id: 'pk-9', name: 'Spring' })
-
+  it('adds the package, then moves the chosen rooms to it with everything else they have', async () => {
+    const { server, router, roomSaves } = open('/discounts/new')
     fireEvent.click(await screen.findByLabelText(/Family suite/))
+    fireEvent.click(screen.getByLabelText(/Garden double/))
     type(/Package name/, '  Spring  ')
     type(/^Discount \*/, '15%')
     press('Add package')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/discounts/pk-9'))
-    expect(server.calls('POST /discount-packages')[0].body).toEqual({
-      name: 'Spring',
-      percentage: 15,
-      roomIds: ['rm-3'],
+    expect(server.calls(ADD).map((s) => s.body)).toEqual([
+      {
+        packageName: 'Spring',
+        discountPercentage: 15,
+        active: true,
+      },
+    ])
+    expect(roomSaves()).toEqual([
+      ['rm-1', 'pk-9'],
+      ['rm-3', 'pk-9'],
+    ])
+    expect(server.calls(saveRoom('rm-1'))[0].body).toEqual({ ...garden, policyId: 'pk-9' })
+    expect(await screen.findByText('Rooms using it (2)')).toBeTruthy()
+  })
+
+  it('offers only the rooms of the chosen country, and adds the package there', async () => {
+    const { server } = open('/discounts/new', [], seoul)
+    server.answer('POST /catalogue/KR/policies', { ...winterPolicy, policyId: 'pk-kr' })
+    fireEvent.click(await screen.findByLabelText('Garden double, Kyoto Gion'))
+    expect(screen.queryByLabelText(/Ondol room/)).toBeNull()
+
+    expect(screen.getByText('(1 selected)')).toBeTruthy()
+    type(/^Country/, 'KR')
+    expect(await screen.findByLabelText('Ondol room, Seoul Gangnam')).toBeTruthy()
+    expect(screen.queryByLabelText(/Garden double/)).toBeNull()
+    // The room chosen before the country changed is not taken along.
+    expect(screen.getByText('(0 selected)')).toBeTruthy()
+    type(/Package name/, 'Winter 10%')
+    type(/^Discount \*/, '10')
+    press('Add package')
+
+    await waitFor(() => expect(server.calls('POST /catalogue/KR/policies')).toHaveLength(1))
+    expect(server.calls(ADD)).toHaveLength(0)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Add package' })).toBeNull())
+    expect(server.sent.filter((s) => s.call.startsWith('PUT'))).toHaveLength(0)
+  })
+
+  it('starts in Korea when all rooms are there', async () => {
+    open('/discounts/new', [], { ...seoul, 'GET /catalogue/JP/branches': [] })
+    expect(await screen.findByLabelText('Ondol room, Seoul Gangnam')).toBeTruthy()
+    expect((screen.getByLabelText(/^Country/) as HTMLSelectElement).value).toBe('KR')
+  })
+
+  it('refuses a name already in use, which the service would accept', async () => {
+    const { server } = open('/discounts/new')
+    await screen.findByLabelText(/Family suite/)
+    type(/Package name/, 'winter 10%')
+    type(/^Discount \*/, '10')
+    press('Add package')
+
+    expect(await screen.findByText(/already have a package with this name/)).toBeTruthy()
+    const name = screen.getByLabelText(/Package name/)
+    await waitFor(() => expect(document.activeElement).toBe(name))
+    expect(server.calls(ADD)).toHaveLength(0)
+    type(/Package name/, 'Winter sale')
+    expect(screen.queryByText(/already have a package with this name/)).toBeNull()
+  })
+
+  it('takes the name of a package that has ended', async () => {
+    const { server } = open('/discounts/new', [
+      { ...winterPolicy, active: false, endedAt: '2026-12-20T03:00:00Z' },
+    ])
+    // The rooms still carry the ended package; it no longer counts.
+    await screen.findByLabelText('Garden double, Kyoto Gion')
+    type(/Package name/, 'Winter 10%')
+    type(/^Discount \*/, '10')
+    press('Add package')
+    await waitFor(() => expect(server.calls(ADD)).toHaveLength(1))
+  })
+
+  it('continues with the same package when a room failed, and sends only what is missing', async () => {
+    const { server, router, rooms, roomSaves } = open('/discounts/new')
+    const working = saveRoom('rm-3')
+    server.answer(working, new Failure(503))
+    fireEvent.click(await screen.findByLabelText(/Garden double/))
+    fireEvent.click(screen.getByLabelText(/Family suite/))
+    type(/Package name/, 'Spring')
+    type(/^Discount \*/, '15')
+    press('Add package')
+
+    const message = /The package is added, but not every room is in it yet.*not responding/
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(errorIsAtTheButtons(message, 'Add package')).toBe(true)
+    // The package is in Japan now, so the country is no longer a choice.
+    expect(screen.queryByRole('combobox', { name: /^Country/ })).toBeNull()
+    press('Close')
+    const question = await dialog('Discard your changes?')
+    expect(within(question).getByText(/^The package is added/)).toBeTruthy()
+    press('Keep editing', question)
+
+    server.answer(working, ({ body }: { body: object }) => Object.assign(rooms[2], body))
+    press('Add package')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/discounts/pk-9'))
+    expect(server.calls(ADD)).toHaveLength(1)
+    expect(roomSaves()).toEqual([
+      ['rm-1', 'pk-9'],
+      ['rm-3', 'pk-9'],
+      ['rm-3', 'pk-9'],
+    ])
+  })
+
+  it('sends nothing more once the provider has signed out', async () => {
+    const { server, roomSaves } = open('/discounts/new')
+    server.answer(ADD, () => {
+      useSessionStore.getState().signOut()
+      return { ...winterPolicy, policyId: 'pk-9' }
     })
+    fireEvent.click(await screen.findByLabelText(/Family suite/))
+    type(/Package name/, 'Spring')
+    type(/^Discount \*/, '15')
+    press('Add package')
+    await screen.findByText(/not every room is in it yet/)
+    expect(server.calls(ADD)).toHaveLength(1)
+    expect(roomSaves()).toEqual([])
+  })
+
+  it('stops when another provider signs in while the rooms are being moved', async () => {
+    const { server, roomSaves } = open('/discounts/new')
+    server.answer(saveRoom('rm-1'), () => {
+      signIn('p-2')
+      return { ...garden, policyId: 'pk-9' }
+    })
+    fireEvent.click(await screen.findByLabelText(/Garden double/))
+    fireEvent.click(screen.getByLabelText(/Family suite/))
+    type(/Package name/, 'Spring')
+    type(/^Discount \*/, '15')
+    press('Add package')
+    await screen.findByText(/not every room is in it yet/)
+    expect(roomSaves()).toEqual([['rm-1', 'pk-9']])
   })
 
   it('shows the discount as money for a chosen room, and which rooms would move here', async () => {
     open('/discounts/new')
-    fireEvent.click(await screen.findByLabelText('Garden double, Kyoto (now in Winter 10%)'))
+    fireEvent.click(await screen.findByLabelText('Garden double, Kyoto Gion (now in Winter 10%)'))
     type(/^Discount \*/, '25')
     expect(screen.getByText(/Garden double: ¥12,000 → ¥9,000 a night/)).toBeTruthy()
   })
@@ -99,24 +235,25 @@ describe('W-07 new package', () => {
     expect(name.getAttribute('aria-invalid')).toBe('true')
     expect(screen.getByLabelText(/^Discount \*/).getAttribute('aria-invalid')).toBe('true')
     await waitFor(() => expect(document.activeElement).toBe(name))
-    expect(server.calls('POST /discount-packages')).toHaveLength(0)
+    expect(server.calls(ADD)).toHaveLength(0)
   })
 
   it.each([
-    [409, /already have a package with this name/],
+    [400, /Your profile isn’t complete yet/],
     [503, /not responding. Your changes are still here/],
     [429, /not responding. Your changes are still here/],
   ])('keeps what was typed when the save gets %i', async (status, message) => {
     const { server, router } = open('/discounts/new')
-    server.answer('POST /discount-packages', new Failure(status, { message: 'raw server text' }))
+    const raw = 'Complete the provider category first.'
+    server.answer(ADD, new Failure(status, { message: raw }))
     await screen.findByLabelText(/Family suite/)
-    type(/Package name/, 'Winter 10%')
+    type(/Package name/, 'Winter sale')
     type(/^Discount \*/, '10')
     press('Add package')
 
     expect(await screen.findByText(message)).toBeTruthy()
     expect(errorIsAtTheButtons(message, 'Add package')).toBe(true)
-    expect((screen.getByLabelText(/Package name/) as HTMLInputElement).value).toBe('Winter 10%')
+    expect((screen.getByLabelText(/Package name/) as HTMLInputElement).value).toBe('Winter sale')
     expect(router.state.location.pathname).toBe('/discounts/new')
   })
 })
@@ -129,22 +266,63 @@ describe('W-07 package panel', () => {
     expect(screen.queryByLabelText(/Package name/)).toBeNull()
   })
 
-  it('takes a room out of the package on save', async () => {
-    const { server } = open('/discounts/pk-1')
-    server.answer('PUT /discount-packages/pk-1', () => {
-      server.answer('GET /discount-packages/pk-1', { ...winter, rooms: [garden] })
-      return { ...winter, rooms: [garden] }
-    })
+  it('takes a room out of the package on save, and leaves the rest alone', async () => {
+    const { server, client, roomSaves } = open('/discounts/pk-1')
+    // The room form was open before: it must not start from this room again, or saving it undoes the change.
+    client.setQueryData(['catalogue', 'room', 'br-1', 'rm-2'], bunk)
     fireEvent.click(await screen.findByRole('button', { name: 'Edit package' }))
 
     // Nothing changed yet, so there is nothing to save.
     const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
-    fireEvent.click(await screen.findByLabelText('Bunk room, Kyoto'))
+    fireEvent.click(await screen.findByLabelText('Bunk room, Kyoto Gion'))
     fireEvent.click(save)
 
     expect(await screen.findByText('Rooms using it (1)')).toBeTruthy()
-    expect(server.calls('PUT /discount-packages/pk-1')[0].body).toMatchObject({ roomIds: ['rm-1'] })
+    expect(roomSaves()).toEqual([['rm-2', null]])
+    expect(client.getQueryData(['catalogue', 'room', 'br-1', 'rm-2'])).toBeUndefined()
+    expect(server.calls(SAVE)).toHaveLength(0)
+  })
+
+  it('keeps what the form doesn’t show: description, dates and a discount like 12.5%', async () => {
+    const stored = {
+      ...winterPolicy,
+      description: 'For regulars',
+      discountPercentage: 12.5,
+      startsOn: '2026-12-01',
+      endsOn: '2099-03-31',
+    }
+    const { server } = open('/discounts/pk-1', [stored])
+    expect(await screen.findByText(/^Until 31 Mar 2099/)).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit package' }))
+    type(/Package name/, 'Winter sale')
+    press('Save changes')
+    await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
+    expect(server.calls(SAVE)[0].body).toEqual({
+      packageName: 'Winter sale',
+      description: 'For regulars',
+      discountPercentage: 12.5,
+      startsOn: '2026-12-01',
+      endsOn: '2099-03-31',
+      active: true,
+    })
+  })
+
+  it('never starts a package again that someone ended meanwhile', async () => {
+    const { server, policies } = open('/discounts/pk-1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit package' }))
+    type(/Package name/, 'Winter sale')
+    policies[0].active = false
+    press('Save changes')
+    expect(await screen.findByText(/This package has ended/)).toBeTruthy()
+    expect(server.calls(SAVE)).toHaveLength(0)
+  })
+
+  it('shows a package past its last day as ended', async () => {
+    open('/discounts/pk-1', [{ ...winterPolicy, endsOn: '2026-12-10' }])
+    expect(await screen.findByText(/Its rooms went back to their normal price/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Edit package' })).toBeNull()
+    expect(screen.getAllByText(/10 Dec 2026/).length).toBeGreaterThan(0)
   })
 
   it('asks before typing is lost, and keeps it when told to', async () => {
@@ -193,52 +371,54 @@ describe('W-07 package panel', () => {
   })
 
   it('says a wrong link is wrong, without a pointless Try again', async () => {
-    const { server } = open('/discounts')
-    server.answer('GET /discount-packages/pk-1', new Failure(404))
-    fireEvent.click(await screen.findByRole('link', { name: 'Winter 10%' }))
+    open('/discounts/pk-404')
     expect(await screen.findByText(/couldn’t find this package/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
-  it('offers Try again when the package can’t be loaded for a moment', async () => {
-    const { server } = open('/discounts')
-    server.answer('GET /discount-packages/pk-1', new Failure(503))
-    fireEvent.click(await screen.findByRole('link', { name: 'Winter 10%' }))
-    const retry = await screen.findByRole('button', { name: 'Try again' })
-    server.answer('GET /discount-packages/pk-1', winter)
-    fireEvent.click(retry)
+  it('never shows packages with rooms missing when a part can’t be loaded', async () => {
+    const { server } = open('/discounts/pk-1', undefined, {
+      'GET /catalogue/KR/branches': new Failure(503),
+    })
+    expect(await screen.findByText('Couldn’t load this package.')).toBeTruthy()
+    expect(screen.queryByText(/Rooms using it \(/)).toBeNull()
+    server.answer('GET /catalogue/KR/branches', [])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try again' }).at(-1)!)
     expect(await screen.findByText('Rooms using it (2)')).toBeTruthy()
   })
 })
 
 describe('D-06 end a package', () => {
   it('names the rooms that lose the discount, ends it once, and shows it as ended', async () => {
-    const { server } = open('/discounts/pk-1')
-    const ended = { ...winter, status: 'ENDED', endedAt: '2026-12-20T03:00:00Z', rooms: [] }
-    server.answer('POST /discount-packages/pk-1/end', () => {
-      server.answer('GET /discount-packages/pk-1', ended)
-      return ended
-    })
+    const { server, roomSaves } = open('/discounts/pk-1')
     fireEvent.click(await screen.findByRole('button', { name: 'End package' }))
     const question = await dialog('End “Winter 10%”?')
     expect(question.textContent).toContain(
-      'Garden double (Kyoto) and Bunk room (Kyoto) go back to their normal price',
+      'Garden double (Kyoto Gion) and Bunk room (Kyoto Gion) go back to their normal price',
     )
-    expect(server.calls('POST /discount-packages/pk-1/end')).toHaveLength(0)
+    expect(server.calls(SAVE)).toHaveLength(0)
     press('End package', question)
 
     expect(await screen.findByText(/Its rooms went back to their normal price/)).toBeTruthy()
-    expect(server.calls('POST /discount-packages/pk-1/end')).toHaveLength(1)
+    expect(server.calls(SAVE).map((s) => s.body)).toEqual([
+      {
+        packageName: 'Winter 10%',
+        discountPercentage: 10,
+        active: false,
+      },
+    ])
+    expect(roomSaves()).toEqual([])
     expect(screen.queryByRole('button', { name: /Edit package|End package/ })).toBeNull()
   })
 
   it('says so when someone else already ended it', async () => {
-    const { server } = open('/discounts/pk-1')
-    server.answer('POST /discount-packages/pk-1/end', new Failure(409))
+    const { server, policies } = open('/discounts/pk-1')
     fireEvent.click(await screen.findByRole('button', { name: 'End package' }))
     const question = await dialog(/^End/)
+    policies[0].active = false
     press('End package', question)
     expect(await within(question).findByText(/already ended/)).toBeTruthy()
+    expect(server.calls(SAVE)).toHaveLength(0)
   })
 })
 
@@ -247,5 +427,26 @@ describe('W-07 list', () => {
     open('/discounts', [])
     expect(await screen.findByText('No discount packages')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: 'New package' })).toHaveLength(1)
+  })
+
+  it('lists both countries together, active packages first', async () => {
+    open(
+      '/discounts',
+      [{ ...winterPolicy, policyId: 'pk-0', packageName: 'Old', active: false }, winterPolicy],
+      {
+        'GET /catalogue/KR/policies': [
+          { ...winterPolicy, policyId: 'pk-kr', createdAt: '2026-12-05T03:00:00Z' },
+        ],
+      },
+    )
+    await screen.findByRole('link', { name: 'Old' })
+    const rows = screen.getAllByRole('row').slice(1)
+    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual([
+      'South Korea',
+      'Japan',
+      'Japan',
+    ])
+    expect(within(rows[1]).getByText('2 rooms')).toBeTruthy()
+    expect(within(rows[2]).getByText('Ended')).toBeTruthy()
   })
 })

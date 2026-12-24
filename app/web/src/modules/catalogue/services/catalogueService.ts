@@ -1,3 +1,4 @@
+import type { CountryCode } from '@/shared/config/countries'
 import { BRANCH_COUNTRIES, urls } from '@/shared/config/urls'
 import { httpClient, type Page } from '@/shared/http/httpClient'
 
@@ -52,8 +53,7 @@ export interface RoomInput {
   onPartnerSites: boolean
 }
 
-/** The squad's sub-region: branches can only be in these two countries (PP-ROOM-S01). */
-export type CountryCode = (typeof BRANCH_COUNTRIES)[number]
+export type { CountryCode }
 
 export interface City {
   /** The squad's city code, e.g. "JP-OSA". */
@@ -184,7 +184,7 @@ export type Stay = Pick<RoomSearchQuery, 'checkIn' | 'checkOut' | 'adults' | 'ch
 
 const list = (values: string[]) => (values.length > 0 ? values.join(',') : undefined)
 
-// ---- What the catalogue service sends ----
+// ---- What the catalogue service sends. Empty fields are left out, not sent as null. ----
 
 interface CatalogueMarket {
   cityCode: string
@@ -199,20 +199,20 @@ interface CatalogueBranch {
   currency: string
 }
 
-interface CatalogueRoom {
+export interface CatalogueRoom {
   roomId: string
   branchId: string
   name: string
   roomType: RoomType
-  description: string | null
+  description?: string
   sharedOnPartnerSites: boolean
   listedQuantity: number
   maxGuests: number
   nightlyPrice: number
   currency: string
   amenities: Amenity[]
-  policyId: string | null
-  images: { imageId: string; url: string; caption: string | null }[]
+  policyId?: string
+  images: { imageId: string; url: string; caption?: string }[]
 }
 
 interface CatalogueArchivedRoom {
@@ -221,7 +221,7 @@ interface CatalogueArchivedRoom {
   branchId: string
   branchName: string
   listedQuantity: number
-  coverPhoto: string | null
+  coverPhoto?: string
   archivedAt: string
 }
 
@@ -248,7 +248,7 @@ const toRoom = (r: CatalogueRoom): Room => ({
   nightlyPrice: r.nightlyPrice,
   currency: r.currency,
   amenities: r.amenities,
-  discountPackageId: r.policyId,
+  discountPackageId: r.policyId ?? null,
   onPartnerSites: r.sharedOnPartnerSites,
   photos: r.images.map((image, i) => ({
     id: image.imageId,
@@ -264,7 +264,7 @@ const toArchivedRoom = (r: CatalogueArchivedRoom): ArchivedRoom => ({
   branchId: r.branchId,
   branchName: r.branchName,
   count: r.listedQuantity,
-  coverPhotoUrl: r.coverPhoto,
+  coverPhotoUrl: r.coverPhoto ?? null,
   archivedAt: r.archivedAt,
 })
 

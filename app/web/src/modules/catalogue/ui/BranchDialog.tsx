@@ -9,11 +9,11 @@ import {
 } from 'react'
 import { Combobox } from '@/headless/Combobox'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
+import { countries } from '@/shared/config/countries'
 import { Alert, Button, SelectField, TextField } from '@/shared/ui'
 import { useCities, useSaveBranch } from '../hooks/useBranches'
 import type { Branch, CountryCode } from '../services/catalogueService'
 import styles from './BranchDialog.module.css'
-import { countries } from './options'
 import { NAME_MAX, refusedBranchFields, validateBranch, type BranchFieldErrors } from './rules'
 
 interface BranchDialogProps {
