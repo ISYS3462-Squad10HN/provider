@@ -2,7 +2,16 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { Link } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { dialog, Failure, press, renderScreen, signIn, stubServer, type } from '@/test/screen'
+import {
+  dialog,
+  Failure,
+  press,
+  reconnect,
+  renderScreen,
+  signIn,
+  stubServer,
+  type,
+} from '@/test/screen'
 import type { Room } from '../services/catalogueService'
 import { NewRoomForm, RoomForm } from './RoomForm'
 
@@ -67,6 +76,22 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   useSessionStore.getState().signOut()
+})
+
+describe('W-05 typing is kept when the page data can’t be refreshed', () => {
+  it.each([
+    ['a room', '/branches/br-1/rooms/rm-1/edit', ROOM],
+    ['a new room', '/branches/br-1/rooms/new', 'GET /branches/br-1'],
+  ])('keeps what was typed in %s', async (_, path, call) => {
+    const { server } = open(path)
+    await screen.findByLabelText(/Room name/)
+    type(/Room name/, 'Garden twin')
+    server.answer(call, new Failure(503))
+    await reconnect()
+    await waitFor(() => expect(server.calls(call).length).toBeGreaterThan(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect((screen.getByLabelText(/Room name/) as HTMLInputElement).value).toBe('Garden twin')
+  })
 })
 
 describe('W-05 partner sites: saving something else never changes whether the room is shared', () => {

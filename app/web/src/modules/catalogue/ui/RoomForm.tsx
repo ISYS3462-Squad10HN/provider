@@ -60,7 +60,8 @@ export function RoomForm() {
   const justSaved = (useLocation().state as { savedAt?: string } | null)?.savedAt ?? null
 
   if (room.isPending) return <Loading title="Room" what="room" />
-  if (room.isError)
+  // Only when it never loaded: a failed refresh must not take the form, and what was typed in it, off the screen.
+  if (room.isLoadingError)
     return <LoadError title="Room" what="this room" retry={() => void room.refetch()} />
   return (
     <RoomFields
@@ -80,7 +81,7 @@ export function NewRoomForm() {
   const { packages, partnerNetworkActive } = useRoomOptions()
 
   if (branch.isPending) return <Loading title="New room" what="branch" />
-  if (branch.isError)
+  if (branch.isLoadingError)
     return <LoadError title="New room" what="this branch" retry={() => void branch.refetch()} />
   const blank: Room = {
     id: '',

@@ -6,6 +6,7 @@ import {
   Failure,
   OFFLINE,
   press,
+  reconnect,
   renderScreen,
   signIn,
   stubServer,
@@ -62,6 +63,16 @@ afterEach(() => {
 })
 
 describe('W-09 save', () => {
+  it('keeps what was typed when the profile can’t be refreshed', async () => {
+    const server = await open()
+    type(/Company name/, 'Sakura Stay Kyoto')
+    server.answer('GET /providers/me', new Failure(503))
+    await reconnect()
+    await waitFor(() => expect(server.calls('GET /providers/me').length).toBeGreaterThan(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(field(/Company name/).value).toBe('Sakura Stay Kyoto')
+  })
+
   it('puts the server’s field errors under their fields, and drops one once it is edited', async () => {
     const server = await open()
     server.answer(

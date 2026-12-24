@@ -6,6 +6,7 @@ import {
   Failure,
   OFFLINE,
   press,
+  reconnect,
   renderScreen,
   signIn,
   stubServer,
@@ -174,6 +175,18 @@ describe('D-07 add a branch', () => {
 })
 
 describe('D-07 edit a branch', () => {
+  it('keeps what was typed when the branch can’t be refreshed', async () => {
+    const { server } = open('/branches/br-1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit branch' }))
+    await dialog('Edit branch')
+    type(/Branch name/, 'Kyoto Shijo')
+    server.answer('GET /branches/br-1', new Failure(503))
+    await reconnect()
+    await waitFor(() => expect(server.calls('GET /branches/br-1').length).toBeGreaterThan(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(field(/Branch name/).value).toBe('Kyoto Shijo')
+  })
+
   it('can’t change the country, and shows the new name after saving', async () => {
     const { server } = open('/branches/br-1')
     const renamed = { ...kyoto, name: 'Kyoto Shijo' }

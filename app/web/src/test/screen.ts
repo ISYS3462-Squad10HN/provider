@@ -1,7 +1,7 @@
 // Helpers for tests that open a whole screen. Requests go through the real HTTP client to `stubServer`, so a test
 // can check what was sent, not only what a service was asked to do.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createElement } from 'react'
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
 import { vi } from 'vitest'
@@ -96,6 +96,13 @@ export const type = (label: string | RegExp, value: string) =>
 
 export const press = (name: string | RegExp, inside: HTMLElement = document.body) =>
   fireEvent.click(within(inside).getByRole('button', { name }))
+
+/** The connection drops and comes back: everything on screen that may be out of date is asked for again. */
+export const reconnect = () =>
+  act(async () => {
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+  })
 
 /** The open dialog with this title. */
 export const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name })
