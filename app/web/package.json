@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:mock": "vite --mode mock",
+    "dev:live": "vite --mode live",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",

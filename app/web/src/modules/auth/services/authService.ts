@@ -57,7 +57,9 @@ export const authService = {
 
   googleSignInUrl: () =>
     // The sample backend can't stand in for Google's own pages, so a dev page does (like /dev/checkout).
-    import.meta.env.VITE_MOCK_API === 'true' ? '/dev/google' : GOOGLE_SIGN_IN_URL,
+    import.meta.env.VITE_MOCK_API === 'true' && !import.meta.env.VITE_LIVE_API
+      ? '/dev/google'
+      : GOOGLE_SIGN_IN_URL,
 
   /** Swaps the one-time ticket from the Google callback: signed in, or sign-up still needs fields (F-05). */
   ssoExchange: (ticket: string) => httpClient.post<SsoExchange>(urls.auth.ssoExchange, { ticket }),

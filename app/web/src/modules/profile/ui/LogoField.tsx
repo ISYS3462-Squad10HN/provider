@@ -2,7 +2,7 @@ import { useId, useRef } from 'react'
 import { useImageUploader } from '@/headless/ImageUploader'
 import { initials } from '@/shared/format'
 import { Button, PencilIcon, RemoveIcon, UploadIcon } from '@/shared/ui'
-import { LOGO_PX } from '../hooks/shrinkLogo'
+import { LOGO_MIN_PX, LOGO_PX } from '../hooks/shrinkLogo'
 import type { LogoChange } from '../hooks/useProfile'
 import styles from './LogoField.module.css'
 
@@ -50,7 +50,8 @@ export function LogoField({ logoUrl, companyName, onChange }: LogoFieldProps) {
           Logo (optional)
         </span>
         <p className={styles.hint} id={hintId}>
-          JPG or PNG up to 5 MB. We resize it to {LOGO_PX} × {LOGO_PX} pixels for you.
+          JPG or PNG up to 5 MB, at least {LOGO_MIN_PX} pixels on each side. We shrink larger ones
+          to about {LOGO_PX} pixels for you.
         </p>
         {uploader.errors.map((error) => (
           <p key={error} className={styles.error} role="alert">

@@ -13,8 +13,7 @@ const sakura: Profile = {
   companyName: 'Sakura Stay',
   category: 'HOTEL',
   email: 'reception@sakurastay.jp',
-  dialCode: '+81',
-  phoneNumber: '9012345678',
+  phone: '+819012345678',
   address: '1-2-3 Namba, Osaka',
   countryCode: 'JP',
   logoUrl: null,
@@ -119,7 +118,7 @@ describe('W-09 Save and move: every step acts for the provider the form was open
     await chooseKorea()
     await saveAndMove()
 
-    await waitFor(() => expect(sent).toContain('POST /api/providers/me/country'))
+    await waitFor(() => expect(sent).toContain('PUT /api/providers/me/country'))
   })
 })
 

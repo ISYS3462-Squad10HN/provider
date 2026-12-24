@@ -10,12 +10,11 @@ import {
   ADDRESS_MAX,
   check,
   COMPANY_MAX,
-  toE164,
   type Errors,
   type Field,
   type Values,
 } from './completeSignUpRules'
-import { callingCodes, EMAIL_MAX } from './rules'
+import { callingCodes, EMAIL_MAX, toE164 } from './rules'
 import signIn from './SignInForm.module.css'
 import styles from './CompleteSignUpForm.module.css'
 

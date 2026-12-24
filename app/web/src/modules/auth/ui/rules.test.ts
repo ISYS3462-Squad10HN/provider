@@ -4,6 +4,8 @@ import {
   countryForCode,
   passwordChecks,
   passwordMeetsRules,
+  splitPhone,
+  toE164,
   validateEmail,
   validatePhone,
 } from './rules'
@@ -66,5 +68,23 @@ describe('callingCodes', () => {
     expect(countryForCode('+1', 'JP')).toBe('US')
     expect(countryForCode('+82')).toBe('KR')
     expect(countryForCode('+999')).toBeUndefined()
+  })
+
+  it('splits a saved phone number for the phone field', () => {
+    expect(splitPhone('+819012345678', 'JP')).toEqual({
+      country: 'JP',
+      dialCode: '+81',
+      number: '9012345678',
+    })
+    expect(splitPhone('+16045550100', 'CA').country).toBe('CA')
+    expect(splitPhone('+85212345678')).toMatchObject({ country: 'HK', number: '12345678' })
+    expect(splitPhone('+999123')).toEqual({ country: '', dialCode: '', number: '999123' })
+  })
+
+  it('sends the phone in international form without the trunk 0', () => {
+    expect(toE164('+81', '090-1234-5678')).toBe('+819012345678')
+    expect(toE164('+82', '10 1234 5678')).toBe('+821012345678')
+    // In Italy the 0 is part of the number.
+    expect(toE164('+39', '06 1234 5678')).toBe('+390612345678')
   })
 })

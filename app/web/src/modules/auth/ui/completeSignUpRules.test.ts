@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { check, toE164 } from './completeSignUpRules'
+import { check } from './completeSignUpRules'
 
 const filled = {
   email: '',
@@ -29,10 +29,5 @@ describe('F-05 rules', () => {
     expect(Object.keys(check(empty, false)).sort()).toEqual(
       ['address', 'companyName', 'countryCode', 'phoneNumber'].sort(),
     )
-  })
-
-  it('sends the phone in international form without the trunk 0', () => {
-    expect(toE164('+81', '090-1234-5678')).toBe('+819012345678')
-    expect(toE164('+82', '10 1234 5678')).toBe('+821012345678')
   })
 })

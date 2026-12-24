@@ -4,20 +4,19 @@ import { httpClient } from '@/shared/http/httpClient'
 /** The four provider categories (SRS §2.3, PP-ROOM-S06); customers filter by it. */
 export type ProviderCategory = 'RESORT' | 'HOTEL' | 'MOTEL_HOSTEL' | 'HOMESTAY'
 
-/** LOCAL signs in with email or phone and a password; GOOGLE through Google only (PP-REG-U02). */
-export type AuthMethod = 'LOCAL' | 'GOOGLE'
+/** LOCAL signs in with email or phone and a password; SSO through Google only (PP-REG-U02). */
+export type AuthMethod = 'LOCAL' | 'SSO'
 
-/** PROVIDER_ACCOUNT + PROVIDER_PROFILE as the profile page sees them (ERD). */
+/** The signed-in provider, as the account service answers (`GET /providers/me`). */
 export interface Profile {
   id: string
   companyName: string
   /** Not asked at sign-up, so empty until the provider chooses one. */
   category: ProviderCategory | null
+  /** Can't be changed; the service refuses an update that has it. */
   email: string
-  /** "+81" */
-  dialCode: string
-  /** Digits only, without the calling code. */
-  phoneNumber: string
+  /** With the calling code, digits only: "+819012345678". */
+  phone: string
   address: string
   /** Country of residence, ISO 3166 code; also the account's shard key (PP-REG-U03). */
   countryCode: string
@@ -26,10 +25,7 @@ export interface Profile {
   authMethod: AuthMethod
 }
 
-export type ProfileUpdate = Pick<
-  Profile,
-  'companyName' | 'category' | 'email' | 'dialCode' | 'phoneNumber' | 'address'
->
+export type ProfileUpdate = Pick<Profile, 'companyName' | 'category' | 'phone' | 'address'>
 
 export interface Country {
   code: string
@@ -48,16 +44,20 @@ export const profileService = {
   /** The backend resizes and compresses it (PP-PROFILE-M01) and answers with the new profile. */
   uploadLogo: (file: File, asProvider: string | null) => {
     const form = new FormData()
-    form.append('logo', file)
+    form.append('file', file)
     return httpClient.post<Profile>(urls.profile.logo, form, { asProvider })
   },
 
+  /** Answers without a body. */
   removeLogo: (asProvider: string | null) =>
-    httpClient.delete<Profile>(urls.profile.logo, { asProvider }),
+    httpClient.delete<void>(urls.profile.logo, { asProvider }),
 
-  /** Moves the whole account to the shard for the new country when it changes (PP-PROFILE-U02). */
+  /**
+   * Moves the whole account to the shard for the new country (PP-PROFILE-U02), at most once every two months.
+   * Asking again for the country it is already in changes nothing.
+   */
   changeCountry: (countryCode: string, asProvider: string | null) =>
-    httpClient.post<Profile>(urls.profile.country, { countryCode }, { asProvider }),
+    httpClient.put<Profile>(urls.profile.country, { countryCode }, { asProvider }),
 
   /** Local accounts only; Google accounts have no password. */
   changePassword: (currentPassword: string, newPassword: string, asProvider: string | null) =>

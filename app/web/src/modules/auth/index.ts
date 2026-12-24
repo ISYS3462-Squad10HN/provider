@@ -7,12 +7,11 @@ export { useRestoreSession } from './hooks/useRestoreSession'
 export { useSignOut } from './hooks/useSignOut'
 export {
   callingCodes,
-  countryForCode,
-  EMAIL_MAX,
   passwordChecks,
   passwordMeetsRules,
   phoneDigits,
-  validateEmail,
+  splitPhone,
+  toE164,
   validatePhone,
 } from './ui/rules'
 export type { CallingCode, PasswordCheck } from './ui/rules'

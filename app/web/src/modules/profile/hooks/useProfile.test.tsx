@@ -7,15 +7,17 @@ import { useSessionStore } from '@/shared/stores/sessionStore'
 import { profileService, type Profile, type ProfileUpdate } from '../services/profileService'
 import { profileKeys, useChangeCountry, useSaveProfile, type SaveError } from './useProfile'
 
-vi.mock('./shrinkLogo', () => ({ shrinkLogo: (file: File) => Promise.resolve(file) }))
+vi.mock('./shrinkLogo', () => ({
+  LOGO_MIN_PX: 48,
+  shrinkLogo: (file: File) => Promise.resolve(file),
+}))
 
 const before: Profile = {
   id: 'p-1',
   companyName: 'Sakura Stay',
   category: 'HOTEL',
   email: 'reception@sakurastay.jp',
-  dialCode: '+81',
-  phoneNumber: '9012345678',
+  phone: '+819012345678',
   address: '1-2-3 Namba, Osaka',
   countryCode: 'JP',
   logoUrl: null,
@@ -24,12 +26,10 @@ const before: Profile = {
 const update: ProfileUpdate = {
   companyName: 'Sakura Stay Namba',
   category: 'HOTEL',
-  email: 'desk@sakurastay.jp',
-  dialCode: '+81',
-  phoneNumber: '9012345678',
+  phone: '+819012345678',
   address: '1-2-3 Namba, Osaka',
 }
-const after: Profile = { ...before, companyName: update.companyName, email: update.email }
+const after: Profile = { ...before, companyName: update.companyName }
 
 let client: QueryClient
 function wrapper({ children }: { children: ReactNode }) {

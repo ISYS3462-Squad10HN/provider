@@ -46,6 +46,11 @@ describe('shrinkLogo (PP-PROFILE-M01)', () => {
     expect([result.name, result.type]).toEqual(['front.jpg', 'image/jpeg'])
   })
 
+  it('keeps the short side of a very wide logo at the 48 pixels the service asks for', async () => {
+    await shrinkLogo(picture(2000, 200, 'wordmark.png', 'image/png'))
+    expect(drawn).toMatchObject({ width: 480, height: 48 })
+  })
+
   it('sends a small logo as it is, never enlarged', async () => {
     const file = picture(64, 64, 'icon.png', 'image/png')
     expect(await shrinkLogo(file)).toBe(file)

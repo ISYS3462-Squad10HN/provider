@@ -63,6 +63,17 @@ export function countryForCode(code: string, residence?: string) {
   )?.country
 }
 
+/** A saved phone number ("+819012345678") as the phone field shows it: country, its calling code, and the rest. */
+export function splitPhone(phone: string, residence?: string) {
+  // No calling code is the start of another one, so at most one matches.
+  const code = callingCodes.find((c) => phone.startsWith(c.code))?.code ?? ''
+  return {
+    country: countryForCode(code, residence) ?? '',
+    dialCode: code,
+    number: phone.slice(code.length).replace(/^\+/, ''),
+  }
+}
+
 /** PP-REG-M02: local-part@domain, under 255 characters, letters, digits, "-" and "_", a dot in the domain. */
 export function validateEmail(value: string): string | undefined {
   const email = value.trim()
@@ -75,6 +86,13 @@ export function validateEmail(value: string): string | undefined {
 
 /** The digits of a phone number typed with spaces or hyphens ("90 1234 5678" → "9012345678"). */
 export const phoneDigits = (value: string) => value.replace(/[\s-]/g, '')
+
+/**
+ * "+81" and "090 1234 5678" → "+819012345678": the leading 0 is dialled only inside the country. Italy's is part of
+ * the number and stays.
+ */
+export const toE164 = (dialCode: string, number: string) =>
+  dialCode + (dialCode === '+39' ? phoneDigits(number) : phoneDigits(number).replace(/^0/, ''))
 
 /** PP-REG-M03: a listed calling code, then digits only, fewer than 13 of them. */
 export function validatePhone(dialCode: string, number: string): string | undefined {
