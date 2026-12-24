@@ -62,6 +62,53 @@ describe('PagedTable', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('doesn’t load more on scroll after a refresh fails, until Try again', async () => {
+    const seen = { last: (): void => undefined }
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class extends AlwaysVisible {
+        observe() {
+          seen.last = () => super.observe()
+        }
+      },
+    )
+    let offline = false
+    const loadPage = vi.fn(async (cursor: string | null) => {
+      if (offline) throw new Error('offline')
+      return cursor === null
+        ? { items: ['Aiko Tanaka'], nextCursor: 'p2' }
+        : { items: ['Min Seo'], nextCursor: null }
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryKey = ['refresh-scroll-test']
+    render(
+      <QueryClientProvider client={client}>
+        <PagedTable
+          label="Bookings"
+          queryKey={queryKey}
+          loadPage={loadPage}
+          columns={[{ id: 'guest', header: 'Guest', cell: (row: string) => row }]}
+          getRowKey={(row) => row}
+        />
+      </QueryClientProvider>,
+    )
+    await screen.findByText('Aiko Tanaka')
+    offline = true
+    seen.last = () => undefined
+    await act(() => client.invalidateQueries({ queryKey }))
+    await screen.findByRole('alert')
+    offline = false
+    seen.last()
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(loadPage).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('Min Seo')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    seen.last()
+    expect(await screen.findByText('Min Seo')).toBeTruthy()
+  })
+
   it('stops loading on scroll after a next page fails, and Try again asks once more', async () => {
     let secondCalls = 0
     const loadPage = vi.fn(async (cursor: string | null) => {

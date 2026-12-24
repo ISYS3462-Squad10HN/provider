@@ -6,7 +6,7 @@ import type { PickedImage } from '@/headless/ImageUploader'
 import { HttpError } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { catalogueService, type Room } from '../services/catalogueService'
-import { useSaveRoom, type RoomDraft } from './useRoom'
+import { catalogueKeys, useSaveRoom, type RoomDraft } from './useRoom'
 
 const draft: RoomDraft = {
   name: 'Garden double',
@@ -64,6 +64,47 @@ describe('useSaveRoom when the session ends during the save', () => {
       expect.stringMatching(/\/branches\/br-1\/rooms$/),
       expect.objectContaining({ method: 'POST' }),
     ])
+  })
+})
+
+describe('useSaveRoom when another provider signs in during the save', () => {
+  const other = { id: 'p-2', email: 'p-2@example.jp', companyName: 'Other Inn' }
+
+  it.each([
+    ['another provider signed in', () => useSessionStore.getState().signIn('token-2', other)],
+    ['the provider signed out', () => useSessionStore.getState().signOut()],
+  ])('doesn’t save the fields after the photos when %s', async (_, change) => {
+    const fetchMock = vi.fn(async () => {
+      change()
+      return json([{ id: 'ph-1', name: 'a.jpg', url: '/a.jpg', description: '' }])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useSaveRoom('br-1', 'rm-1'), { wrapper })
+    await act(async () => {
+      await result.current.save(draft, [photo]).catch(() => undefined)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps nothing of the saved room for the next provider', async () => {
+    const saved = { id: 'rm-1', photos: [] }
+    const key = catalogueKeys.room('br-1', 'rm-1')
+    let change = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        change()
+        return json(saved)
+      }),
+    )
+    const { result } = renderHook(() => useSaveRoom('br-1', 'rm-1'), { wrapper })
+    await act(async () => void (await result.current.save(draft, [])))
+    expect(client.getQueryData(key)).toEqual(saved)
+
+    client.clear()
+    change = () => useSessionStore.getState().signIn('token-2', other)
+    await act(async () => void (await result.current.save(draft, [])))
+    expect(client.getQueryData(key)).toBeUndefined()
   })
 })
 

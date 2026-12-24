@@ -1,7 +1,8 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { Failure, OFFLINE, press, renderScreen, stubServer, type } from '@/test/screen'
+import { takeReturn } from '../returnTo'
 import { SignInForm } from './SignInForm'
 
 const provider = { id: 'p-1', email: 'reception@sakurastay.jp', companyName: 'Sakura Stay' }
@@ -57,6 +58,16 @@ describe('F-01 sign in', () => {
     press('Sign in')
     await waitFor(() => expect(router.state.location.pathname).toBe('/subscription/return'))
     expect(router.state.location.search).toBe('?session_id=cs_1')
+  })
+
+  it('remembers that page for the trip to Google', async () => {
+    const { router } = open()
+    const state = { from: '/subscription/return?session_id=cs_1' }
+    await act(() => router.navigate('/sign-in', { state }))
+    const google = screen.getByRole('link', { name: 'Continue with Google' })
+    google.addEventListener('click', (event) => event.preventDefault())
+    fireEvent.click(google)
+    expect(takeReturn()).toBe('/subscription/return?session_id=cs_1')
   })
 
   it('accepts a phone number with its country code, not without', async () => {
