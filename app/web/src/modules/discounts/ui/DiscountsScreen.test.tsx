@@ -20,7 +20,8 @@ const suite = { ...garden, roomId: 'rm-3', name: 'Family suite', policyId: undef
 const POLICIES = 'GET /catalogue/JP/policies'
 const ADD = 'POST /catalogue/JP/policies'
 const SAVE = 'PUT /catalogue/JP/policies/pk-1'
-const saveRoom = (id: string) => `PUT /catalogue/JP/rooms/${id}`
+const saveRooms = (id: string) => `PUT /catalogue/JP/policies/${id}/rooms`
+const ROOMS = 'GET /catalogue/JP/branches/br-1/rooms'
 
 /** The catalogue service with these packages and rooms in Japan: what is saved is there on the next request. */
 function open(path = '/discounts', given = [winterPolicy], korea: Record<string, unknown> = {}) {
@@ -33,18 +34,26 @@ function open(path = '/discounts', given = [winterPolicy], korea: Record<string,
         list.find((x) => x[key] === id)!,
         body,
       )
+  const setRooms = (id: string) => (sent: { body: unknown }) => {
+    const { roomIds } = sent.body as { roomIds: string[] }
+    for (const room of rooms)
+      if (roomIds.includes(room.roomId)) room.policyId = id
+      else if (room.policyId === id) room.policyId = undefined
+    return undefined // 204
+  }
   const server = stubServer({
     ...oneBranch,
     [POLICIES]: () => policies,
     'GET /catalogue/KR/policies': [],
-    'GET /catalogue/JP/branches/br-1/rooms': () => rooms,
+    [ROOMS]: () => rooms,
     [ADD]: ({ body }: { body: object }) => {
       const added = { ...winterPolicy, ...body, policyId: `pk-${policies.length + 8}` }
       policies.push(added)
       return added
     },
     [SAVE]: store(policies, 'policyId', 'pk-1'),
-    ...Object.fromEntries(rooms.map((r) => [saveRoom(r.roomId), store(rooms, 'roomId', r.roomId)])),
+    [saveRooms('pk-1')]: setRooms('pk-1'),
+    [saveRooms('pk-9')]: setRooms('pk-9'),
     ...korea,
   })
   const { router, client } = renderScreen(
@@ -57,9 +66,9 @@ function open(path = '/discounts', given = [winterPolicy], korea: Record<string,
   )
   const roomSaves = () =>
     server.sent
-      .filter((s) => /^PUT .*\/rooms\//.test(s.call))
-      .map((s) => [s.call.split('/').at(-1), (s.body as { policyId: string | null }).policyId])
-  return { server, router, client, policies, rooms, roomSaves }
+      .filter((s) => /^PUT .*\/rooms$/.test(s.call))
+      .map((s) => [s.call.split('/').at(-2), (s.body as { roomIds: string[] }).roomIds])
+  return { server, router, client, policies, rooms, setRooms, roomSaves }
 }
 
 /** One branch in Seoul with one room, next to the Kyoto one. */
@@ -78,7 +87,7 @@ afterEach(() => {
 })
 
 describe('W-07 new package', () => {
-  it('adds the package, then moves the chosen rooms to it with everything else they have', async () => {
+  it('adds the package, then moves the chosen rooms to it in one request', async () => {
     const { server, router, roomSaves } = open('/discounts/new')
     fireEvent.click(await screen.findByLabelText(/Family suite/))
     fireEvent.click(screen.getByLabelText(/Garden double/))
@@ -94,11 +103,7 @@ describe('W-07 new package', () => {
         active: true,
       },
     ])
-    expect(roomSaves()).toEqual([
-      ['rm-1', 'pk-9'],
-      ['rm-3', 'pk-9'],
-    ])
-    expect(server.calls(saveRoom('rm-1'))[0].body).toEqual({ ...garden, policyId: 'pk-9' })
+    expect(roomSaves()).toEqual([['pk-9', ['rm-1', 'rm-3']]])
     expect(await screen.findByText('Rooms using it (2)')).toBeTruthy()
   })
 
@@ -130,7 +135,7 @@ describe('W-07 new package', () => {
     expect((screen.getByLabelText(/^Country/) as HTMLSelectElement).value).toBe('KR')
   })
 
-  it('refuses a name already in use, which the service would accept', async () => {
+  it('refuses a name already in use before sending anything', async () => {
     const { server } = open('/discounts/new')
     await screen.findByLabelText(/Family suite/)
     type(/Package name/, 'winter 10%')
@@ -145,6 +150,32 @@ describe('W-07 new package', () => {
     expect(screen.queryByText(/already have a package with this name/)).toBeNull()
   })
 
+  it('shows the service’s own refusal of a name under the field', async () => {
+    const { server } = open('/discounts/new')
+    server.answer(
+      ADD,
+      new Failure(409, { message: 'Raw', errors: [{ field: 'packageName', message: 'Raw' }] }),
+    )
+    await screen.findByLabelText(/Family suite/)
+    type(/Package name/, 'Spring')
+    type(/^Discount \*/, '10')
+    press('Add package')
+    expect(await screen.findByText(/already have a package with this name/)).toBeTruthy()
+    expect(screen.getByLabelText(/Package name/).getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('leaves out a room that was archived after the form opened', async () => {
+    const { rooms, roomSaves } = open('/discounts/new')
+    fireEvent.click(await screen.findByLabelText(/Garden double/))
+    fireEvent.click(screen.getByLabelText(/Family suite/))
+    rooms.pop()
+    type(/Package name/, 'Spring')
+    type(/^Discount \*/, '15')
+    press('Add package')
+    expect(await screen.findByText('Rooms using it (1)')).toBeTruthy()
+    expect(roomSaves()).toEqual([['pk-9', ['rm-1']]])
+  })
+
   it('takes the name of a package that has ended', async () => {
     const { server } = open('/discounts/new', [
       { ...winterPolicy, active: false, endedAt: '2026-12-20T03:00:00Z' },
@@ -157,9 +188,9 @@ describe('W-07 new package', () => {
     await waitFor(() => expect(server.calls(ADD)).toHaveLength(1))
   })
 
-  it('continues with the same package when a room failed, and sends only what is missing', async () => {
-    const { server, router, rooms, roomSaves } = open('/discounts/new')
-    const working = saveRoom('rm-3')
+  it('continues with the same package when its rooms failed, and never adds a second one', async () => {
+    const { server, router, setRooms, roomSaves } = open('/discounts/new')
+    const working = saveRooms('pk-9')
     server.answer(working, new Failure(503))
     fireEvent.click(await screen.findByLabelText(/Garden double/))
     fireEvent.click(screen.getByLabelText(/Family suite/))
@@ -167,7 +198,7 @@ describe('W-07 new package', () => {
     type(/^Discount \*/, '15')
     press('Add package')
 
-    const message = /The package is added, but not every room is in it yet.*not responding/
+    const message = /The package is added, but its rooms aren’t in it yet.*not responding/
     expect(await screen.findByText(message)).toBeTruthy()
     expect(errorIsAtTheButtons(message, 'Add package')).toBe(true)
     // The package is in Japan now, so the country is no longer a choice.
@@ -177,14 +208,13 @@ describe('W-07 new package', () => {
     expect(within(question).getByText(/^The package is added/)).toBeTruthy()
     press('Keep editing', question)
 
-    server.answer(working, ({ body }: { body: object }) => Object.assign(rooms[2], body))
+    server.answer(working, setRooms('pk-9'))
     press('Add package')
     await waitFor(() => expect(router.state.location.pathname).toBe('/discounts/pk-9'))
     expect(server.calls(ADD)).toHaveLength(1)
     expect(roomSaves()).toEqual([
-      ['rm-1', 'pk-9'],
-      ['rm-3', 'pk-9'],
-      ['rm-3', 'pk-9'],
+      ['pk-9', ['rm-1', 'rm-3']],
+      ['pk-9', ['rm-1', 'rm-3']],
     ])
   })
 
@@ -198,24 +228,27 @@ describe('W-07 new package', () => {
     type(/Package name/, 'Spring')
     type(/^Discount \*/, '15')
     press('Add package')
-    await screen.findByText(/not every room is in it yet/)
+    await screen.findByText(/its rooms aren’t in it yet/)
     expect(server.calls(ADD)).toHaveLength(1)
     expect(roomSaves()).toEqual([])
   })
 
-  it('stops when another provider signs in while the rooms are being moved', async () => {
+  it('never moves the rooms for another provider who signs in meanwhile', async () => {
     const { server, roomSaves } = open('/discounts/new')
-    server.answer(saveRoom('rm-1'), () => {
-      signIn('p-2')
-      return { ...garden, policyId: 'pk-9' }
+    server.answer(ADD, () => {
+      server.answer(ROOMS, () => {
+        signIn('p-2')
+        return [garden, bunk, suite]
+      })
+      return { ...winterPolicy, policyId: 'pk-9' }
     })
     fireEvent.click(await screen.findByLabelText(/Garden double/))
     fireEvent.click(screen.getByLabelText(/Family suite/))
     type(/Package name/, 'Spring')
     type(/^Discount \*/, '15')
     press('Add package')
-    await screen.findByText(/not every room is in it yet/)
-    expect(roomSaves()).toEqual([['rm-1', 'pk-9']])
+    await screen.findByText(/its rooms aren’t in it yet/)
+    expect(roomSaves()).toEqual([])
   })
 
   it('shows the discount as money for a chosen room, and which rooms would move here', async () => {
@@ -279,7 +312,7 @@ describe('W-07 package panel', () => {
     fireEvent.click(save)
 
     expect(await screen.findByText('Rooms using it (1)')).toBeTruthy()
-    expect(roomSaves()).toEqual([['rm-2', null]])
+    expect(roomSaves()).toEqual([['pk-1', ['rm-1']]])
     expect(client.getQueryData(['catalogue', 'room', 'br-1', 'rm-2'])).toBeUndefined()
     expect(server.calls(SAVE)).toHaveLength(0)
   })

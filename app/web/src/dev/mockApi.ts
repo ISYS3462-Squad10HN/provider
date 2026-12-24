@@ -829,7 +829,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
     }
   }
 
-  // Discount packages. Like the service: a name can be used twice, and saving an ended package starts it again.
+  // Discount packages, with the service's refusals.
   if (what === 'policies') {
     const own = emptyCatalogue() ? [] : discountPolicies.filter((p) => p.countryCode === country)
     const view = (policy: PolicyRecord): Policy => ({ ...policy, countryCode: undefined }) as Policy
@@ -839,9 +839,23 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
         200,
         [...own].sort((a, b) => a.packageName.localeCompare(b.packageName)).map(view),
       )
+    const nameTaken = () =>
+      input.active &&
+      own.some(
+        (p) =>
+          p.policyId !== id &&
+          p.active &&
+          p.packageName.toLowerCase() === input.packageName.toLowerCase(),
+      )
+    const refuseName = () =>
+      new Reply(409, {
+        message: 'Another package has this name.',
+        errors: [{ field: 'packageName', message: 'Another package has this name.' }],
+      })
     if (!id && method === 'POST') {
       const refusal = incomplete()
       if (refusal) return refusal
+      if (nameTaken()) return refuseName()
       const record: PolicyRecord = {
         ...input,
         countryCode: country,
@@ -854,7 +868,20 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
     const record = own.find((p) => p.policyId === id)
     if (!record) return catalogueMissing()
     if (method === 'GET') return new Reply(200, view(record))
+    if (method === 'PUT' && !record.active)
+      return new Reply(409, { message: 'This discount package has ended.' })
+    if (method === 'PUT' && inside === 'rooms') {
+      const { roomIds } = body as { roomIds: string[] }
+      const inCountry = rooms.filter((r) => countryOfRoom(r.branchId) === country)
+      if (!roomIds.every((roomId) => inCountry.some((r) => r.id === roomId)))
+        return catalogueMissing()
+      for (const room of inCountry)
+        if (roomIds.includes(room.id)) room.discountPackageId = record.policyId
+        else if (room.discountPackageId === record.policyId) room.discountPackageId = null
+      return new Reply(204)
+    }
     if (method === 'PUT') {
+      if (nameTaken()) return refuseName()
       Object.assign(record, input, {
         endedAt: input.active ? undefined : (record.endedAt ?? new Date().toISOString()),
       })

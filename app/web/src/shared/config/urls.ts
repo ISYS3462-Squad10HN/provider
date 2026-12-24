@@ -51,6 +51,8 @@ export const urls = {
     policies: (country: string) => `/catalogue/${country}/policies`,
     policy: (country: string, policyId: string) =>
       `/catalogue/${country}/policies/${encodeURIComponent(policyId)}`,
+    policyRooms: (country: string, policyId: string) =>
+      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}/rooms`,
   },
   // Sample backend only, until room photos use the catalogue service (#131).
   roomPhotos: (branchId: string, roomId: string) =>

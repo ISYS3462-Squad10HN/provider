@@ -72,7 +72,7 @@ export interface Policy {
 
 type PolicyBody = Omit<Policy, 'policyId' | 'createdAt' | 'endedAt'>
 
-/** The room as the service holds it. A save sends all of it back, so nothing we don't know about is lost. */
+/** The part of a room this module shows. */
 export interface RoomRecord {
   roomId: string
   branchId: string
@@ -161,14 +161,7 @@ export const discountService = {
     return lists.flat()
   },
 
-  /**
-   * Gives one room this package, or none. The service has no call for all of a package's rooms yet (agreed as
-   * `PUT /policies/{id}/rooms` in the contract, api-contract PR #46); until then each room is saved on its own.
-   */
-  setRoomPackage: (country: CountryCode, room: RoomRecord, policyId: string | null, as?: As) =>
-    httpClient.put<RoomRecord>(
-      urls.catalogue.room(country, room.roomId),
-      { ...room, policyId },
-      as,
-    ),
+  /** These rooms use the package and no others. All or nothing; a room leaves the package it had. */
+  savePackageRooms: (country: CountryCode, policyId: string, roomIds: string[], as?: As) =>
+    httpClient.put<void>(urls.catalogue.policyRooms(country, policyId), { roomIds }, as),
 }

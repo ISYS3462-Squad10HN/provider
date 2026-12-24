@@ -168,7 +168,7 @@ function refusalMessage(error: unknown) {
   return error.message
 }
 
-/** The package itself is on the server, but not every room was moved. */
+/** The package itself is on the server, but its rooms weren't saved. */
 class RoomsNotSaved extends Error {
   constructor(cause: unknown) {
     super('Rooms not saved', { cause })
@@ -180,8 +180,8 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 /** The name and the discount. What our form doesn't show (description, dates) is sent back as it was. */
 async function savePolicy(input: PackageInput, id: string | undefined, asProvider: string | null) {
   const { countryCode: country, name, percentage } = input
-  // The service neither refuses a second package with the same name nor a change to an ended one (a change would
-  // start it again), so both are checked here, against what it holds now.
+  // The service refuses a name already in use and a change to an ended package; asking first says so before anything
+  // is sent. What the form doesn't show also comes from here.
   const policies = await discountService.policies(country, { asProvider })
   const current = policies.find((p) => p.policyId === id)
   if (id && !current) throw new HttpError(404, { message: 'Discount package not found' })
@@ -202,29 +202,24 @@ async function savePolicy(input: PackageInput, id: string | undefined, asProvide
   return discountService.updatePolicy(country, current.policyId, body, { asProvider })
 }
 
-/**
- * Gives the package to the chosen rooms and takes it from the others. Starts from what the service holds now, so
- * trying again only sends the rooms still to change.
- */
-async function moveRooms(
+/** Gives the package to the chosen rooms and takes it from the others, in one request. */
+async function saveRooms(
   { countryCode: country, roomIds }: PackageInput,
-  policy: Policy,
+  { policyId }: Policy,
   asProvider: string | null,
-) {
-  const rooms: BranchRoom[] = []
-  for (const { room, branchName } of await discountService.rooms(country, { asProvider })) {
-    const chosen = roomIds.includes(room.roomId)
-    const change = chosen !== (room.policyId === policy.policyId)
-    rooms.push({
-      branchName,
-      room: change
-        ? await discountService.setRoomPackage(country, room, chosen ? policy.policyId : null, {
-            asProvider,
-          })
-        : room,
-    })
-  }
-  return rooms
+): Promise<BranchRoom[]> {
+  const rooms = await discountService.rooms(country, { asProvider })
+  const isChosen = ({ room }: BranchRoom) => roomIds.includes(room.roomId)
+  if (rooms.every((r) => isChosen(r) === (r.room.policyId === policyId))) return rooms
+  // Only rooms that are still there: one may have been archived since the form opened.
+  const chosen = rooms.filter(isChosen)
+  await discountService.savePackageRooms(
+    country,
+    policyId,
+    chosen.map(({ room }) => room.roomId),
+    { asProvider },
+  )
+  return chosen.map((r) => ({ ...r, room: { ...r.room, policyId } }))
 }
 
 /**
@@ -245,7 +240,7 @@ export function useSavePackage(packageId?: string) {
       const policy = await savePolicy(input, packageId ?? added, providerId)
       if (!packageId) setAdded(policy.policyId)
       try {
-        return toPackage(input.countryCode, policy, await moveRooms(input, policy, providerId))
+        return toPackage(input.countryCode, policy, await saveRooms(input, policy, providerId))
       } catch (error) {
         throw new RoomsNotSaved(error)
       }
@@ -265,8 +260,8 @@ export function useSavePackage(packageId?: string) {
         if (e instanceof RoomsNotSaved) {
           // Say what is already saved, so Save again doesn't look risky.
           const saved = packageId
-            ? 'The name and discount are saved, but not every room is.'
-            : 'The package is added, but not every room is in it yet.'
+            ? 'The name and discount are saved, but the rooms aren’t.'
+            : 'The package is added, but its rooms aren’t in it yet.'
           throw new Error(`${saved} ${refusalMessage(e.cause)}`)
         }
         // The HttpError rides along so the form can place field errors; the message is plain words.

@@ -39,7 +39,7 @@ export function DiscountsScreen() {
         title: 'Discard your changes?',
         message: isNew
           ? added.current
-            ? 'The package is added, but the rooms still missing stay out of it.'
+            ? 'The package is added, but the rooms you chose stay out of it.'
             : 'The new package is not added.'
           : 'The package stays as it was before you started editing.',
         confirmLabel: 'Discard changes',
