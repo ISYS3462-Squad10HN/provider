@@ -1,0 +1,122 @@
+package squad10.group20.providerproperty.repository;
+
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import squad10.group20.providerproperty.dto.PropertyMessages.DiscountPolicy;
+import squad10.group20.providerproperty.dto.PropertyMessages.Listing;
+import squad10.group20.providerproperty.dto.PropertyMessages.Market;
+
+@Repository
+public class JdbcPropertyRepository implements PropertyRepository {
+    private final String publicUrl;
+    private final JdbcTemplate directory;
+    private final Map<String, JdbcTemplate> shards;
+
+    public JdbcPropertyRepository(@Qualifier("directoryDataSource") DataSource directory,
+            @Qualifier("jpDataSource") DataSource jp, @Qualifier("krDataSource") DataSource kr, @Value("${property.public-url}") String publicUrl) {
+        this.publicUrl = publicUrl.replaceAll("/+$", "");
+        this.directory = new JdbcTemplate(directory);
+        this.shards = Map.of("JP", new JdbcTemplate(jp), "KR", new JdbcTemplate(kr));
+    }
+
+    @Override
+    public boolean bindRequest(String operation, String key, String hash) {
+        directory.update("INSERT INTO request_binding(operation, idempotency_key, payload_hash) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                operation, key, hash);
+        String existing = directory.queryForObject(
+                "SELECT payload_hash FROM request_binding WHERE operation=? AND idempotency_key=?",
+                String.class, operation, key);
+        return hash.equals(existing);
+    }
+
+    @Override
+    public Optional<Market> market(String country, String cityCode) {
+        return directory.query("SELECT country_code, city_code, name, time_zone FROM market WHERE country_code=? AND city_code=?",
+                (rs, row) -> new Market(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)),
+                country, cityCode).stream().findFirst();
+    }
+
+    @Override
+    public List<Market> markets(String country) {
+        return directory.query("SELECT country_code, city_code, name, time_zone FROM market WHERE country_code=? ORDER BY name,city_code",
+                (rs, row) -> new Market(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)), country);
+    }
+
+    @Override
+    public List<String> countriesForProvider(String providerId) {
+        return directory.queryForList("SELECT country_code FROM provider_route WHERE provider_id=? ORDER BY country_code",
+                String.class, providerId);
+    }
+
+    @Override
+    public List<Listing> listings(String country, String cityCode, String providerId, String roomId,
+                                  LocalDate checkIn, LocalDate checkOut) {
+        JdbcTemplate shard = shards.get(country);
+        if (shard == null) throw new IllegalArgumentException("Unsupported property shard");
+        String sql = """
+                SELECT p.provider_id, p.provider_name, p.category, p.logo_url, b.branch_id, b.address,
+                       b.city_code, r.room_id, r.room_name, r.room_type, r.listed_quantity, r.max_guests,
+                       r.nightly_amount, r.currency, d.policy_id, d.package_name, d.percentage,
+                       inv.days, inv.quantity,
+                       ARRAY(SELECT a.amenity FROM room_amenity a WHERE a.room_id=r.room_id ORDER BY a.amenity) amenities,
+                       ARRAY(SELECT COALESCE(i.image_url,i.image_id) FROM room_image i WHERE i.room_id=r.room_id ORDER BY i.display_order) images
+                FROM property_room r
+                JOIN property_branch b ON b.branch_id=r.branch_id
+                JOIN property_provider p ON p.provider_id=b.provider_id
+                LEFT JOIN discount_policy d ON d.policy_id=r.policy_id AND d.provider_id=p.provider_id AND d.active
+                    AND (d.starts_on IS NULL OR d.starts_on <= (CURRENT_TIMESTAMP AT TIME ZONE '__TIME_ZONE__')::date)
+                    AND (d.ends_on IS NULL OR d.ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE '__TIME_ZONE__')::date)
+                LEFT JOIN LATERAL (
+                    SELECT count(*) days, min(available_quantity) quantity FROM room_inventory_day
+                    WHERE room_id=r.room_id AND stay_date >= CAST(? AS date) AND stay_date < CAST(? AS date)
+                ) inv ON true
+                WHERE NOT r.archived AND NOT b.archived AND NOT p.archived
+                """;
+        sql = sql.replace("__TIME_ZONE__", country.equals("JP") ? "Asia/Tokyo" : "Asia/Seoul");
+        if (cityCode != null) sql += " AND b.city_code=?";
+        if (providerId != null) sql += " AND p.provider_id=?";
+        if (roomId != null) sql += " AND r.room_id=?";
+        var args = new java.util.ArrayList<Object>();
+        args.add(checkIn == null ? null : java.sql.Date.valueOf(checkIn));
+        args.add(checkOut == null ? null : java.sql.Date.valueOf(checkOut));
+        if (cityCode != null) args.add(cityCode);
+        if (providerId != null) args.add(providerId);
+        if (roomId != null) args.add(roomId);
+        long nights = checkIn == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(checkIn, checkOut);
+        return shard.query(sql, (rs, row) -> listing(rs, nights, country), args.toArray());
+    }
+
+    private Listing listing(ResultSet rs, long nights, String country) throws SQLException {
+        int listed = rs.getInt("listed_quantity");
+        int quantity = rs.getInt("quantity");
+        int available = nights == 0 || rs.getLong("days") == 0 ? listed
+                : rs.getLong("days") == nights ? quantity : Math.min(listed, quantity);
+        String policyId = rs.getString("policy_id");
+        DiscountPolicy policy = policyId == null ? null : new DiscountPolicy(policyId, rs.getString("package_name"),
+                rs.getBigDecimal("percentage"), "PREMIUM");
+        return new Listing(rs.getString("provider_id"), rs.getString("provider_name"), rs.getString("category"),
+                rs.getString("logo_url"), rs.getString("branch_id"), rs.getString("address"), rs.getString("city_code"),
+                rs.getString("room_id"), rs.getString("room_name"), rs.getString("room_type"), listed, available,
+                rs.getInt("max_guests"), rs.getBigDecimal("nightly_amount"), rs.getString("currency"), strings(rs.getArray("amenities")),
+                strings(rs.getArray("images")).stream().map(id -> id.startsWith("http://") || id.startsWith("https://") ? id : publicUrl + "/api/catalogue-media/" + country + "/" + id).toList(), policy);
+    }
+
+    private List<String> strings(Array array) throws SQLException {
+        try {
+            return Arrays.asList((String[]) array.getArray());
+        } finally {
+            array.free();
+        }
+    }
+}
