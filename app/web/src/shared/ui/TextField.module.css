@@ -1,0 +1,129 @@
+.field {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+}
+
+.labelRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--type-caption);
+}
+
+.label {
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--sumi);
+  font: inherit;
+  font-size: 1rem; /* 16px stops phones zooming on focus */
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.input::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
+
+.input:hover:not(:disabled, :focus-visible) {
+  border-color: var(--sumi);
+}
+
+.input:focus-visible {
+  outline: none;
+  border-color: var(--field-focus);
+  box-shadow: inset 0 0 0 1px var(--field-focus);
+}
+
+.input:disabled {
+  background: var(--muted);
+  color: var(--sumi-2);
+  cursor: not-allowed;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--error-mark);
+  box-shadow: inset 0 0 0 1px var(--error-mark);
+}
+
+.count,
+.over {
+  font-variant-numeric: tabular-nums;
+  color: var(--sumi-2);
+}
+
+.over {
+  color: var(--error-text);
+  font-weight: 600;
+}
+
+.prefixWrap {
+  position: relative;
+  display: block;
+}
+
+.prefix {
+  position: absolute;
+  left: var(--space-4);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--sumi-2);
+  pointer-events: none;
+}
+
+.withPrefix {
+  width: 100%;
+  padding-left: calc(var(--space-4) + 1.25rem);
+}
+
+.suffix {
+  position: absolute;
+  right: var(--space-4);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--sumi-2);
+  pointer-events: none;
+}
+
+.withSuffix {
+  width: 100%;
+  padding-right: calc(var(--space-4) + 1.25rem);
+}
+
+.textarea {
+  min-height: 6rem;
+  padding: var(--space-3) var(--space-4);
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.hint,
+.error {
+  font-size: var(--type-caption);
+}
+
+.hint {
+  color: var(--sumi-2);
+}
+
+.error {
+  color: var(--error-text);
+  font-weight: 500;
+}
+
+/* Required fields: a star after the label; the form says once what it means. */
+.required {
+  color: var(--error-text);
+}

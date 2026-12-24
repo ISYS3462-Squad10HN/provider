@@ -1,0 +1,154 @@
+/* Wide screens: what it gives on the left, the plan card on the right (like a price summary beside its details). */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
+  grid-template-areas: 'about plan';
+  gap: var(--space-10);
+  align-items: start;
+  margin-top: var(--space-2);
+}
+
+.plan {
+  grid-area: plan;
+}
+
+.about {
+  grid-area: about;
+  display: grid;
+  gap: var(--space-8);
+  max-width: 40rem;
+}
+
+.about h2,
+.payments h2 {
+  font-size: var(--type-h3);
+  margin-bottom: var(--space-3);
+}
+
+.gives {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.gives li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* The tick lines up with the first line of text. */
+.gives svg {
+  flex: none;
+  margin-top: 0.2rem;
+  color: var(--success-mark);
+}
+
+/* The plan card floats beside the text, so it is a soft card (DESIGN.md §8.5). */
+.card {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.price b {
+  font-size: var(--type-h2);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.price span {
+  color: var(--ink-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--type-body-sm);
+}
+
+.facts dt {
+  color: var(--sumi-2);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.daysLeft {
+  margin-top: calc(-1 * var(--space-2));
+  font-size: var(--type-caption);
+  color: var(--sumi-2);
+}
+
+.renewal {
+  font-size: var(--type-body-sm);
+}
+
+.wide {
+  width: 100%;
+}
+
+/* A small button keeps its own width inside the card's grid. */
+.start {
+  justify-self: start;
+}
+
+.note,
+.muted {
+  font-size: var(--type-caption);
+  color: var(--ink-2);
+}
+
+.payments {
+  margin-top: var(--space-12);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.receipt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--brand-text);
+  font-weight: 600;
+  white-space: nowrap;
+  text-underline-offset: 3px;
+}
+
+/* The same hover as every link that is the action: darker indigo, thicker underline. */
+.receipt:hover {
+  color: var(--brand-hover);
+  text-decoration-thickness: 2px;
+}
+
+/* Tablets and phones: the plan card first, so the action is in view straight away (lo-fi review 2, 9 Dec). */
+@media (max-width: 1024px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'plan'
+      'about';
+    gap: var(--space-8);
+  }
+
+  .plan {
+    max-width: 30rem;
+  }
+}
+
+/* The date beside "Ended" in grey, so the two don't run together. */
+.when {
+  color: var(--sumi-2);
+  font-weight: 600;
+}

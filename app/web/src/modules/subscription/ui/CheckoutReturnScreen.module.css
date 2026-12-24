@@ -1,0 +1,13 @@
+.amount {
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Two buttons side by side under the message ("Check again", "Back to Partner network"). */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}

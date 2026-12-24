@@ -1,7 +1,28 @@
+import { fileURLToPath, URL } from 'node:url'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 
-// https://vite.dev/config/
-export default defineConfig({
-  plugins: [react()],
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  return {
+    plugins: [react()],
+    resolve: {
+      alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          // React, the router and TanStack Query change far less often than the app: their own file
+          // stays cached in the browser across releases.
+          codeSplitting: { groups: [{ name: 'libraries', test: /node_modules/ }] },
+        },
+      },
+    },
+    server: {
+      // In development the gateway runs separately; /api calls are forwarded to it.
+      proxy: {
+        '/api': { target: env.VITE_GATEWAY_URL ?? 'http://localhost:8080', changeOrigin: true },
+      },
+    },
+  }
 })

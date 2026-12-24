@@ -1,0 +1,142 @@
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { plural } from '@/shared/format'
+import {
+  Alert,
+  ArchiveIcon,
+  Button,
+  BuildingPicture,
+  buttonClassName,
+  EmptyState,
+  PageHeader,
+  PlusIcon,
+} from '@/shared/ui'
+import { useBranchList } from '../hooks/useBranches'
+import type { Branch } from '../services/catalogueService'
+import { BranchDialog } from './BranchDialog'
+import styles from './BranchesScreen.module.css'
+import { countries } from './options'
+
+const countryName = (code: Branch['countryCode']) => countries.find((c) => c.code === code)?.name
+
+/** W-03: the provider's branches, each one property at one address (PP-ROOM-S01). */
+export function BranchesScreen() {
+  const branches = useBranchList()
+  const navigate = useNavigate()
+  const [adding, setAdding] = useState(false)
+
+  const addButton = (
+    <Button onClick={() => setAdding(true)}>
+      <PlusIcon />
+      Add branch
+    </Button>
+  )
+
+  let body
+  if (branches.isPending) {
+    body = (
+      <ul className={styles.grid} aria-busy="true" aria-label="Loading branches">
+        {[0, 1, 2].map((i) => (
+          <li key={i} className={styles.skeleton}>
+            <span className={styles.photo} />
+            <span className={styles.lineWide} />
+            <span className={styles.line} />
+          </li>
+        ))}
+      </ul>
+    )
+  } else if (branches.isError) {
+    body = (
+      <Alert
+        tone="error"
+        action={
+          <Button variant="secondary" size="small" onClick={() => void branches.refetch()}>
+            Try again
+          </Button>
+        }
+      >
+        Couldn’t load your branches.
+      </Alert>
+    )
+  } else if (branches.data.length === 0) {
+    body = (
+      <EmptyState picture={<BuildingPicture />} title="Add your first branch" action={addButton}>
+        A branch is one property: its name, city and address.
+      </EmptyState>
+    )
+  } else {
+    body = (
+      <ul className={styles.grid}>
+        {branches.data.map((b) => (
+          <li key={b.id} className={styles.tile}>
+            {b.coverPhotoUrl ? (
+              <img className={styles.photo} src={b.coverPhotoUrl} alt="" loading="lazy" />
+            ) : (
+              // Same as the room list's empty photo: grey box, thin outline, a line icon (here a building).
+              <span className={`${styles.photo} ${styles.missing}`}>
+                <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true">
+                  <path d="M4 20V6.5A1.5 1.5 0 0 1 5.5 5H13a1.5 1.5 0 0 1 1.5 1.5V20M14.5 10h4A1.5 1.5 0 0 1 20 11.5V20M2.5 20h19M7.5 8.5h1M10.5 8.5h1M7.5 11.5h1M10.5 11.5h1M7.5 14.5h1M10.5 14.5h1M17 13.5h.5M17 16.5h.5M8.5 20v-2.5h2V20" />
+                </svg>
+                No room photos yet
+              </span>
+            )}
+            <h2 className={styles.name}>
+              {/* Stretched over the whole tile; the pending link sits above it. */}
+              <Link className={styles.open} to={`/branches/${encodeURIComponent(b.id)}`}>
+                {b.name}
+              </Link>
+            </h2>
+            <p className={styles.address}>
+              {b.address}, {b.city.name}, {countryName(b.countryCode)}
+            </p>
+            <p className={styles.rooms}>
+              {b.roomTypes
+                ? `${plural(b.roomTypes, 'room type')}, ${plural(b.roomCount, 'room')}`
+                : 'No rooms yet'}
+            </p>
+            {b.pendingBookings ? (
+              <Link className={styles.pending} to={`/bookings?branch=${encodeURIComponent(b.id)}`}>
+                <span className={styles.count}>{b.pendingBookings}</span>{' '}
+                <span className={styles.pendingText}>
+                  {b.pendingBookings === 1 ? 'booking waits' : 'bookings wait'} for approval
+                </span>
+              </Link>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  const hasBranches = Boolean(branches.data?.length)
+
+  return (
+    <div>
+      <PageHeader
+        title="Branches and rooms"
+        actions={
+          // A new provider has nothing archived yet, and the empty state carries Add branch.
+          hasBranches ? (
+            <>
+              {/* A place to go, not an action: a link, so the one button is Add branch. */}
+              <Link className={buttonClassName('quiet')} to="/branches/archived">
+                <ArchiveIcon />
+                Archived rooms
+              </Link>
+              {addButton}
+            </>
+          ) : null
+        }
+      />
+      {body}
+      <BranchDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onSaved={(branch) => {
+          setAdding(false)
+          navigate(`/branches/${encodeURIComponent(branch.id)}`)
+        }}
+      />
+    </div>
+  )
+}

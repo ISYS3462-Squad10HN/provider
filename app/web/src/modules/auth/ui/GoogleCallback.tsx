@@ -1,0 +1,50 @@
+import { useEffect, useRef, useState } from 'react'
+import { Navigate, useSearchParams } from 'react-router'
+import { useFinishSignIn, useSsoExchange } from '../hooks/useGoogleSignIn'
+import { GoogleProblem } from './GoogleProblem'
+
+// Google sends the browser here with a one-time ticket. A known provider is signed in; a new one finishes
+// sign-up on F-05 with the fields Google didn't give.
+export function GoogleCallback() {
+  const ticket = useSearchParams()[0].get('ticket') ?? ''
+  const exchange = useSsoExchange(ticket)
+  const finish = useFinishSignIn()
+  const started = useRef(false)
+  const [signedIn, setSignedIn] = useState(false)
+  const [failure, setFailure] = useState<unknown>(null)
+
+  const data = exchange.data
+  useEffect(() => {
+    if (data?.status !== 'AUTHENTICATED' || started.current) return
+    started.current = true
+    finish(data.tokens).then(
+      () => setSignedIn(true),
+      (error: unknown) => setFailure(error),
+    )
+  }, [data, finish])
+
+  if (!ticket) return <GoogleProblem error={null} onRetry={() => undefined} />
+  if (exchange.isError || failure) {
+    return (
+      <GoogleProblem
+        error={exchange.error ?? failure}
+        onRetry={() => {
+          // Signed in but "who am I" failed: ask that again (the ticket is used up). Otherwise swap it again.
+          if (failure) {
+            setFailure(null)
+            started.current = false
+          } else void exchange.refetch()
+        }}
+      />
+    )
+  }
+  if (data?.status === 'REGISTRATION_REQUIRED') {
+    return <Navigate to={`/register/complete?ticket=${encodeURIComponent(ticket)}`} replace />
+  }
+  if (signedIn) return <Navigate to="/bookings" replace />
+  return (
+    <div className="page-loading" role="status">
+      Signing you in…
+    </div>
+  )
+}
