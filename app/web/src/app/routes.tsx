@@ -26,6 +26,13 @@ const discounts = page(
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignInPage /> },
   {
+    path: '/activate',
+    lazy: page(
+      () => import('@/pages/ActivatePage'),
+      (m) => m.ActivatePage,
+    ),
+  },
+  {
     path: '/register',
     lazy: page(
       () => import('@/pages/RegisterPage'),

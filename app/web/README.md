@@ -19,6 +19,10 @@ the Partner network subscription, which is kept for the session because paying l
 the browser console, then reload:
 
 - `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no branches, rooms or packages.
+- Open `/register` for the sample registration and follow the activation link on the confirmation screen.
+  Use `reception@sakurastay.jp` to see duplicate-email feedback or `/activate?token=expired-sample` to see
+  expired-link feedback. Generated links work in the current tab until reload. Sign in with the demo
+  account above.
 - `sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'ending' | 'expired')` and
   `sessionStorage.removeItem('mock-partner-network')`: Partner network states.
 - `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (email read-only, no password).
@@ -86,7 +90,8 @@ src/
 | Route | Screen (module) | Status |
 |---|---|---|
 | `/sign-in` | F-01 Sign in, email or phone + password, Continue with Google (auth) | built |
-| `/register` | F-02 Register (auth) | placeholder |
+| `/register` | F-02 Register (auth) | Development fixtures while #97 and #100 are pending |
+| `/activate` | F-03 Activate account (auth) | Account REST and a local demo fixture |
 | `/bookings`, `/bookings/:id` | W-01 Bookings tabs and search, W-02 booking panel: approve, cancel, archive (bookings) | built |
 | `/branches` | W-03 Branches, D-07 add branch (catalogue) | built |
 | `/branches/:id` | W-04 Branch rooms, D-07 edit branch, D-04 archive room (catalogue) | built |
