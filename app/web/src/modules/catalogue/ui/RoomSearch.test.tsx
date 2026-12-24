@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpError } from '@/shared/http/httpClient'
@@ -140,7 +140,10 @@ describe('W-12 room search', () => {
   it("doesn't search with check-out before check-in, and says why", async () => {
     const search = vi.spyOn(catalogueService, 'searchRooms')
     renderAt('/room-search')
-    fireEvent.change(await screen.findByLabelText(/City/), { target: { value: 'ct-osaka' } })
+    const city = (await screen.findByLabelText(/City/)) as HTMLInputElement
+    await waitFor(() => expect(city.disabled).toBe(false))
+    fireEvent.change(city, { target: { value: 'Osaka' } })
+    fireEvent.click(screen.getByRole('option', { name: /Osaka/ }))
     fireEvent.change(screen.getByLabelText(/Check-out/), { target: { value: checkIn } })
     fireEvent.change(screen.getByLabelText(/Check-in/), { target: { value: addDays(checkIn, 2) } })
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))

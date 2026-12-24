@@ -186,9 +186,9 @@ describe('W-05 save', () => {
       'This package has ended. Choose another one, or no discount.',
     ],
     [
-      'Update daily availability before reducing quantity.',
+      'More rooms than this are already taken on a coming day.',
       /Number of rooms/,
-      'On some coming days more rooms than this are open for booking.',
+      'More rooms than this are already booked on a coming day.',
     ],
   ])('puts “%s” under its field in our words', async (message, label, shown) => {
     const { server } = open()

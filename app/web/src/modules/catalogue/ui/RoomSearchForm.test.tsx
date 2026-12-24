@@ -1,7 +1,16 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { Failure, OFFLINE, press, renderScreen, signIn, stubServer, type } from '@/test/screen'
+import {
+  Failure,
+  find,
+  OFFLINE,
+  press,
+  renderScreen,
+  signIn,
+  stubServer,
+  type,
+} from '@/test/screen'
 import { market } from '@/test/catalogue'
 import type { SearchResult } from '../services/catalogueService'
 import { ProviderRoomsScreen } from './ProviderRoomsScreen'
@@ -76,9 +85,10 @@ afterEach(() => {
 describe('W-12 search form', () => {
   it('searches for exactly what was filled in, and keeps it in the address', async () => {
     const { server, address } = open('/room-search')
-    await screen.findByRole('option', { name: 'Osaka' })
+    const city = (await screen.findByLabelText(/^City/)) as HTMLInputElement
+    await waitFor(() => expect(city.disabled).toBe(false))
     type(/^Search/, ' garden ')
-    type(/^City/, 'ct-osaka')
+    await find(/^City/, 'osaka', /^Osaka/)
     type(/^Check-out/, checkOut)
     type(/^Check-in/, checkIn)
     type(/^Adults/, '3')

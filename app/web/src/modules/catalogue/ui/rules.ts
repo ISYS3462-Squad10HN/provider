@@ -24,8 +24,8 @@ export function refusedRoomFields(error: unknown): RoomFieldErrors {
   if (error instanceof HttpError && error.status === 409) {
     if (/policy|package/i.test(error.message))
       errors.package = 'This package has ended. Choose another one, or no discount.'
-    else if (/quantity/i.test(error.message))
-      errors.count = 'On some coming days more rooms than this are open for booking.'
+    else if (/already taken/i.test(error.message))
+      errors.count = 'More rooms than this are already booked on a coming day.'
   }
   return errors
 }

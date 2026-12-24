@@ -128,6 +128,7 @@ Each is a hook with the behaviour plus a default component with our look; screen
 | `PagedTable` | Loads pages by cursor (`{ items, nextCursor }`), loads more at the end of the list; after a failed next page it stops loading on scroll and offers Try again under the rows; table on wide screens, cards on phones |
 | `ConfirmDialog` | Open, wait while the action runs, keep the error if it fails; native `<dialog>` |
 | `MultiSelect` | Filter, toggle, select all / clear; the caller keeps the chosen values |
+| `Combobox` | A search box for one choice from a very long list (cities): best matches first, 50 at a time, keyboard; typing lets go of the earlier choice |
 | `ImageUploader` | Pick, drag to order, cover, descriptions, size and type limits; `replace` for one-image use (the profile logo draws its own tile with the hook) |
 
 ## Shared UI (`shared/ui`)

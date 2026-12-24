@@ -5,6 +5,7 @@ import {
   dialog,
   errorIsAtTheButtons,
   Failure,
+  find,
   OFFLINE,
   press,
   reconnect,
@@ -123,7 +124,7 @@ describe('D-07 add a branch', () => {
   async function openForm(answers?: Record<string, unknown>) {
     const opened = open('/branches', answers)
     fireEvent.click(await screen.findByRole('button', { name: 'Add branch' }))
-    await screen.findByRole('option', { name: 'Osaka' })
+    await waitFor(() => expect(field(/^City/).disabled).toBe(false))
     return opened
   }
 
@@ -134,10 +135,11 @@ describe('D-07 add a branch', () => {
     server.answer(KOREA, [added])
     server.answer('GET /catalogue/KR/branches/br-7/rooms', [])
     type(/Branch name/, ' Seoul Station ')
-    type(/^City/, 'JP-OSA')
+    await find(/^City/, 'osa', 'Osaka')
+    expect(field(/^City/).value).toBe('Osaka')
     type(/^Country/, 'KR')
     type(/^Address/, '1 Hangang-daero')
-    await screen.findByRole('option', { name: 'Seoul' })
+    await waitFor(() => expect(field(/^City/).disabled).toBe(false))
     expect(field(/^City/).value).toBe('')
 
     // Without a city from the new country nothing is sent.
@@ -145,7 +147,7 @@ describe('D-07 add a branch', () => {
     expect(field(/^City/).getAttribute('aria-invalid')).toBe('true')
     expect(server.calls(ADD_IN_KOREA)).toHaveLength(0)
 
-    type(/^City/, 'KR-SEL')
+    await find(/^City/, 'Seoul')
     press('Add branch', await dialog('Add a branch'))
     await waitFor(() => expect(router.state.location.pathname).toBe('/branches/br-7'))
     expect(server.calls(ADD_IN_KOREA)[0].body).toEqual({
@@ -168,7 +170,7 @@ describe('D-07 add a branch', () => {
     const { server } = await openForm()
     server.answer(ADD_IN_JAPAN, failure)
     type(/Branch name/, 'Osaka Namba')
-    type(/^City/, 'JP-OSA')
+    await find(/^City/, 'Osaka')
     type(/^Address/, '2-14-7 Namba')
     press('Add branch', await dialog('Add a branch'))
     expect(await screen.findByText(message)).toBeTruthy()
@@ -186,7 +188,7 @@ describe('D-07 add a branch', () => {
       }),
     )
     type(/Branch name/, 'Osaka Namba')
-    type(/^City/, 'JP-OSA')
+    await find(/^City/, 'Osaka')
     type(/^Address/, '2-14-7 Namba')
     press('Add branch', await dialog('Add a branch'))
     const refused = 'This address can’t be used. Check it.'
@@ -205,12 +207,13 @@ describe('D-07 add a branch', () => {
         market('JP-OSA', 'Osaka'),
       ],
     })
-    expect([...field(/^City/).querySelectorAll('option')].map((o) => o.textContent)).toEqual([
-      'Choose a city',
-      'Asahi (ACO)',
-      'Asahi (ACP)',
-      'Osaka',
-    ])
+    type(/^City/, 'asahi')
+    expect(
+      screen
+        .getAllByRole('option')
+        .filter((o) => o.tagName === 'LI')
+        .map((o) => o.textContent),
+    ).toEqual(['Asahi (ACO)', 'Asahi (ACP)'])
   })
 
   it('asks before Esc loses what was typed, but not when nothing was', async () => {

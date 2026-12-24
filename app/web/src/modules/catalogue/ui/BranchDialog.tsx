@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type RefObject,
 } from 'react'
+import { Combobox } from '@/headless/Combobox'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { Alert, Button, SelectField, TextField } from '@/shared/ui'
 import { useCities, useSaveBranch } from '../hooks/useBranches'
@@ -204,22 +205,20 @@ function BranchFields({
         </SelectField>
       )}
 
-      <SelectField
+      <Combobox
+        // Starts empty again for another country.
+        key={country}
         label="City"
+        many="cities"
+        options={(cities.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
         value={cityId}
+        onChange={setCityId}
+        placeholder={cities.isPending ? 'Loading cities…' : 'Type to find a city'}
         hint={cities.isError ? 'Couldn’t load the cities. Close and try again.' : undefined}
         error={errors.city}
         disabled={cities.isPending}
-        onChange={(e) => setCityId(e.target.value)}
         required
-      >
-        <option value="">{cities.isPending ? 'Loading cities…' : 'Choose a city'}</option>
-        {(cities.data ?? []).map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </SelectField>
+      />
 
       <TextField
         label="Address"
