@@ -1,4 +1,5 @@
 import { API_BASE, urls } from '@/shared/config/urls'
+import { pendingSignOut } from '@/shared/stores/pendingSignOut'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { isTemporaryStatus } from './status'
 
@@ -131,6 +132,8 @@ type Refresh = { kind: 'refreshed' } | { kind: 'refused' } | { kind: 'failed'; e
 let refreshing: Promise<Refresh> | null = null
 
 function refreshAccessToken(): Promise<Refresh> {
+  // Signed out in another tab while the server couldn't be told: this tab must not keep the session going.
+  if (pendingSignOut.isSet()) return Promise.resolve({ kind: 'refused' })
   refreshing ??= (async (): Promise<Refresh> => {
     try {
       const response = await fetch(buildUrl(urls.auth.refresh), {
