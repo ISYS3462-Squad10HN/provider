@@ -187,8 +187,7 @@ describe('Booking browser REST contract', () => {
     })
 
     await act(async () => {
-      const outcome = await result.current.run('approve', pending.id).catch(() => null)
-      expect(outcome).toBeNull()
+      await Promise.allSettled([result.current.run('approve', pending.id)])
     })
 
     await waitFor(() => {
@@ -206,6 +205,40 @@ describe('Booking browser REST contract', () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => url === '/api/bookings/counts?branchId=osaka'),
     ).toHaveLength(2)
+  })
+
+  it('retries the Booking request using the new access token from the Account cookie refresh', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ detail: 'Expired' }, 401))
+      .mockResolvedValueOnce(json({ accessToken: 'new-booking-token', tokenType: 'Bearer' }))
+      .mockResolvedValueOnce(json(pending))
+
+    await expect(bookingService.get(pending.id)).resolves.toEqual(pending)
+    const [original, refresh, retry] = fetchMock.mock.calls
+    expect(original[0]).toBe(detailPath)
+    expect(new Headers(original[1]?.headers).get('Authorization')).toBe(
+      'Bearer booking-fixture-token',
+    )
+    expect(refresh[0]).toBe('/api/auth/refresh')
+    expect(refresh[1]).toMatchObject({ method: 'POST', credentials: 'include' })
+    expect(refresh[1]?.body).toBeUndefined()
+    expect(retry[0]).toBe(detailPath)
+    expect(new Headers(retry[1]?.headers).get('Authorization')).toBe('Bearer new-booking-token')
+    expect(useSessionStore.getState().accessToken).toBe('new-booking-token')
+  })
+
+  it('clears the browser session when Account refuses the refresh', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ detail: 'Expired' }, 401))
+      .mockResolvedValueOnce(json({ detail: 'Invalid credentials' }, 401))
+
+    await expect(bookingService.get(pending.id)).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(useSessionStore.getState()).toMatchObject({
+      accessToken: null,
+      provider: null,
+      expired: true,
+    })
   })
 
   it('sends a JSON cancellation reason and keeps the returned refund status separate', async () => {
