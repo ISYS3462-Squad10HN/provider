@@ -86,8 +86,17 @@ function buildUrl(path: string, query?: Record<string, QueryValue>): string {
 
 async function readBody(response: Response): Promise<unknown> {
   if (response.status === 204) return undefined
+  const text = await response.text()
+  // Also application/problem+json: Spring sends every ProblemDetail (messages, field errors) with that type.
   const type = response.headers.get('content-type') ?? ''
-  return type.includes('application/json') ? response.json() : response.text()
+  if (!/^application\/([\w.-]+\+)?json\b/i.test(type)) return text
+  try {
+    return JSON.parse(text) as unknown
+  } catch (error) {
+    // An error with an empty or cut-off body is still that error: its status must not turn into a parse failure.
+    if (!response.ok) return undefined
+    throw error
+  }
 }
 
 async function send(method: Method, path: string, options: RequestOptions): Promise<Response> {
