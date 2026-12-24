@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService, type AuthTokens, type SsoRegistration } from '../services/authService'
+import { useFinishSignIn } from './useFinishSignIn'
 
 export const ssoKeys = {
   // The callback page and F-05 share it, so F-05 doesn't ask again. A sign-up ticket can be read many times;
@@ -28,24 +28,6 @@ export function useCountries() {
     queryFn: authService.countries,
     staleTime: Infinity,
   })
-}
-
-/** Keeps the access token, then asks who signed in: the Google answers carry tokens only. */
-export function useFinishSignIn() {
-  const setAccessToken = useSessionStore((s) => s.setAccessToken)
-  const signIn = useSessionStore((s) => s.signIn)
-  const signOut = useSessionStore((s) => s.signOut)
-
-  return async (tokens: AuthTokens) => {
-    setAccessToken(tokens.accessToken)
-    try {
-      const me = await authService.me()
-      signIn(tokens.accessToken, { id: me.id, email: me.email, companyName: me.companyName })
-    } catch (error) {
-      signOut()
-      throw error
-    }
-  }
 }
 
 /**
