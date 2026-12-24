@@ -61,13 +61,25 @@ Policy input:
 
 Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Room photo uploads accept PNG, JPEG and WebP up to 5 MiB. Provider logos are managed by Account and accept PNG and JPEG only. Returned image URLs remain public after archival. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
 
-Archival moves rooms into the archive and retains identity rows for references. List archived rooms with `GET /api/catalogue/{country}/rooms/archived`. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Booking restrictions and changes to daily inventory require coordination with the separate Booking service before live activation.
+Archival moves rooms into the archive and retains identity rows for references. List archived rooms with `GET /api/catalogue/{country}/rooms/archived`. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Changing a room's listed quantity moves the available quantity of every coming day by the same amount, so the rooms already taken stay taken. It returns 409 when a coming day has more rooms taken than the new quantity. Changes to daily inventory require coordination with the separate Booking service before live activation.
+
+A room with pending bookings, or a branch with such a room, is not archived and returns 409. Property learns about bookings from the Booking service's events, described below. Until Booking publishes them, no booking is known and archiving is not blocked.
 
 ## Kafka
 
 The service consumes `rs.cp.pp.room-search.request` and `rs.cp.pp.provider-rooms.request`. Replies use `rs.pp.cp.room-search.reply` and `rs.pp.cp.provider-rooms.reply` respectively. Payloads are JSON. Header values are UTF-8 strings using the AsyncAPI names `correlationId`, `idempotencyKey`, `replyTo`, `sentAt` and optional `traceparent`. Replies copy the correlation ID.
 
 EXACT applies filters to one room before grouping and paging. Omitted mode retains legacy OR matching. Cursors bind to normalized criteria. Reusing an idempotency key with different payload bytes is rejected. Read retries can observe updated inventory. Request bindings persist in the directory; define retention before production use.
+
+### Booking events
+
+The service consumes `pp.booking.status-events` (override with `PROPERTY_BOOKING_EVENTS`) to know which rooms have pending bookings. Provision the topic and `pp.booking.status-events.dlq`. Booking publishes one event each time a booking is created or changes status, keyed by `bookingId`:
+
+```json
+{"bookingId":"...","roomId":"...","countryCode":"JP","bookingStatus":"PENDING_APPROVAL","revision":1}
+```
+
+`countryCode` is the branch country. `bookingStatus` is `PENDING_APPROVAL`, `CONFIRMED`, `CANCELLED_BY_CUSTOMER`, `CANCELLED_BY_PROVIDER` or `REJECTED`, as in the CP–PP contract. `revision` rises with every change of the booking; repeated and older events are ignored. Invalid events go to the dead letter topic after the retries.
 
 ### Request and reply examples
 
