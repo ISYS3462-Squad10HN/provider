@@ -127,6 +127,11 @@ public class CatalogueServiceImpl implements CatalogueService {
         return catalogue.savePolicy(country, owner, id, input);
     }
 
+    public void savePolicyRooms(String country, String owner, String id, List<String> roomIds) {
+        country(country);
+        catalogue.savePolicyRooms(country, owner, id, roomIds);
+    }
+
     public Image addImage(String country, String owner, String roomId, ImageUpload upload) {
         country(country);
         byte[] bytes = upload.content();

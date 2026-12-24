@@ -299,6 +299,7 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     @Override
     public Policy savePolicy(String country, String owner, String id, PolicyInput input) {
         return write(country, owner, false, () -> {
+            checkPolicy(country, owner, id, input);
             String key = id == null ? id() : id;
             if (id == null) {
                 db(country).update("""
@@ -317,6 +318,49 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             return db(country).queryForObject("SELECT * FROM discount_policy WHERE policy_id=?",
                     (rs, row) -> policy(rs), key);
         });
+    }
+
+    /**
+     * A package that has ended stays ended, and two running packages of a provider can't share a name. The provider row
+     * is locked by write(), so two saves at the same time can't both pass.
+     */
+    private void checkPolicy(String country, String owner, String id, PolicyInput input) {
+        List<Policy> running = running(country, owner);
+        Policy current = id == null ? null : runningPolicy(country, owner, id);
+        // Packages that already share a name can still be ended or changed.
+        if (!input.active() || current != null && sameName(current, input)) return;
+        if (running.stream().anyMatch(p -> sameName(p, input))) throw new CatalogueException(
+                CatalogueException.Kind.CONFLICT, "Another package has this name.", "packageName");
+    }
+
+    private List<Policy> running(String country, String owner) {
+        return db(country).query("""
+                SELECT * FROM discount_policy WHERE provider_id=? AND active
+                AND (ends_on IS NULL OR ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
+                """, (rs, row) -> policy(rs), owner, zone(country));
+    }
+
+    private Policy runningPolicy(String country, String owner, String id) {
+        return running(country, owner).stream().filter(p -> p.policyId().equals(id)).findFirst().orElseThrow(() -> {
+            boolean ended = policies(country, owner).stream().anyMatch(p -> p.policyId().equals(id));
+            return ended ? conflict("This discount package has ended.") : missing();
+        });
+    }
+
+    /** These rooms use the package and no others; a room leaves the package it had. Either every room changes or none. */
+    @Override
+    public void savePolicyRooms(String country, String owner, String id, List<String> roomIds) {
+        write(country, owner, false, () -> {
+            runningPolicy(country, owner, id);
+            for (String room : roomIds) roomBranch(country, owner, room);
+            db(country).update("UPDATE property_room SET policy_id=NULL WHERE policy_id=?", id);
+            for (String room : roomIds) changed(db(country).update("UPDATE property_room SET policy_id=? WHERE room_id=?", id, room));
+            return null;
+        });
+    }
+
+    private static boolean sameName(Policy policy, PolicyInput input) {
+        return policy.packageName().strip().equalsIgnoreCase(input.packageName().strip());
     }
 
     private String imageUrl(String country, String id) {

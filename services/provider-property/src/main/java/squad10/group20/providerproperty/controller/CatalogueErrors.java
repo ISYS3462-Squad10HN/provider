@@ -56,7 +56,8 @@ public class CatalogueErrors {
             case INVALID -> HttpStatus.BAD_REQUEST;
         };
         return ResponseEntity.status(status)
-                .body(new Error(exception.getMessage()));
+                .body(new Error(exception.getMessage(), exception.field() == null ? null
+                        : List.of(new FieldError(exception.field(), exception.getMessage()))));
     }
 
     @ExceptionHandler(DataAccessException.class)
