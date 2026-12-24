@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PagedTable } from './PagedTable'
 
@@ -26,9 +26,42 @@ class AlwaysVisible {
 }
 
 beforeEach(() => vi.stubGlobal('IntersectionObserver', AlwaysVisible))
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe('PagedTable', () => {
+  it('keeps loaded rows and exposes a retry after a refresh fails', async () => {
+    const loadPage = vi
+      .fn<() => Promise<{ items: string[]; nextCursor: null }>>()
+      .mockResolvedValueOnce({ items: ['Aiko Tanaka'], nextCursor: null })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ items: ['Min Seo'], nextCursor: null })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryKey = ['refresh-test']
+    render(
+      <QueryClientProvider client={client}>
+        <PagedTable
+          label="Bookings"
+          queryKey={queryKey}
+          loadPage={loadPage}
+          columns={[{ id: 'guest', header: 'Guest', cell: (row: string) => row }]}
+          getRowKey={(row) => row}
+        />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('Aiko Tanaka')
+    await act(() => client.invalidateQueries({ queryKey }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Couldn’t refresh bookings.')
+    expect(screen.getByText('Aiko Tanaka')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByText('Min Seo')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('stops loading on scroll after a next page fails, and Try again asks once more', async () => {
     let secondCalls = 0
     const loadPage = vi.fn(async (cursor: string | null) => {

@@ -1,30 +1,51 @@
+import { useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { isFinalAnswer } from '@/shared/http/temporary'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService } from '../services/authService'
+import { identifyProvider } from './identifyProvider'
 
-// Tries the refresh cookie once when there is no token in memory (e.g. after a reload).
+/**
+ * Tries the refresh cookie once when there is no token in memory (e.g. after a reload), then asks who the token
+ * belongs to. Only a refused refresh or lookup means signed out. A brief failure (network, 5xx, 408/425/429) is not: the page
+ * says so (`unavailable`) and `retry` tries again. A token the refresh already gave is kept, so a retry repeats
+ * only the lookup that failed (work/BUGS.md 3, 6, 9).
+ */
 export function useRestoreSession() {
-  const accessToken = useSessionStore((s) => s.accessToken)
-  const signIn = useSessionStore((s) => s.signIn)
+  // Signed in means both: the token and who it belongs to (the token comes first, then /providers/me).
+  const provider = useSessionStore((s) => s.provider)
+  const restored = useRef(false)
 
   const query = useQuery({
     queryKey: ['session', 'restore'],
     queryFn: async () => {
       try {
-        const data = await authService.restore()
-        signIn(data.accessToken, data.provider)
+        if (!restored.current) {
+          const { accessToken } = await authService.restore()
+          useSessionStore.getState().setAccessToken(accessToken)
+          restored.current = true
+        }
+        // The refresh answer carries tokens only, so ask who this is with the new token.
+        await identifyProvider()
+        restored.current = false
         return true
-      } catch {
+      } catch (error) {
+        if (!isFinalAnswer(error)) throw error
+        restored.current = false
+        useSessionStore.getState().signOut()
         return false
       }
     },
-    enabled: accessToken === null,
+    enabled: provider === null,
     retry: false,
     staleTime: Infinity,
   })
 
+  const unavailable = provider === null && query.isError
   return {
-    signedIn: accessToken !== null,
-    checking: accessToken === null && query.isPending,
+    signedIn: provider !== null,
+    checking: provider === null && (query.isPending || query.isFetching),
+    unavailable,
+    retry: () => void query.refetch(),
   }
 }

@@ -37,3 +37,41 @@ describe('httpClient when the refresh is refused', () => {
     expect(useSessionStore.getState().expired).toBe(false)
   })
 })
+
+describe('httpClient when the refresh fails for a moment', () => {
+  const signIn = () =>
+    useSessionStore
+      .getState()
+      .signIn('old-token', { id: 'p-1', email: 'a@b.jp', companyName: 'Sakura' })
+
+  // A rate-limited (429) or unavailable (503) refresh, or no answer at all, says nothing about the session.
+  const failures = [
+    { what: 'rate-limited (429)', refresh: () => Promise.resolve(reply(429)), status: 429 },
+    { what: 'unavailable (503)', refresh: () => Promise.resolve(reply(503)), status: 503 },
+    {
+      what: 'unreachable',
+      refresh: () => Promise.reject(new TypeError('Failed to fetch')),
+      status: undefined,
+    },
+  ]
+
+  for (const { what, refresh, status } of failures)
+    it(`reports the refresh failure, not the 401, and keeps the session when the refresh is ${what}`, async () => {
+      signIn()
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(reply(401)) // the request, with a token that ran out
+        .mockImplementationOnce(refresh) // the refresh
+      vi.stubGlobal('fetch', fetchMock)
+
+      const failure = await httpClient.get('/bookings').catch((error: unknown) => error)
+      if (status) expect(failure).toMatchObject({ status })
+      else expect(failure).toBeInstanceOf(TypeError)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(useSessionStore.getState()).toMatchObject({
+        accessToken: 'old-token',
+        expired: false,
+      })
+      expect(useSessionStore.getState().provider?.id).toBe('p-1')
+    })
+})

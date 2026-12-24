@@ -1,0 +1,94 @@
+services:
+  account-directory:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: account_directory
+      POSTGRES_USER: ${ACCOUNT_POSTGRES_USER:?set ACCOUNT_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${ACCOUNT_POSTGRES_PASSWORD:?set ACCOUNT_POSTGRES_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - account_directory_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d account_directory"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  account-shard-0:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: provider_account
+      POSTGRES_USER: ${ACCOUNT_POSTGRES_USER:?set ACCOUNT_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${ACCOUNT_POSTGRES_PASSWORD:?set ACCOUNT_POSTGRES_PASSWORD}
+    ports:
+      - "5434:5432"
+    volumes:
+      - account_shard_0_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d provider_account"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  account-shard-1:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: provider_account
+      POSTGRES_USER: ${ACCOUNT_POSTGRES_USER:?set ACCOUNT_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${ACCOUNT_POSTGRES_PASSWORD:?set ACCOUNT_POSTGRES_PASSWORD}
+    ports:
+      - "5435:5432"
+    volumes:
+      - account_shard_1_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d provider_account"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - account_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  account:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      SERVER_PORT: 8081
+      ACCOUNT_FRONTEND_ORIGIN: ${ACCOUNT_FRONTEND_ORIGIN:-http://localhost:5173}
+      ACCOUNT_FRONTEND_CALLBACK: ${ACCOUNT_FRONTEND_CALLBACK:-http://localhost:5173/auth/callback}
+      ACCOUNT_DIRECTORY_JDBC_URL: jdbc:postgresql://account-directory:5432/account_directory
+      ACCOUNT_SHARD_0_JDBC_URL: jdbc:postgresql://account-shard-0:5432/provider_account
+      ACCOUNT_SHARD_1_JDBC_URL: jdbc:postgresql://account-shard-1:5432/provider_account
+      ACCOUNT_REDIS_HOST: redis
+      ACCOUNT_REDIS_PORT: 6379
+      SPRING_DOCKER_COMPOSE_ENABLED: "false"
+    ports:
+      - "8081:8081"
+    depends_on:
+      account-directory:
+        condition: service_healthy
+      account-shard-0:
+        condition: service_healthy
+      account-shard-1:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  account_directory_data:
+  account_shard_0_data:
+  account_shard_1_data:
+  account_redis_data:

@@ -1,0 +1,383 @@
+package squad10.group20.providerproperty.repository;
+
+import java.security.SecureRandom;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionTemplate;
+import squad10.group20.providerproperty.config.ProviderAccess.Provider;
+import squad10.group20.providerproperty.dto.Catalogue.*;
+import squad10.group20.providerproperty.service.CatalogueException;
+
+@Repository
+public class JdbcCatalogueRepository implements CatalogueRepository {
+    private record Shard(JdbcTemplate jdbc, TransactionTemplate transaction) {
+        Shard(DataSource source) {
+            this(new JdbcTemplate(source), new TransactionTemplate(new DataSourceTransactionManager(source)));
+        }
+    }
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private final JdbcTemplate directory;
+    private final Map<String, Shard> shards;
+    private final String publicUrl;
+
+    public JdbcCatalogueRepository(@Qualifier("directoryDataSource") DataSource directory,
+            @Qualifier("jpDataSource") DataSource jp, @Qualifier("krDataSource") DataSource kr,
+            @Value("${property.public-url}") String publicUrl) {
+        this.directory = new JdbcTemplate(directory);
+        this.shards = Map.of("JP", new Shard(jp), "KR", new Shard(kr));
+        this.publicUrl = publicUrl.replaceAll("/+$", "");
+    }
+
+    private static String zone(String country) { return country.equals("JP") ? "Asia/Tokyo" : "Asia/Seoul"; }
+
+    private JdbcTemplate db(String country) { return shards.get(country).jdbc(); }
+
+    private <T> T write(String country, String owner, boolean create, Supplier<T> action) {
+        Shard shard = shards.get(country);
+        return shard.transaction().execute(status -> {
+            if (!create && shard.jdbc().queryForList(
+                    "SELECT provider_id FROM property_provider WHERE provider_id=? AND NOT archived FOR UPDATE",
+                    String.class, owner).isEmpty()) throw missing();
+            return action.get();
+        });
+    }
+
+    private static String id() {
+        long time = System.currentTimeMillis() & 0xffffffffffffL;
+        long high = (time << 16) | 0x7000L | (RANDOM.nextInt(4096));
+        long low = (RANDOM.nextLong() & 0x3fffffffffffffffL) | 0x8000000000000000L;
+        return new UUID(high, low).toString();
+    }
+
+    private static CatalogueException missing() { return new CatalogueException(CatalogueException.Kind.MISSING, "Catalogue item not found."); }
+    private static CatalogueException conflict(String message) { return new CatalogueException(CatalogueException.Kind.CONFLICT, message); }
+    private static void changed(int count) { if (count != 1) throw missing(); }
+
+    @Override
+    public ProviderView saveProvider(String country, Provider owner, ProviderInput input) {
+        // Register the route first: an interrupted write can leave an empty route, never an unreachable catalogue.
+        directory.update("INSERT INTO provider_route(provider_id,country_code) VALUES (?,?) ON CONFLICT DO NOTHING",
+                owner.id(), country);
+        return write(country, owner.id(), true, () -> {
+            db(country).update("""
+                    INSERT INTO property_provider(provider_id,provider_name,category,logo_url) VALUES (?,?,?,?)
+                    ON CONFLICT(provider_id) DO UPDATE SET provider_name=EXCLUDED.provider_name,
+                    category=EXCLUDED.category,logo_url=EXCLUDED.logo_url
+                    """, owner.id(), owner.companyName(), input.category(), owner.logoUrl());
+            return new ProviderView(owner.id(), owner.companyName(), input.category(), owner.logoUrl());
+        });
+    }
+
+    @Override
+    public void syncProvider(String country, Provider owner) {
+        if (owner.category() == null || !java.util.Set.of("RESORT", "HOTEL", "MOTEL_HOSTEL", "HOMESTAY").contains(owner.category())) {
+            int updated = db(country).update("UPDATE property_provider SET provider_name=?,logo_url=? WHERE provider_id=? AND NOT archived",
+                    owner.companyName(), owner.logoUrl(), owner.id());
+            if (updated == 0) throw new CatalogueException(CatalogueException.Kind.INVALID, "Complete the provider category first.");
+            directory.update("INSERT INTO provider_route(provider_id,country_code) VALUES (?,?) ON CONFLICT DO NOTHING", owner.id(), country);
+            return;
+        }
+        saveProvider(country, owner, new ProviderInput(owner.category()));
+    }
+
+    @Override
+    public List<ArchivedRoom> archivedRooms(String country, String owner) {
+        return db(country).query("""
+                SELECT a.room_id,a.snapshot->>'room_name' name,a.snapshot->>'branch_id' branch_id,
+                       b.branch_name,(a.snapshot->>'listed_quantity')::integer quantity,a.archived_at,
+                       (SELECT COALESCE(image_url,image_id) FROM room_image i WHERE i.room_id=a.room_id ORDER BY display_order LIMIT 1) image_id
+                FROM property_room_archive a JOIN property_branch b ON b.branch_id=a.snapshot->>'branch_id'
+                WHERE b.provider_id=? ORDER BY a.archived_at DESC,a.room_id
+                """, (rs, row) -> new ArchivedRoom(rs.getString("room_id"), rs.getString("name"),
+                rs.getString("branch_id"), rs.getString("branch_name"), rs.getInt("quantity"),
+                rs.getString("image_id") == null ? null : storedImageUrl(country, rs.getString("image_id")),
+                rs.getTimestamp("archived_at").toInstant()), owner);
+    }
+
+    @Override
+    public List<Branch> branches(String country, String owner) {
+        return db(country).query("""
+                SELECT branch_id,branch_name,address,city_code,currency FROM property_branch
+                WHERE provider_id=? AND NOT archived ORDER BY branch_name,branch_id
+                """, (rs, row) -> branch(rs), owner);
+    }
+
+    private Branch branch(ResultSet rs) throws SQLException {
+        return new Branch(rs.getString("branch_id"), rs.getString("branch_name"), rs.getString("address"),
+                rs.getString("city_code"), rs.getString("currency"));
+    }
+
+    @Override
+    public Branch saveBranch(String country, String owner, String id, BranchInput input) {
+        return write(country, owner, false, () -> {
+            String currency = country.equals("JP") ? "JPY" : "KRW";
+            String key = id == null ? id() : id;
+            if (id == null) {
+                db(country).update("""
+                        INSERT INTO property_branch(branch_id,provider_id,branch_name,address,city_code,currency)
+                        VALUES (?,?,?,?,?,?)
+                        """, key, owner, input.name(), input.address(), input.cityCode(), currency);
+            } else {
+                changed(db(country).update("""
+                        UPDATE property_branch SET branch_name=?,address=?,city_code=?
+                        WHERE branch_id=? AND provider_id=? AND NOT archived
+                        """, input.name(), input.address(), input.cityCode(), id, owner));
+                currency = db(country).queryForObject("SELECT currency FROM property_branch WHERE branch_id=?",
+                        String.class, id);
+            }
+            return new Branch(key, input.name(), input.address(), input.cityCode(), currency);
+        });
+    }
+
+    @Override
+    public void archiveBranch(String country, String owner, String id) {
+        write(country, owner, false, () -> {
+            branchCurrency(country, owner, id);
+            archiveRooms(country, "r.branch_id=? AND NOT r.archived", id);
+            changed(db(country).update("UPDATE property_branch SET archived=true WHERE branch_id=? AND provider_id=? AND NOT archived",
+                    id, owner));
+            return null;
+        });
+    }
+
+    private String branchCurrency(String country, String owner, String id) {
+        return db(country).queryForList("""
+                SELECT currency FROM property_branch WHERE branch_id=? AND provider_id=? AND NOT archived
+                """, String.class, id, owner).stream().findFirst().orElseThrow(JdbcCatalogueRepository::missing);
+    }
+
+    private String roomBranch(String country, String owner, String id) {
+        return db(country).queryForList("""
+                SELECT r.branch_id FROM property_room r JOIN property_branch b ON b.branch_id=r.branch_id
+                WHERE r.room_id=? AND b.provider_id=? AND NOT b.archived AND NOT r.archived
+                """, String.class, id, owner).stream().findFirst().orElseThrow(JdbcCatalogueRepository::missing);
+    }
+
+    @Override
+    public List<Room> rooms(String country, String owner, String branchId) {
+        branchCurrency(country, owner, branchId);
+        return db(country).query("""
+                SELECT * FROM property_room WHERE branch_id=? AND NOT archived ORDER BY room_name,room_id
+                """, (rs, row) -> room(country, rs), branchId);
+    }
+
+    private Room room(String country, ResultSet rs) throws SQLException {
+        String id = rs.getString("room_id");
+        var amenities = db(country).queryForList("SELECT amenity FROM room_amenity WHERE room_id=? ORDER BY amenity",
+                String.class, id);
+        return new Room(id, rs.getString("branch_id"), rs.getString("room_name"), rs.getString("room_type"),
+                rs.getString("description"), rs.getBoolean("shared_on_partner_sites"), rs.getInt("listed_quantity"),
+                rs.getInt("max_guests"), rs.getBigDecimal("nightly_amount"), rs.getString("currency"),
+                amenities, rs.getString("policy_id"), images(country, id));
+    }
+
+    private Room roomById(String country, String id) {
+        return db(country).queryForObject("SELECT * FROM property_room WHERE room_id=?",
+                (rs, row) -> room(country, rs), id);
+    }
+
+    @Override
+    public Room room(String country, String owner, String id) {
+        roomBranch(country, owner, id);
+        return roomById(country, id);
+    }
+
+    @Override
+    public List<InventoryDay> inventory(String country, String owner, String roomId, LocalDate from, LocalDate to) {
+        roomBranch(country, owner, roomId);
+        return db(country).query("""
+                SELECT stay_date,available_quantity FROM room_inventory_day
+                WHERE room_id=? AND stay_date BETWEEN ? AND ? ORDER BY stay_date
+                """, (rs, row) -> new InventoryDay(rs.getObject(1, LocalDate.class), rs.getInt(2)), roomId, from, to);
+    }
+
+    @Override
+    public void saveInventory(String country, String owner, String roomId, List<InventoryDay> days) {
+        write(country, owner, false, () -> {
+            roomBranch(country, owner, roomId);
+            Integer capacity = db(country).queryForObject("SELECT listed_quantity FROM property_room WHERE room_id=?",
+                    Integer.class, roomId);
+            if (days.stream().anyMatch(d -> d.availableQuantity() > capacity))
+                throw conflict("Availability exceeds the listed quantity.");
+            for (InventoryDay day : days) {
+                db(country).update("""
+                        INSERT INTO room_inventory_day(room_id,stay_date,available_quantity) VALUES (?,?,?)
+                        ON CONFLICT (room_id,stay_date) DO UPDATE SET available_quantity=EXCLUDED.available_quantity
+                        """, roomId, day.date(), day.availableQuantity());
+            }
+            return null;
+        });
+    }
+
+    @Override
+    public Room saveRoom(String country, String owner, String branchId, String id, RoomInput input) {
+        return write(country, owner, false, () -> {
+            String branch = id == null ? branchId : roomBranch(country, owner, id);
+            String currency = branchCurrency(country, owner, branch);
+            if (input.nightlyPrice().stripTrailingZeros().scale() > (currency.equals("KRW") || currency.equals("JPY") ? 0 : 2))
+                throw conflict("Local prices must use whole currency units.");
+            String policy = input.policyId() == null || input.policyId().isBlank() ? null : input.policyId();
+            String previous = id == null ? null : db(country).queryForObject(
+                    "SELECT policy_id FROM property_room WHERE room_id=?", String.class, id);
+            if (policy != null && !policy.equals(previous)) {
+                Integer count = db(country).queryForObject("""
+                        SELECT count(*) FROM discount_policy WHERE policy_id=? AND provider_id=? AND active
+                        AND (starts_on IS NULL OR starts_on <= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
+                        AND (ends_on IS NULL OR ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
+                        """, Integer.class, policy, owner, zone(country), zone(country));
+                if (count == null || count == 0) throw conflict("Policy is unavailable.");
+            }
+            String key = id == null ? id() : id;
+            if (id == null) {
+                db(country).update("INSERT INTO property_room_identity(room_id) VALUES (?)", key);
+                db(country).update("""
+                        INSERT INTO property_room(room_id,branch_id,room_name,room_type,description,shared_on_partner_sites,
+                        listed_quantity,max_guests,nightly_amount,currency,policy_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                        """, key, branch, input.name(), input.roomType(), input.description(), input.sharedOnPartnerSites(),
+                        input.listedQuantity(), input.maxGuests(), input.nightlyPrice(), currency, policy);
+            } else {
+                Integer excess = db(country).queryForObject("""
+                        SELECT count(*) FROM room_inventory_day WHERE room_id=? AND available_quantity>? AND stay_date >= ?
+                        """, Integer.class, id, input.listedQuantity(), java.time.LocalDate.now(java.time.ZoneId.of(zone(country))));
+                if (excess != null && excess > 0) throw conflict("Update daily availability before reducing quantity.");
+                changed(db(country).update("""
+                        UPDATE property_room SET room_name=?,room_type=?,description=?,shared_on_partner_sites=?,
+                        listed_quantity=?,max_guests=?,nightly_amount=?,currency=?,policy_id=? WHERE room_id=? AND NOT archived
+                        """, input.name(), input.roomType(), input.description(), input.sharedOnPartnerSites(),
+                        input.listedQuantity(), input.maxGuests(), input.nightlyPrice(), currency, policy, id));
+            }
+            db(country).update("DELETE FROM room_amenity WHERE room_id=?", key);
+            for (String amenity : input.amenities().stream().distinct().toList()) {
+                db(country).update("INSERT INTO room_amenity(room_id,amenity) VALUES (?,?)", key, amenity);
+            }
+            return roomById(country, key);
+        });
+    }
+
+    @Override
+    public void archiveRoom(String country, String owner, String id) {
+        write(country, owner, false, () -> {
+            roomBranch(country, owner, id);
+            archiveRooms(country, "r.room_id=? AND NOT r.archived", id);
+            return null;
+        });
+    }
+
+    private void archiveRooms(String country, String condition, String id) {
+        db(country).update("""
+                INSERT INTO property_room_archive(room_id,snapshot)
+                SELECT r.room_id,to_jsonb(r) FROM property_room r WHERE
+                """ + condition, id);
+        db(country).update("DELETE FROM property_room r WHERE " + condition, id);
+    }
+
+    @Override
+    public List<Policy> policies(String country, String owner) {
+        return db(country).query("SELECT * FROM discount_policy WHERE provider_id=? ORDER BY package_name,policy_id",
+                (rs, row) -> policy(rs), owner);
+    }
+
+    private Policy policy(ResultSet rs) throws SQLException {
+        return new Policy(rs.getString("policy_id"), rs.getString("package_name"), rs.getString("description"),
+                rs.getBigDecimal("percentage"), rs.getObject("starts_on", LocalDate.class),
+                rs.getObject("ends_on", LocalDate.class), rs.getBoolean("active"),
+                rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("ended_at") == null ? null : rs.getTimestamp("ended_at").toInstant());
+    }
+
+    @Override
+    public Policy savePolicy(String country, String owner, String id, PolicyInput input) {
+        return write(country, owner, false, () -> {
+            String key = id == null ? id() : id;
+            if (id == null) {
+                db(country).update("""
+                        INSERT INTO discount_policy(policy_id,provider_id,package_name,description,percentage,starts_on,ends_on,active,ended_at)
+                        VALUES (?,?,?,?,?,?,?,?,CASE WHEN ? THEN NULL ELSE now() END)
+                        """, key, owner, input.packageName(), input.description(), input.discountPercentage(),
+                        input.startsOn(), input.endsOn(), input.active(), input.active());
+            } else {
+                changed(db(country).update("""
+                        UPDATE discount_policy SET package_name=?,description=?,percentage=?,starts_on=?,ends_on=?,active=?,
+                        ended_at=CASE WHEN ? THEN NULL ELSE COALESCE(ended_at,now()) END
+                        WHERE policy_id=? AND provider_id=?
+                        """, input.packageName(), input.description(), input.discountPercentage(), input.startsOn(),
+                        input.endsOn(), input.active(), input.active(), id, owner));
+            }
+            return db(country).queryForObject("SELECT * FROM discount_policy WHERE policy_id=?",
+                    (rs, row) -> policy(rs), key);
+        });
+    }
+
+    private String imageUrl(String country, String id) {
+        return publicUrl + "/api/catalogue-media/" + country + "/" + id;
+    }
+
+    private String storedImageUrl(String country, String value) {
+        return value.startsWith("http://") || value.startsWith("https://") ? value : imageUrl(country, value);
+    }
+
+    private List<Image> images(String country, String roomId) {
+        return db(country).query("SELECT image_id,image_url,caption FROM room_image WHERE room_id=? ORDER BY display_order",
+                (rs, row) -> new Image(rs.getString(1), rs.getString(2) == null ? imageUrl(country, rs.getString(1)) : rs.getString(2), rs.getString(3)), roomId);
+    }
+
+    @Override
+    public Image addImage(String country, String owner, String roomId, ImageUpload upload) {
+        return write(country, owner, false, () -> {
+            roomBranch(country, owner, roomId);
+            String key = id();
+            String url = imageUrl(country, key);
+            db(country).update("""
+                    INSERT INTO room_image(room_id,display_order,image_id,caption,content,content_type)
+                    SELECT ?,COALESCE(MAX(display_order),-1)+1,?,?,?,? FROM room_image WHERE room_id=?
+                    """, roomId, key, upload.caption(), upload.content(), upload.contentType(), roomId);
+            return new Image(key, url, upload.caption());
+        });
+    }
+
+    @Override
+    public List<Image> orderImages(String country, String owner, String roomId, List<ImageOrder> order) {
+        return write(country, owner, false, () -> {
+            roomBranch(country, owner, roomId);
+            var existing = images(country, roomId);
+            if (order.size() != existing.size() || order.stream().map(ImageOrder::imageId).distinct().count() != order.size()
+                    || !existing.stream().map(Image::imageId).toList().containsAll(order.stream().map(ImageOrder::imageId).toList()))
+                throw conflict("Provide every current image once.");
+            db(country).update("UPDATE room_image SET display_order=-display_order-1 WHERE room_id=?", roomId);
+            for (int i = 0; i < order.size(); i++) {
+                ImageOrder image = order.get(i);
+                changed(db(country).update("UPDATE room_image SET display_order=?,caption=? WHERE room_id=? AND image_id=?",
+                        i, image.caption(), roomId, image.imageId()));
+            }
+            return images(country, roomId);
+        });
+    }
+
+    @Override
+    public void removeImage(String country, String owner, String roomId, String imageId) {
+        write(country, owner, false, () -> {
+            roomBranch(country, owner, roomId);
+            changed(db(country).update("DELETE FROM room_image WHERE room_id=? AND image_id=?", roomId, imageId));
+            return null;
+        });
+    }
+
+    @Override
+    public Media media(String country, String imageId) {
+        return db(country).query("""
+                SELECT content,content_type FROM room_image WHERE image_id=? AND content IS NOT NULL
+                """, (rs, row) -> new Media(rs.getBytes(1), rs.getString(2)), imageId)
+                .stream().findFirst().orElseThrow(JdbcCatalogueRepository::missing);
+    }
+}

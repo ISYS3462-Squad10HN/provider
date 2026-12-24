@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: property_test
+      POSTGRES_USER: property
+      POSTGRES_PASSWORD: property
+    ports:
+      - "127.0.0.1:5439:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U property -d property_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

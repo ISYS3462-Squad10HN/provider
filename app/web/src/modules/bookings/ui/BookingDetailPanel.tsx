@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import type { ConfirmOptions } from '@/headless/ConfirmDialog'
+import { HttpError } from '@/shared/http/httpClient'
 import {
   Alert,
   ArchiveButton,
@@ -59,18 +61,24 @@ function StatusBlock({ booking }: { booking: Booking }) {
 export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPanelProps) {
   const query = useBooking(id)
   const runAction = useBookingActions()
-  const booking = query.data
+  const [actionNotice, setActionNotice] = useState<string>()
+  const missing = query.error instanceof HttpError && query.error.status === 404
+  const booking = missing ? undefined : query.data
 
   // The status block shows the result, so no separate success message.
   const act = (action: BookingAction) => async () => {
-    await runAction(action, id)
+    setActionNotice(undefined)
+    // A stale decision closes the confirmation once the queries have refreshed.
+    const result = await runAction(action, id)
+    setActionNotice(result.reason)
   }
 
   const nights = booking ? nightsBetween(booking.checkIn, booking.checkOut) : 0
 
   return (
     <SidePanel title={booking?.guestName ?? 'Booking'} onClose={onClose}>
-      {query.isError ? (
+      {missing ? <Alert tone="error">This booking is no longer available.</Alert> : null}
+      {query.isError && !missing ? (
         <Alert
           tone="error"
           action={
@@ -81,6 +89,9 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
         >
           Couldn’t load this booking.
         </Alert>
+      ) : null}
+      {actionNotice && booking && !query.isError ? (
+        <Alert tone="warning">{actionNotice}</Alert>
       ) : null}
 
       {query.isPending ? <SidePanelLoading>Loading booking…</SidePanelLoading> : null}
@@ -172,7 +183,7 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
             </ul>
           </section>
 
-          <Actions booking={booking} askConfirm={askConfirm} act={act} />
+          {!query.isError ? <Actions booking={booking} askConfirm={askConfirm} act={act} /> : null}
         </>
       ) : null}
     </SidePanel>
@@ -198,7 +209,7 @@ function Actions({ booking, askConfirm, act }: ActionsProps) {
           onClick={() =>
             askConfirm({
               title: 'Approve booking?',
-              message: `The held payment of ${money} is released to you and ${booking.guestName} is told the booking is confirmed.`,
+              message: `This confirms ${booking.guestName}’s booking and requests release of the held payment of ${money}.`,
               confirmLabel: 'Approve booking',
               accent: true,
               onConfirm: act('approve'),
@@ -214,7 +225,7 @@ function Actions({ booking, askConfirm, act }: ActionsProps) {
           onClick={() =>
             askConfirm({
               title: 'Cancel booking?',
-              message: `The rooms are freed and ${booking.guestName} gets a full refund of ${money}. This can’t be undone.`,
+              message: `This frees the rooms and requests a full refund of ${money} for ${booking.guestName}. This can’t be undone.`,
               confirmLabel: 'Cancel booking',
               cancelLabel: 'Keep booking',
               danger: true,
