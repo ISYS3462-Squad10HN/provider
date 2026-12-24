@@ -40,6 +40,7 @@ function open(path = '/discounts', packages: DiscountPackage[] = [winter]) {
     [
       { path: '/discounts', element: <DiscountsScreen /> },
       { path: '/discounts/:packageId', element: <DiscountsScreen /> },
+      { path: '/bookings', element: <p>bookings page</p> },
     ],
     path,
   )
@@ -149,6 +150,36 @@ describe('W-07 package panel', () => {
     press('Close')
     press('Discard changes', await dialog('Discard your changes?'))
     await waitFor(() => expect(router.state.location.pathname).toBe('/discounts'))
+  })
+
+  it('asks before the menu or Back loses it, too', async () => {
+    const { router } = open('/bookings')
+    void router.navigate('/discounts/new')
+    fireEvent.change(await screen.findByLabelText(/Package name/), { target: { value: 'Spring' } })
+
+    void router.navigate(-1) // Back
+    press('Keep editing', await dialog('Discard your changes?'))
+    expect((screen.getByLabelText(/Package name/) as HTMLInputElement).value).toBe('Spring')
+    expect(router.state.location.pathname).toBe('/discounts/new')
+
+    void router.navigate('/bookings') // the menu
+    const question = await dialog('Discard your changes?')
+    expect(within(question).getByText('The new package is not added.')).toBeTruthy()
+    press('Discard changes', question)
+    expect(await screen.findByText('bookings page')).toBeTruthy()
+  })
+
+  it('warns before the tab is closed or reloaded, only with unsaved typing', async () => {
+    open('/discounts/new')
+    const closing = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    await screen.findByLabelText(/Package name/)
+    expect(closing()).toBe(false)
+    type(/Package name/, 'Spring')
+    expect(closing()).toBe(true)
   })
 
   it('says a wrong link is wrong, without a pointless Try again', async () => {
