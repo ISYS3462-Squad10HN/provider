@@ -86,6 +86,20 @@ export function validatePhone(dialCode: string, number: string): string | undefi
   return undefined
 }
 
+/**
+ * What was typed at sign-in, as the account service stores it: "+81 090-1234-5678" → "+819012345678". It compares
+ * character by character, so spaces, hyphens or the leading 0 (dialled only inside the country; part of the number
+ * in Italy) would make the right password "incorrect". An email is only trimmed.
+ */
+export function signInIdentifier(typed: string): string {
+  const identifier = typed.trim()
+  if (!identifier.startsWith('+')) return identifier
+  const phone = phoneDigits(identifier)
+  const code = callingCodes.find((c) => phone.startsWith(c.code))?.code
+  if (!code || code === '+39') return phone
+  return code + phone.slice(code.length).replace(/^0/, '')
+}
+
 export interface PasswordCheck {
   label: string
   met: boolean

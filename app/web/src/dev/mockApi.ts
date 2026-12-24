@@ -56,6 +56,8 @@ import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
 
 const DEMO_EMAIL = 'reception@sakurastay.jp'
+/** As the account service stores it; it compares sign-in numbers character by character. */
+const DEMO_PHONE = '+819012345678'
 let demoPassword = 'sakura-demo'
 const SESSION_KEY = 'mock-api-signed-in'
 const PAGE_SIZE = 8
@@ -1460,7 +1462,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   if (method === 'POST' && path === '/auth/login') {
     const { identifier, password } = body as { identifier: string; password: string }
     // The demo email also opens the Google sample account (it stands in for the Google sign-in).
-    const known = [DEMO_EMAIL, profile.email].includes(identifier.trim().toLowerCase())
+    const known = [DEMO_EMAIL, DEMO_PHONE, profile.email].includes(identifier.toLowerCase())
     if (!known || password !== demoPassword) {
       return new Reply(401, { message: 'Wrong email or password' })
     }

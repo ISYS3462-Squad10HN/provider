@@ -5,6 +5,7 @@ import { Alert, BrandLockup, Button, TextField, buttonClassName } from '@/shared
 import { signInErrorMessage, useSignIn } from '../hooks/useSignIn'
 import { returnFromState, rememberReturn } from '../returnTo'
 import { authService } from '../services/authService'
+import { signInIdentifier } from './rules'
 import styles from './SignInForm.module.css'
 
 function GoogleMark() {
@@ -71,7 +72,7 @@ export function SignInForm() {
       return
     }
     signIn.mutate(
-      { identifier: identifier.trim(), password },
+      { identifier: signInIdentifier(identifier), password },
       { onSuccess: () => navigate(from, { replace: true }) },
     )
   }
