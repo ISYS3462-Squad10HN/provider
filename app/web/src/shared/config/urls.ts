@@ -42,6 +42,8 @@ export const urls = {
   },
   rooms: {
     archived: '/rooms/archived',
+    catalogueRoom: (country: string, roomId: string) =>
+      `/catalogue/${encodeURIComponent(country)}/rooms/${encodeURIComponent(roomId)}`,
   },
   cities: '/cities',
   // Room search for providers (W-12, W-13); the catalogue service answers it (#138, paths guessed until agreed).

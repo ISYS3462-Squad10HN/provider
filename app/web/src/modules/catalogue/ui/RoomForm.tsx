@@ -18,7 +18,7 @@ import {
 } from '@/shared/ui'
 import { useBranch } from '../hooks/useBranches'
 import { useRoomForm, useRoomOptions, useSaveRoom, type RoomDraft } from '../hooks/useRoom'
-import type { Room, RoomType } from '../services/catalogueService'
+import type { CountryCode, Room, RoomType } from '../services/catalogueService'
 import { amenities, bedTypes } from './options'
 import styles from './RoomForm.module.css'
 import { DESCRIPTION_MAX, digits, NAME_MAX, validateRoom, type RoomFieldErrors } from './rules'
@@ -56,14 +56,18 @@ function LoadError({ title, what, retry }: { title: string; what: string; retry:
 export function RoomForm() {
   const { branchId = '', roomId = '' } = useParams()
   const { room, packages, partnerNetworkActive } = useRoomForm(branchId, roomId)
+  const branch = useBranch(branchId)
   // Set when the room was just added (NewRoomForm moves here after the first save).
   const justSaved = (useLocation().state as { savedAt?: string } | null)?.savedAt ?? null
 
-  if (room.isPending) return <Loading title="Room" what="room" />
+  if (room.isPending || branch.isPending) return <Loading title="Room" what="room" />
   if (room.isError)
     return <LoadError title="Room" what="this room" retry={() => void room.refetch()} />
+  if (branch.isError)
+    return <LoadError title="Room" what="this branch" retry={() => void branch.refetch()} />
   return (
     <RoomFields
+      country={branch.data.countryCode}
       key={room.data.id}
       room={room.data}
       packages={packages}
@@ -101,6 +105,7 @@ export function NewRoomForm() {
   return (
     <RoomFields
       room={blank}
+      country={branch.data.countryCode}
       isNew
       packages={packages}
       partnerNetworkActive={partnerNetworkActive}
@@ -111,6 +116,7 @@ export function NewRoomForm() {
 
 interface RoomFieldsProps {
   room: Room
+  country: CountryCode
   /** An empty form that adds the room on Save. */
   isNew?: boolean
   packages: { id: string; name: string }[]
@@ -119,8 +125,15 @@ interface RoomFieldsProps {
   justSaved: string | null
 }
 
-function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: RoomFieldsProps) {
-  const { save, saving } = useSaveRoom(room.branchId, isNew ? undefined : room.id)
+function RoomFields({
+  room,
+  country,
+  isNew,
+  packages,
+  partnerNetworkActive,
+  justSaved,
+}: RoomFieldsProps) {
+  const { save, saving } = useSaveRoom(room.branchId, isNew ? undefined : room.id, country)
   const leave = useConfirmDialog()
   const navigate = useNavigate()
   const formRef = useRef<HTMLFormElement>(null)
@@ -137,6 +150,7 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
   const [chosen, setChosen] = useState(room.amenities)
   const [packageId, setPackageId] = useState(room.discountPackageId ?? '')
   const [onPartnerSites, setOnPartnerSites] = useState(room.onPartnerSites && partnerNetworkActive)
+  const originalPhotos = useRef(room.photos)
   const [photos, setPhotos] = useState<PickedImage[]>(() =>
     room.photos.map((p) => ({
       id: p.id,
@@ -218,7 +232,7 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
       return
     }
     try {
-      const saved = await save(draft, photos)
+      const saved = await save(draft, photos, originalPhotos.current)
       if (isNew) {
         movingOn.current = true
         navigate(`${branchPath}/rooms/${encodeURIComponent(saved.id)}/edit`, {
@@ -233,6 +247,7 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
         previewUrl: p.url,
         description: p.description,
       }))
+      originalPhotos.current = saved.photos
       setPhotos(savedPhotos)
       setSavedSnapshot(JSON.stringify([draft, photoState(savedPhotos)]))
       setSavedAt(new Date().toISOString())

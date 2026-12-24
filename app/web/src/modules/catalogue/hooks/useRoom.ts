@@ -5,7 +5,14 @@ import { HttpError, signedInProviderId } from '@/shared/http/httpClient'
 import { isTemporary } from '@/shared/http/temporary'
 import { useActivePackages } from '@/modules/discounts'
 import { usePartnerNetwork } from '@/modules/subscription'
-import { catalogueService, type Room, type RoomUpdate } from '../services/catalogueService'
+import {
+  catalogueService,
+  type CountryCode,
+  type Room,
+  type RoomPhoto,
+  type RoomUpdate,
+} from '../services/catalogueService'
+import { saveRoomMedia } from '../services/roomMediaService'
 import { branchKeys } from './useBranches'
 
 export const catalogueKeys = {
@@ -75,7 +82,7 @@ async function saveFieldsAndPhotos(
  * because photos can only be uploaded to a room that exists. Steps that already went through are kept: when a
  * later step fails, Save again continues with the same room and photos instead of adding them a second time.
  */
-export function useSaveRoom(branchId: string, roomId?: string) {
+export function useSaveRoom(branchId: string, roomId?: string, country?: CountryCode) {
   const queryClient = useQueryClient()
   const createdId = useRef<string | null>(null)
   const uploaded = useRef(new Map<File, string>())
@@ -84,16 +91,40 @@ export function useSaveRoom(branchId: string, roomId?: string) {
     mutationFn: async ({
       draft,
       photos,
+      original,
       providerId,
     }: {
       draft: RoomDraft
       photos: PickedImage[]
+      original: RoomPhoto[]
       providerId: string | null
     }) => {
       const id =
         roomId ??
         createdId.current ??
         (createdId.current = (await catalogueService.createRoom(branchId, draft, providerId)).id)
+      if (country && import.meta.env.VITE_MOCK_API !== 'true') {
+        const room = await catalogueService.updateRoom(branchId, id, draft, providerId)
+        const unchanged =
+          photos.length === original.length &&
+          photos.every(
+            (photo, index) =>
+              !photo.file &&
+              photo.id === original[index].id &&
+              photo.description.trim() === original[index].description.trim(),
+          )
+        if (unchanged && uploaded.current.size === 0) return room
+        const saved = await saveRoomMedia({
+          country,
+          roomId: id,
+          providerId,
+          original,
+          selected: photos,
+          uploaded: uploaded.current,
+        })
+        uploaded.current.clear()
+        return { ...room, photos: saved }
+      }
       return saveFieldsAndPhotos(branchId, id, draft, photos, providerId, uploaded.current)
     },
     onSuccess: (room: Room, { providerId }) => {
@@ -104,9 +135,14 @@ export function useSaveRoom(branchId: string, roomId?: string) {
   })
 
   return {
-    save: async (draft: RoomDraft, photos: PickedImage[]) => {
+    save: async (draft: RoomDraft, photos: PickedImage[], original: RoomPhoto[] = []) => {
       try {
-        return await mutation.mutateAsync({ draft, photos, providerId: signedInProviderId() })
+        return await mutation.mutateAsync({
+          draft,
+          photos,
+          original,
+          providerId: signedInProviderId(),
+        })
       } catch (e) {
         // A new room that got added before a later step failed: say so, so Save again doesn't look risky.
         if (!roomId && createdId.current)
