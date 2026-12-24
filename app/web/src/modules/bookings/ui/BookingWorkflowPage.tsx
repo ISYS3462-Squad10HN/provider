@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { PagedTable, type Column } from '@/headless/PagedTable'
@@ -56,7 +56,25 @@ export function BookingWorkflowPage() {
   const list = useBookingList(filter)
   const counts = useBookingCounts(branchId).data
   const branches = useBranches().data ?? []
+  const [committedSearch, setCommittedSearch] = useState(search)
   const [draft, setDraft] = useState(search)
+  const previousBooking = useRef(bookingId)
+  const bookingLinks = useRef(new Map<string, HTMLAnchorElement>())
+  const listPanel = useRef<HTMLDivElement>(null)
+
+  // Back and Forward restore the URL filter, so an old draft cannot overwrite it.
+  if (committedSearch !== search) {
+    setCommittedSearch(search)
+    setDraft(search)
+  }
+
+  useEffect(() => {
+    if (!bookingId && previousBooking.current) {
+      const opener = bookingLinks.current.get(previousBooking.current) ?? listPanel.current
+      opener?.focus()
+    }
+    previousBooking.current = bookingId
+  }, [bookingId])
 
   // Keeps tab, search and branch in the URL so Back, refresh and shared links keep the same view.
   const update = (changes: Record<string, string | null>) => {
@@ -84,7 +102,10 @@ export function BookingWorkflowPage() {
     queryClient.setQueryData(bookingKeys.one(booking.id), booking)
     navigate({ pathname: `/bookings/${encodeURIComponent(booking.id)}`, search: params.toString() })
   }
-  const close = () => navigate({ pathname: '/bookings', search: params.toString() })
+  const close = useCallback(
+    () => navigate({ pathname: '/bookings', search: params.toString() }),
+    [navigate, params],
+  )
 
   const panelOpen = Boolean(bookingId)
 
@@ -115,6 +136,10 @@ export function BookingWorkflowPage() {
             <Link
               className={styles.guest}
               to={{ pathname: `/bookings/${encodeURIComponent(b.id)}`, search: params.toString() }}
+              ref={(element) => {
+                if (element) bookingLinks.current.set(b.id, element)
+                else bookingLinks.current.delete(b.id)
+              }}
               onClick={() => queryClient.setQueryData(bookingKeys.one(b.id), b)}
             >
               {b.guestName}
@@ -224,9 +249,11 @@ export function BookingWorkflowPage() {
 
       <div className={[styles.layout, panelOpen && styles.withPanel].filter(Boolean).join(' ')}>
         <div
+          ref={listPanel}
           id="booking-list"
           role="tabpanel"
           aria-labelledby={`tab-${tab}`}
+          tabIndex={-1}
           className={styles.list}
         >
           <PagedTable

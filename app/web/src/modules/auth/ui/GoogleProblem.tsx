@@ -1,4 +1,4 @@
-import { isUnavailable } from '@/shared/http/httpClient'
+import { isTemporary } from '@/shared/http/temporary'
 import {
   BrokenLinkPicture,
   Button,
@@ -8,9 +8,9 @@ import {
 } from '@/shared/ui'
 import { authService } from '../services/authService'
 
-/** A Google sign-in that can't go on: the service is down (S-02), or the ticket is old or used. */
+/** A Google sign-in that can't go on: a failure that may pass (S-02), or the ticket is old, used or missing (null). */
 export function GoogleProblem({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  if (isUnavailable(error)) {
+  if (error && isTemporary(error)) {
     return (
       <MessagePage
         picture={<ClosedSignPicture size={64} />}

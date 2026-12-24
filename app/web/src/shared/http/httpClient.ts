@@ -1,5 +1,6 @@
 import { API_BASE, urls } from '@/shared/config/urls'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { isTemporaryStatus } from './status'
 
 export class HttpError extends Error {
   readonly status: number
@@ -120,22 +121,31 @@ async function send(method: Method, path: string, options: RequestOptions): Prom
   })
 }
 
-// One refresh at a time, shared by every request that got a 401 meanwhile.
-let refreshing: Promise<boolean> | null = null
+/**
+ * What a token refresh came to: a new token; the service's refusal (the session is over); or a failure that may
+ * pass (network, 5xx, 408/425/429), which says nothing about the session (work/BUGS.md 3).
+ */
+type Refresh = { kind: 'refreshed' } | { kind: 'refused' } | { kind: 'failed'; error: unknown }
 
-function refreshAccessToken(): Promise<boolean> {
-  refreshing ??= (async () => {
+// One refresh at a time, shared by every request that got a 401 meanwhile.
+let refreshing: Promise<Refresh> | null = null
+
+function refreshAccessToken(): Promise<Refresh> {
+  refreshing ??= (async (): Promise<Refresh> => {
     try {
       const response = await fetch(buildUrl(urls.auth.refresh), {
         method: 'POST',
         credentials: 'include',
       })
-      if (!response.ok) return false
+      if (!response.ok) {
+        if (!isTemporaryStatus(response.status)) return { kind: 'refused' }
+        return { kind: 'failed', error: new HttpError(response.status, await readBody(response)) }
+      }
       const data = (await response.json()) as { accessToken: string }
       useSessionStore.getState().setAccessToken(data.accessToken)
-      return true
-    } catch {
-      return false
+      return { kind: 'refreshed' }
+    } catch (error) {
+      return { kind: 'failed', error }
     } finally {
       refreshing = null
     }
@@ -154,9 +164,14 @@ async function request<T>(method: Method, path: string, given: RequestOptions = 
 
   const isAuthCall = path.startsWith('/auth/')
   if (response.status === 401 && !isAuthCall) {
-    if (await refreshAccessToken()) {
+    const refresh = await refreshAccessToken()
+    if (refresh.kind === 'refreshed') {
       checkSession(options)
       response = await send(method, path, options)
+    } else if (refresh.kind === 'failed') {
+      // The refresh couldn't be done just now: not an answer about the session. Report that failure, not the
+      // 401, so the screen says "try again" instead of "signed out".
+      throw refresh.error
     } else if (useSessionStore.getState().accessToken) {
       // Signed in a moment ago and the refresh was refused: the session ran out (S-03).
       useSessionStore.getState().expire()

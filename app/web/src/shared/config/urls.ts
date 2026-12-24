@@ -1,6 +1,11 @@
 // Every backend path the frontend uses. Paths follow the gateway routes; change them here only.
 export const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 
+// Google sign-in starts at the account service's own address (Spring's OAuth2 login), outside /api. The browser
+// goes there as a page, not a fetch; the service sends it back to /auth/callback?ticket=… (PR #89).
+export const GOOGLE_SIGN_IN_URL =
+  import.meta.env.VITE_GOOGLE_SIGN_IN_URL ?? '/oauth2/authorization/google'
+
 export const urls = {
   auth: {
     login: '/auth/login',
@@ -9,7 +14,6 @@ export const urls = {
     register: '/auth/register/local',
     activation: '/auth/activate',
     resendActivation: '/auth/activation/resend',
-    google: '/auth/oauth2/google',
     // Country of residence list (PP-REG-S04); the account service serves it (PR #89).
     countries: '/auth/countries',
     // Google sign-in: the service sends the browser back to /auth/callback?ticket=…, the page swaps the ticket.

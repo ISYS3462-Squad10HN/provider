@@ -4,6 +4,7 @@ import { HttpError, isUnavailable } from '@/shared/http/httpClient'
 import { Alert, BrandLockup, Button, SelectField, TextField, ValueBox } from '@/shared/ui'
 import { useCompleteSignUp, useCountries, useSsoExchange } from '../hooks/useGoogleSignIn'
 import type { SsoField } from '../services/authService'
+import { takeReturn } from '../returnTo'
 import { GoogleProblem } from './GoogleProblem'
 import {
   ADDRESS_MAX,
@@ -135,7 +136,7 @@ function Form({
         address: values.address.trim(),
       },
       {
-        onSuccess: () => navigate('/bookings', { replace: true }),
+        onSuccess: () => navigate(takeReturn(), { replace: true }),
         onError: (error) => {
           const fromServer = serverFieldErrors(error)
           if (Object.keys(fromServer).length) {
@@ -165,7 +166,7 @@ function Form({
             onClick={() => {
               setRetrying(true)
               complete.mutate(complete.variables!, {
-                onSuccess: () => navigate('/bookings', { replace: true }),
+                onSuccess: () => navigate(takeReturn(), { replace: true }),
                 onSettled: () => setRetrying(false),
               })
             }}
