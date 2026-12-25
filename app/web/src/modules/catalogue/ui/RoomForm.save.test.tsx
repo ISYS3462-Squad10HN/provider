@@ -202,6 +202,24 @@ describe('W-05 save', () => {
     expect(screen.queryByText(shown)).toBeNull()
   })
 
+  it('offers a package that hasn’t started only to the room that has it, with its first day', async () => {
+    const later = { ...winterPolicy, startsOn: '2099-03-20' }
+    open(undefined, {
+      'GET /catalogue/JP/policies': [
+        later,
+        { ...later, policyId: 'pk-2', packageName: 'Summer' },
+        { ...winterPolicy, policyId: 'pk-3', packageName: 'Long stay' },
+      ],
+    })
+    await screen.findByRole('option', { name: 'Long stay' })
+    const select = screen.getByLabelText(/^Package/) as HTMLSelectElement
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'No discount',
+      'Winter 10% (from 20 Mar 2099)',
+      'Long stay',
+    ])
+  })
+
   it('keeps the room’s package in the list when the packages can’t be loaded', async () => {
     const { server } = open(undefined, { 'GET /catalogue/JP/policies': new Failure(503) })
     const select = (await screen.findByLabelText(/^Package/)) as HTMLSelectElement
@@ -269,6 +287,40 @@ describe('W-05 save', () => {
     expect(await screen.findByText('Saved just now')).toBeTruthy()
     expect(server.calls(ADD)[0].body).toMatchObject({ currency: 'JPY', listedQuantity: 3 })
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('W-05 a room still priced in US dollars', () => {
+  const inDollars = { ...room, nightlyPrice: 120, currency: 'USD' }
+  const asked = 'Now $120.00. Enter the price in JPY to save this room.'
+  const price = () => screen.getByLabelText(/Price per night/) as HTMLInputElement
+
+  it('never saves the dollar amount as yen: another change asks for the price first', async () => {
+    const { server } = open(undefined, { [ROOM]: inDollars })
+    await screen.findByLabelText(/Room name/)
+    expect(price().value).toBe('')
+    expect(screen.getByText(asked)).toBeTruthy()
+    await renameAndSave()
+    await waitFor(() => expect(document.activeElement).toBe(price()))
+    expect(price().getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText(asked)).toBeTruthy()
+    expect(server.calls(SAVE)).toHaveLength(0)
+
+    type(/Price per night/, '18,000')
+    press('Save changes')
+    await screen.findByText('Saved just now')
+    expect(server.calls(SAVE).map((s) => s.body)).toMatchObject([
+      { name: 'Garden twin', nightlyPrice: 18000, currency: 'JPY' },
+    ])
+    expect(screen.queryByText(asked)).toBeNull()
+    expect(price().value).toBe('18,000')
+  })
+
+  it('opens with nothing changed, so leaving doesn’t ask', async () => {
+    const { router } = open(undefined, { [ROOM]: inDollars })
+    await screen.findByLabelText(/Room name/)
+    fireEvent.click(screen.getByRole('link', { name: 'Bookings' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/bookings'))
   })
 })
 

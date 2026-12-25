@@ -143,7 +143,7 @@ export function DiscountsScreen() {
     },
     {
       id: 'started',
-      header: 'Started',
+      header: 'First day',
       hideOnPhone: true,
       cell: (p) => <span className={styles.date}>{formatDate(p.startedAt)}</span>,
     },

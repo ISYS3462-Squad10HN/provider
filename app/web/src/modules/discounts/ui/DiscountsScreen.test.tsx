@@ -353,6 +353,72 @@ describe('W-07 package panel', () => {
     expect(server.calls(SAVE)).toHaveLength(0)
   })
 
+  describe('with a first day', () => {
+    const spring = { ...winterPolicy, startsOn: '2027-03-20' }
+    // 08:00 in Tokyo on 20 March is still the evening of the 19th in UTC.
+    const at = (now: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
+    afterEach(() => vi.useRealTimers())
+
+    it('shows no lower price the day before, says when it starts, and can be edited', async () => {
+      at('2027-03-19T08:00:00+09:00')
+      const { server } = open('/discounts/pk-1', [spring])
+      expect(await screen.findByText('Rooms that will use it (2)')).toBeTruthy()
+      const panel = screen.getByRole('complementary')
+      expect(panel.textContent).toContain('on the rooms below, from 20 Mar 2027.')
+      expect(within(panel).getByText('Scheduled')).toBeTruthy()
+      expect(within(panel).queryByText('Active')).toBeNull()
+      const row = within(panel).getByText('Garden double').closest('li')!
+      expect(row.textContent).toContain('Normal price ¥12,000')
+      expect(row.textContent).not.toContain('¥10,800')
+
+      press('End package', panel)
+      const question = await dialog(/^End/)
+      expect(question.textContent).toContain('keep their normal price')
+      press('Keep package', question)
+
+      press('Edit package', panel)
+      expect(
+        await screen.findByText(
+          'Garden double: ¥12,000 → ¥10,800 a night for Premium customers from 20 Mar 2027.',
+        ),
+      ).toBeTruthy()
+      type(/^Discount \*/, '15')
+      press('Save changes')
+      await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
+      expect(server.calls(SAVE)[0].body).toMatchObject({
+        discountPercentage: 15,
+        startsOn: '2027-03-20',
+        active: true,
+      })
+    })
+
+    it('is active from the first day, in the time of Japan and Korea', async () => {
+      at('2027-03-20T08:00:00+09:00')
+      open('/discounts/pk-1', [spring])
+      expect(await screen.findByText('Rooms using it (2)')).toBeTruthy()
+      expect(screen.queryByText('Scheduled')).toBeNull()
+      const row = screen.getByText('Garden double').closest('li')!
+      expect(row.textContent).toContain('Normal price ¥12,000, Premium price ¥10,800')
+    })
+
+    it('comes after the active ones and before the ended ones in the list', async () => {
+      at('2027-03-19T08:00:00+09:00')
+      open('/discounts', [
+        { ...winterPolicy, policyId: 'pk-0', packageName: 'Old', active: false },
+        { ...spring, policyId: 'pk-2', packageName: 'Spring' },
+        winterPolicy,
+      ])
+      await screen.findByText('Spring')
+      const rows = screen.getAllByRole('row').slice(1)
+      expect(rows.map((r) => within(r).getByRole('link').textContent)).toEqual([
+        'Winter 10%',
+        'Spring',
+        'Old',
+      ])
+      expect(rows[1].textContent).toContain('Scheduled')
+    })
+  })
+
   it('shows a package past its last day as ended', async () => {
     open('/discounts/pk-1', [{ ...winterPolicy, endsOn: '2026-12-10' }])
     expect(await screen.findByText(/Its rooms went back to their normal price/)).toBeTruthy()

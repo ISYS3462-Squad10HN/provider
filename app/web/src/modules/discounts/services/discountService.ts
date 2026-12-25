@@ -2,8 +2,11 @@ import type { CountryCode } from '@/shared/config/countries'
 import { urls } from '@/shared/config/urls'
 import { httpClient } from '@/shared/http/httpClient'
 
-/** Active packages apply to new bookings; ended ones are kept for the record (ERD DISCOUNT_POLICY). */
-export type PackageStatus = 'ACTIVE' | 'ENDED'
+/**
+ * Active packages apply to new bookings, scheduled ones will from their first day; ended ones are kept for the record
+ * (ERD DISCOUNT_POLICY).
+ */
+export type PackageStatus = 'SCHEDULED' | 'ACTIVE' | 'ENDED'
 
 /** A room that uses a package, with what the panel shows about it. */
 export interface PackageRoom {
@@ -25,6 +28,7 @@ export interface PackageSummary {
   /** Off the nightly price for Premium customers; more than 0, up to 100 (contract DiscountPolicy). */
   percentage: number
   status: PackageStatus
+  /** The first day; in the future while the package is scheduled. */
   startedAt: string
   endedAt: string | null
   /** The last day (yyyy-mm-dd), when the package was given one. Ours run until someone ends them. */
@@ -32,7 +36,7 @@ export interface PackageSummary {
 }
 
 export interface DiscountPackage extends PackageSummary {
-  /** Rooms that use it now; empty once ended (the rooms went back to their normal price). */
+  /** Rooms that use it now, or will from its first day; empty once ended (the rooms went back to their normal price). */
   rooms: PackageRoom[]
 }
 
@@ -95,12 +99,16 @@ const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tok
 export const hasEnded = (policy: Policy) =>
   !policy.active || (policy.endsOn !== undefined && policy.endsOn < today())
 
+/** Not over, but its first day is still to come: the service gives no discount yet. */
+const isScheduled = (policy: Policy) =>
+  !hasEnded(policy) && policy.startsOn !== undefined && policy.startsOn > today()
+
 export const toSummary = (countryCode: CountryCode, policy: Policy): PackageSummary => ({
   id: policy.policyId,
   countryCode,
   name: policy.packageName,
   percentage: policy.discountPercentage,
-  status: hasEnded(policy) ? 'ENDED' : 'ACTIVE',
+  status: hasEnded(policy) ? 'ENDED' : isScheduled(policy) ? 'SCHEDULED' : 'ACTIVE',
   startedAt: policy.startsOn ?? policy.createdAt,
   endedAt: policy.endedAt ?? (hasEnded(policy) ? policy.endsOn : null) ?? null,
   endsOn: policy.endsOn ?? null,
