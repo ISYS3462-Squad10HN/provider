@@ -84,7 +84,8 @@ export function SearchResultCard({ result, isYou, to }: SearchResultCardProps) {
 }
 
 export function Rating({ rating }: { rating: RatingSummary | null }) {
-  if (!rating) return <span className={styles.noRating}>No reviews yet</span>
+  if (!rating) return <span className={styles.noRating}>Rating unavailable</span>
+  if (rating.overall === null) return <span className={styles.noRating}>No reviews yet</span>
   return (
     <span className={styles.rating}>
       <span className={styles.star} aria-hidden="true">

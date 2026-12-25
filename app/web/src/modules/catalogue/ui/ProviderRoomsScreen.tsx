@@ -238,7 +238,9 @@ function RoomTile({ room, showAddress }: { room: ProviderRoom; showAddress: bool
 }
 
 function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
-  if (!ratings) return <p className={styles.quiet}>No reviews yet.</p>
+  if (!ratings)
+    return <p className={styles.quiet}>The ratings can't be shown right now. Try again later.</p>
+  if (ratings.overall === null) return <p className={styles.quiet}>No reviews yet.</p>
   const criteria = [
     { label: 'Service', value: ratings.service },
     { label: 'Friendliness', value: ratings.friendliness },
@@ -256,9 +258,9 @@ function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
             <dt>{label}</dt>
             <dd>
               <span className={styles.bar} aria-hidden="true">
-                <span style={{ width: `${(value / 5) * 100}%` }} />
+                <span style={{ width: `${((value ?? 0) / 5) * 100}%` }} />
               </span>
-              {value.toFixed(1)}
+              {value === null ? 'None yet' : value.toFixed(1)}
             </dd>
           </div>
         ))}

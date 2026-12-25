@@ -58,7 +58,10 @@ function BranchTile({ branch: b }: { branch: Branch }) {
             : 'No rooms yet'}
       </p>
       {pending ? (
-        <Link className={styles.pending} to={`/bookings?branch=${encodeURIComponent(b.id)}`}>
+        <Link
+          className={`${styles.pending} tap-area`}
+          to={`/bookings?branch=${encodeURIComponent(b.id)}`}
+        >
           <span className={styles.count}>{pending}</span>{' '}
           <span className={styles.pendingText}>
             {pending === 1 ? 'booking waits' : 'bookings wait'} for approval

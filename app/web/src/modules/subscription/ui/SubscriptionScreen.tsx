@@ -56,7 +56,12 @@ export function SubscriptionScreen() {
       hideHeader: true,
       cell: (p) =>
         p.receiptUrl ? (
-          <a href={p.receiptUrl} target="_blank" rel="noreferrer" className={styles.receipt}>
+          <a
+            href={p.receiptUrl}
+            target="_blank"
+            rel="noreferrer"
+            className={`${styles.receipt} tap-area`}
+          >
             Receipt
             <ExternalIcon />
             <span className="sr-only"> for {formatDate(p.paidAt)} (opens in a new tab)</span>

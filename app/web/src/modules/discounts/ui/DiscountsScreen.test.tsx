@@ -8,6 +8,7 @@ import {
   press,
   renderScreen,
   signIn,
+  slowComputer,
   stubServer,
   type,
 } from '@/test/screen'
@@ -136,6 +137,7 @@ describe('W-07 new package', () => {
   })
 
   it('refuses a name already in use before sending anything', async () => {
+    slowComputer()
     const { server } = open('/discounts/new')
     await screen.findByLabelText(/Family suite/)
     type(/Package name/, 'winter 10%')
@@ -456,6 +458,36 @@ describe('D-06 end a package', () => {
 })
 
 describe('W-07 list', () => {
+  it('gives the focus back to what opened the panel', async () => {
+    open()
+    const winter = await screen.findByRole('link', { name: 'Winter 10%' })
+    fireEvent.click(winter)
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(document.activeElement).toBe(winter))
+
+    press('New package')
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    const add = screen.getByRole('button', { name: 'New package' })
+    await waitFor(() => expect(document.activeElement).toBe(add))
+  })
+
+  it('says the service is down after three tries, not nine', async () => {
+    const server = stubServer({
+      ...oneBranch,
+      [ROOMS]: [garden],
+      'GET /catalogue/KR/policies': [],
+      [POLICIES]: new Failure(503),
+    })
+    renderScreen([{ path: '/discounts', element: <DiscountsScreen /> }], '/discounts', {
+      retry: 2,
+      retryDelay: 0,
+    })
+    expect(await screen.findByText('Back in a moment')).toBeTruthy()
+    expect(server.calls(POLICIES)).toHaveLength(3)
+  })
+
   it('has one New package button when there are no packages yet', async () => {
     open('/discounts', [])
     expect(await screen.findByText('No discount packages')).toBeTruthy()

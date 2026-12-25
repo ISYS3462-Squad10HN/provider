@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import styles from './PageMessage.module.css'
+import { usePageTitle } from './usePageTitle'
 
 interface PageMessageProps {
   /** A 64px picture from `pictures.tsx`. */
@@ -17,6 +18,7 @@ interface PageMessageProps {
 
 /** A whole page that says one thing: payment result, email sent, page not found, signed out. */
 export function PageMessage({ picture, title, children, action, level = 1 }: PageMessageProps) {
+  usePageTitle(level === 1 ? title : undefined)
   const Heading = level === 1 ? 'h1' : 'h2'
   return (
     <div className={styles.message}>

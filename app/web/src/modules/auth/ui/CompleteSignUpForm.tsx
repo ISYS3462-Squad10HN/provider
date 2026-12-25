@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
-import { Alert, BrandLockup, Button, SelectField, TextField, ValueBox } from '@/shared/ui'
+import {
+  Alert,
+  BrandLockup,
+  Button,
+  SelectField,
+  TextField,
+  usePageTitle,
+  ValueBox,
+} from '@/shared/ui'
 import { useCompleteSignUp, useCountries, useSsoExchange } from '../hooks/useGoogleSignIn'
 import type { SsoField } from '../services/authService'
 import { takeReturn } from '../returnTo'
@@ -81,6 +89,7 @@ function Form({
   googleEmail: string | null
   missing: SsoField[]
 }) {
+  usePageTitle('Finish setting up your account')
   const askEmail = missing.includes('email') || !googleEmail
   const [values, setValues] = useState<Values>({
     email: '',

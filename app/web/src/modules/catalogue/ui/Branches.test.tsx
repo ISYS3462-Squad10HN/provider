@@ -11,6 +11,7 @@ import {
   reconnect,
   renderScreen,
   signIn,
+  slowComputer,
   stubServer,
   type,
 } from '@/test/screen'
@@ -64,6 +65,23 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   useSessionStore.getState().signOut()
+})
+
+describe('W-04 while the service is down', () => {
+  it('doesn’t repeat the retries inside each other', async () => {
+    const server = stubServer({ ...oneBranch, ...onePolicy, [ROOMS]: new Failure(503) })
+    renderScreen(
+      [{ path: '/branches/:branchId', element: <BranchDetailScreen /> }],
+      '/branches/br-1',
+      {
+        retry: 2,
+        retryDelay: 0,
+      },
+    )
+    expect(await screen.findByText('Back in a moment')).toBeTruthy()
+    // Three for the header's numbers, whose first round the table shares, then the table's own two.
+    expect(server.calls(ROOMS).length).toBeLessThanOrEqual(5)
+  })
 })
 
 describe('W-03 branches', () => {
@@ -186,6 +204,7 @@ describe('D-07 add a branch', () => {
   })
 
   it('puts what the service refused under its field, until something is changed', async () => {
+    slowComputer()
     const { server } = await openForm()
     server.answer(
       ADD_IN_JAPAN,

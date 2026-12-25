@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { isUnavailable } from '@/shared/http/httpClient'
-import { Alert, BrandLockup, Button, TextField, buttonClassName } from '@/shared/ui'
+import { Alert, BrandLockup, Button, TextField, buttonClassName, usePageTitle } from '@/shared/ui'
 import { signInErrorMessage, useSignIn } from '../hooks/useSignIn'
 import { returnFromState, rememberReturn } from '../returnTo'
 import { authService } from '../services/authService'
@@ -47,6 +47,7 @@ function check(identifier: string, password: string): Errors {
 }
 
 export function SignInForm() {
+  usePageTitle('Sign in')
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<Errors>({})

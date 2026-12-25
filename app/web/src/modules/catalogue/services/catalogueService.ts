@@ -109,8 +109,8 @@ export interface RoomSearchQuery {
 }
 
 export interface RatingSummary {
-  /** Out of 5. */
-  overall: number
+  /** Out of 5; null while nobody has rated (`count` 0). */
+  overall: number | null
   count: number
 }
 
@@ -129,7 +129,7 @@ export interface SearchResult {
   /** Cheapest room per night. */
   fromPrice: number
   currency: string
-  /** Null until a customer has rated the provider. */
+  /** Null when the rating couldn't be read, which is not the same as nobody having rated yet. */
   rating: RatingSummary | null
 }
 
@@ -155,9 +155,9 @@ export interface ProviderRoom {
 
 /** The three criteria customers rate (PP-RATE), each out of 5. */
 export interface ProviderRatings extends RatingSummary {
-  service: number
-  friendliness: number
-  room: number
+  service: number | null
+  friendliness: number | null
+  room: number | null
 }
 
 export interface RatingComment {
@@ -175,6 +175,7 @@ export interface ProviderRooms {
   city: string
   countryCode: CountryCode
   rooms: ProviderRoom[]
+  /** Null when they couldn't be read. */
   ratings: ProviderRatings | null
   comments: RatingComment[]
 }

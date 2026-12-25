@@ -1,3 +1,11 @@
+.results {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-6)); /* below the fixed bar */
+}
+
+.results:focus {
+  outline: none;
+}
+
 .partial {
   margin-bottom: var(--space-6);
 }
