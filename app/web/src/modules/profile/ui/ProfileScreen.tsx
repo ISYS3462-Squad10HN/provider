@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useBlocker } from 'react-router'
+import { useBlocker, useLocation } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { callingCodes, phoneDigits, splitPhone, toE164 } from '@/modules/auth'
 import { PartnerNetworkSummary } from '@/modules/subscription'
@@ -165,6 +165,12 @@ function ProfileForm({ profile }: { profile: Profile }) {
       formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   }, [failedAttempts])
 
+  // The getting-started list on Bookings links straight to the category (/profile#category).
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#category') formRef.current?.querySelector<HTMLElement>(hash)?.focus()
+  }, [hash])
+
   // Leaving with unsaved changes asks first, as every form does.
   const blocker = useBlocker(() => dirty && !saving)
   const blockerRef = useRef(blocker)
@@ -316,6 +322,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
               required
             />
             <SelectField
+              id="category"
               label="Category"
               value={category}
               hint="Customers can filter rooms by it."

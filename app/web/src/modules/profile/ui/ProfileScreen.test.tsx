@@ -49,10 +49,10 @@ function stubServer(onFieldsSave: () => void = () => {}) {
   return sent
 }
 
-function renderProfile() {
+function renderProfile(path = '/profile') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter([{ path: '/profile', element: <ProfileScreen /> }], {
-    initialEntries: ['/profile'],
+    initialEntries: [path],
   })
   render(
     <QueryClientProvider client={client}>
@@ -147,4 +147,30 @@ describe('W-09 Save: a busy server is not shown as a problem with the details', 
       expect(screen.queryByText('Too many requests')).toBeNull()
     })
   }
+})
+
+describe('the link to the category', () => {
+  it('puts the provider on that field; opening Profile itself doesn’t', async () => {
+    stubServer()
+    renderProfile('/profile#category')
+    const category = await screen.findByLabelText(/Category/)
+    expect(document.activeElement).toBe(category)
+    cleanup()
+    renderProfile()
+    await screen.findByLabelText(/Category/)
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('a new provider, whose empty fields the account service leaves out', () => {
+  it('opens with nothing changed, and asks for the category', async () => {
+    const { category: _category, logoUrl: _logoUrl, ...answer } = sakura
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => json(url.includes('/auth/countries') ? countries : answer)),
+    )
+    renderProfile()
+    expect(((await screen.findByLabelText(/Category/)) as HTMLSelectElement).value).toBe('')
+    expect(screen.queryByText('Unsaved changes')).toBeNull()
+  })
 })

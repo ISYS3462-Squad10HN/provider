@@ -20,7 +20,7 @@ Sample backend (`dev:mock`): sign in with `reception@sakurastay.jp` / `sakura-de
 the Partner network subscription, which is kept for the session because paying leaves the page. Useful switches in
 the browser console, then reload:
 
-- `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no branches, rooms or packages.
+- `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no category, branches, rooms, packages or bookings.
 - `sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'ending' | 'expired')` and
   `sessionStorage.removeItem('mock-partner-network')`: Partner network states.
 - `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (no password).
@@ -89,7 +89,7 @@ src/
 |---|---|---|
 | `/sign-in` | F-01 Sign in, email or phone + password, Continue with Google (auth) | built |
 | `/register` | F-02 Register (auth) | placeholder |
-| `/bookings`, `/bookings/:id` | W-01 Bookings tabs and search, W-02 booking panel: approve, cancel, archive (bookings) | built |
+| `/bookings`, `/bookings/:id` | W-01 Bookings tabs and search, W-02 booking panel: approve, cancel, archive (bookings); getting-started list for a new provider (onboarding) | built |
 | `/branches` | W-03 Branches, D-07 add branch (catalogue) | built |
 | `/branches/:id` | W-04 Branch rooms, D-07 edit branch, D-04 archive room (catalogue) | built |
 | `/branches/:id/rooms/new`, `/branches/:id/rooms/:roomId/edit` | W-05 Room form (catalogue) | built |
@@ -114,6 +114,7 @@ src/
 | `catalogue` | `/catalogue/{JP,KR}/…`: branches, cities (`markets`), rooms, archived rooms; photos (sample only, #131); `/search/rooms`, `/search/providers/:id` | The service keeps the countries apart: lists ask both and are joined, a branch's country is looked up from them. A branch's room numbers and cover come from its room list. Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
 | `discounts` | `/catalogue/{JP,KR}/policies` (list, create, update; ending is `active` false), `/policies/{id}/rooms`, and the branch and room lists | A package is for rooms in one country, one package per room. `PUT /policies/{id}/rooms` sets all its rooms at once. A name in use and a change to an ended package are refused (409). The room form takes the country's packages from here |
 | `subscription` | `/subscriptions/partner-network`, payments, checkout, checkout result | Renewal reminder from 30 days before the end; renewing adds a year after the current end |
+| `onboarding` | none of its own: `bookings`, `profile` and `catalogue` | The getting-started list above Bookings for a new provider: category, first branch, rooms. Gone once they are done or a booking has come |
 | `profile` | `/providers/me` (get, save), logo (upload, remove), country (moves the account's shard), password | One Save for fields, logo and country (a country change asks first, then moves the account); password is a dialog of its own; The email can't be changed; Google accounts have no password. Shows the Partner network summary from `subscription` |
 | `ratings` | not yet | |
 
