@@ -100,6 +100,39 @@ class PropertyMessagesTest {
         assertEquals("ERR_INVALID_REQUEST", reply().path("error").path("errorCode").asString());
     }
 
+    private static final String EXACT = SEARCH.replace("{", "{\"matchMode\":\"EXACT\",");
+
+    /** The Customer Portal checks the mode before it reads the error, so every failure must name the one it asked for. */
+    @Test void everyFailureRepeatsTheRequestedMode() throws Exception {
+        when(repository.bindRequest(any(), any(), any())).thenThrow(new DataAccessResourceFailureException("down"));
+        messages.search(request(EXACT, "search.reply", Map.of()));
+        assertFailure("EXACT", "ERR_SOURCE_UNAVAILABLE");
+        reset(repository);
+        messages.search(request(EXACT, "search.reply", Map.of()));
+        assertFailure("EXACT", "ERR_IDEMPOTENCY_CONFLICT");
+        when(repository.bindRequest(any(), any(), any())).thenReturn(true);
+        messages.search(request("{\"matchMode\":\"EXACT\",\"limit\":\"many\"}", "search.reply", Map.of()));
+        assertFailure("EXACT", "ERR_INVALID_REQUEST");
+        messages.search(request(EXACT.replace("JP-TYO", "TYO"), "search.reply", Map.of()));
+        assertFailure("EXACT", "ERR_INVALID_REQUEST");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"city\":\"Tokyo\"}", "{\"matchMode\":\"FUZZY\"}", "{\"matchMode\":1}", "[]", "null", "not json"})
+    void aFailureNamesNoModeItDoesNotKnow(String value) throws Exception {
+        when(repository.bindRequest(any(), any(), any())).thenThrow(new DataAccessResourceFailureException("down"));
+        messages.search(request(value, "search.reply", Map.of()));
+        assertFailure(null, "ERR_SOURCE_UNAVAILABLE");
+    }
+
+    private void assertFailure(String mode, String code) {
+        JsonNode reply = reply();
+        assertEquals("FAILURE", reply.path("status").asString());
+        assertEquals(code, reply.path("error").path("errorCode").asString());
+        assertEquals(mode, reply.path("matchMode").stringValue(null));
+        clearInvocations(kafka);
+    }
+
     @Test void aReusedKeyIsAConflictAndSearchesNothing() throws Exception {
         when(repository.bindRequest(any(), any(), any())).thenReturn(false);
         messages.search(request(SEARCH, "search.reply", Map.of()));

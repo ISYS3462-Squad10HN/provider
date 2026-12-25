@@ -38,15 +38,16 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.search-request}")
     public void search(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, searchReply);
+        String mode = recognizedMode(record.value());
         boolean ours;
         try {
             ours = service.bindRequest("search", headers.idempotencyKey(), record.value());
         } catch (DataAccessException down) {
-            send(record, headers, new SearchReply(null, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE));
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE));
             return;
         }
         if (!ours) {
-            send(record, headers, new SearchReply(null, "FAILURE", java.util.List.of(), null, false,
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
                     new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.")));
             return;
         }
@@ -55,7 +56,7 @@ public class PropertyKafkaController {
             request = json.readValue(record.value(), SearchRequest.class);
             if (request == null) throw new IllegalArgumentException("Empty request");
         } catch (RuntimeException exception) {
-            send(record, headers, new SearchReply(null, "FAILURE", java.util.List.of(), null, false,
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
                     new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
             return;
         }
@@ -80,6 +81,16 @@ public class PropertyKafkaController {
             throw new IllegalArgumentException("Request key was reused");
         }
         send(record, headers, service.rooms(request));
+    }
+
+    /** The agreed mode goes back in every answer, also when the rest of the request can't be read or looked up. */
+    private String recognizedMode(String value) {
+        try {
+            var request = json.readTree(value);
+            return request != null && "EXACT".equals(request.path("matchMode").stringValue(null)) ? "EXACT" : null;
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
     }
 
     private RequestHeaders headers(ConsumerRecord<String, String> record, String expectedReply) {
