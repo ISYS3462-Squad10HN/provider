@@ -91,4 +91,4 @@ The directory database enforces unique email, phone, and provider-subject identi
 
 The country-of-residence key is required during account onboarding and groups related account records without relying on mutable login identifiers. The default login breaker opens after three destination failures for ten seconds, then lets one request probe recovery.
 
-The account service owns its directory and shard databases. API gateway routing, system-wide rate limiting, and authenticated service discovery belong to the deployment/gateway layer and are not implemented here.
+The account service owns its directory and shard databases. API gateway routing and system-wide rate limiting belong to the [gateway](../gateway/README.md). To be found by it, set `EUREKA_ENABLED=true` and `EUREKA_PASSWORD`, see the [registry](../discovery/README.md).

@@ -12,6 +12,8 @@ Run `docker compose config --quiet` and `docker compose up --build`. Compose sta
 
 For a local JVM, configure the three JDBC URLs and credentials in `application.yaml` through environment variables. Set Kafka environment variables explicitly. Default database ports are 5436, 5437 and 5438. Compose keeps databases on its internal network.
 
+To be found by the [gateway](../gateway/README.md), set `EUREKA_ENABLED=true` and `EUREKA_PASSWORD`, see the [registry](../discovery/README.md).
+
 Set `PROPERTY_ACCOUNT_URL` to the Account service URL reachable from Property. REST forwards the bearer token to Account's `/api/providers/me` and requires the provider receptionist role. Account outages fail closed. Set `PROPERTY_FRONTEND_ORIGIN` to the web app origin and `PROPERTY_PUBLIC_URL` to the externally reachable Property URL for uploaded images. Configure positive `PROPERTY_JPY_PER_USD` and `PROPERTY_KRW_PER_USD` rates for CP replies. Missing or nonpositive rates stop startup. Rates are deployment configuration and must be maintained by the operator.
 
 ## Data

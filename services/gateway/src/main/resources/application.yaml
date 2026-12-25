@@ -129,3 +129,8 @@ management:
     # Without Redis the open addresses still work, so the gateway stays up.
     redis:
       enabled: false
+
+logging:
+  level:
+    # At INFO it writes the registry's address, with the password in it, whenever the registry can't be reached.
+    com.netflix.discovery.shared.transport.decorator.RedirectingEurekaHttpClient: WARN

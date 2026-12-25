@@ -74,7 +74,6 @@ The gateway's own errors use `application/problem+json`, like the services. Erro
 
 ## Not here yet
 
-- Account and property don't register with the registry yet, so for now use the `local` profile.
 - HTTPS and the login for Kafka come with the deployment (#114).
 
 ## Test
