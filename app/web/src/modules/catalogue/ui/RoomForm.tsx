@@ -3,6 +3,7 @@ import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-rou
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { ImageUploader, type PickedImage } from '@/headless/ImageUploader'
 import { MultiSelect } from '@/headless/MultiSelect'
+import { formatMoney } from '@/shared/format'
 import {
   Alert,
   Breadcrumbs,
@@ -147,13 +148,21 @@ function RoomFields({
   const branchPath = `/branches/${encodeURIComponent(branch.id)}`
   // New fields start empty, not at 0.
   const startValue = (n: number) => (isNew ? '' : String(n))
+  // Rooms from before local prices are still in US dollars, and a save is always in the branch's currency. The old
+  // amount would become 120 yen instead of 120 dollars, so the price is asked for again.
+  const askNewPrice =
+    room.currency === branch.currency
+      ? undefined
+      : `Now ${formatMoney(room.nightlyPrice, room.currency)}. Enter the price in ${branch.currency} to save this room.`
 
   const [name, setName] = useState(room.name)
   const [description, setDescription] = useState(room.description)
   const [type, setType] = useState<RoomType>(room.type)
   const [count, setCount] = useState(startValue(room.count))
   const [guests, setGuests] = useState(startValue(room.maxGuests))
-  const [price, setPrice] = useState(isNew ? '' : room.nightlyPrice.toLocaleString('en'))
+  const [price, setPrice] = useState(
+    isNew || askNewPrice ? '' : room.nightlyPrice.toLocaleString('en'),
+  )
   const [chosen, setChosen] = useState(room.amenities)
   const [packageId, setPackageId] = useState(room.discountPackageId ?? '')
   const [shared, setShared] = useState(room.onPartnerSites)
@@ -337,10 +346,11 @@ function RoomFields({
             <TextField
               label="Price per night"
               inputMode="numeric"
-              prefix={currencySign[room.currency] ?? room.currency}
+              prefix={currencySign[branch.currency] ?? branch.currency}
               value={price}
               onChange={(e) => setPrice(e.target.value)}
-              error={errors.price}
+              error={errors.price && !price.trim() ? (askNewPrice ?? errors.price) : errors.price}
+              hint={askNewPrice}
               required
             />
           </div>

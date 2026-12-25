@@ -252,6 +252,40 @@ describe('W-05 save', () => {
   })
 })
 
+describe('W-05 a room still priced in US dollars', () => {
+  const inDollars = { ...room, nightlyPrice: 120, currency: 'USD' }
+  const asked = 'Now $120.00. Enter the price in JPY to save this room.'
+  const price = () => screen.getByLabelText(/Price per night/) as HTMLInputElement
+
+  it('never saves the dollar amount as yen: another change asks for the price first', async () => {
+    const { server } = open(undefined, { [ROOM]: inDollars })
+    await screen.findByLabelText(/Room name/)
+    expect(price().value).toBe('')
+    expect(screen.getByText(asked)).toBeTruthy()
+    await renameAndSave()
+    await waitFor(() => expect(document.activeElement).toBe(price()))
+    expect(price().getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText(asked)).toBeTruthy()
+    expect(server.calls(SAVE)).toHaveLength(0)
+
+    type(/Price per night/, '18,000')
+    press('Save changes')
+    await screen.findByText('Saved just now')
+    expect(server.calls(SAVE).map((s) => s.body)).toMatchObject([
+      { name: 'Garden twin', nightlyPrice: 18000, currency: 'JPY' },
+    ])
+    expect(screen.queryByText(asked)).toBeNull()
+    expect(price().value).toBe('18,000')
+  })
+
+  it('opens with nothing changed, so leaving doesn’t ask', async () => {
+    const { router } = open(undefined, { [ROOM]: inDollars })
+    await screen.findByLabelText(/Room name/)
+    fireEvent.click(screen.getByRole('link', { name: 'Bookings' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/bookings'))
+  })
+})
+
 describe('W-05 leaving with unsaved changes', () => {
   it('asks first, stays when told to, and leaves after Discard', async () => {
     const { router } = open()
