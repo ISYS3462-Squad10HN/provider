@@ -51,6 +51,7 @@ const pending = {
 
 const filter = { tab: 'PENDING', search: 'Aiko +', branchId: 'osaka' } as const
 const detailPath = '/api/bookings/bk-osaka%2B01'
+const approvalTime = '2026-12-15T02:00:00Z'
 const pendingCounts = {
   PENDING: 1,
   CONFIRMED: 0,
@@ -144,7 +145,7 @@ describe('Booking browser REST contract', () => {
   })
 
   it('reloads the pending list, counts and detail after the server returns an approval conflict', async () => {
-    const confirmed = { ...pending, status: 'CONFIRMED' } satisfies Booking
+    const confirmed = { ...pending, status: 'CONFIRMED', decidedAt: approvalTime } satisfies Booking
     const updatedCounts = { ...pendingCounts, PENDING: 0, CONFIRMED: 1 } satisfies BookingCounts
     let wasApproved = false
     fetchMock.mockImplementation(async (input) => {
@@ -187,7 +188,9 @@ describe('Booking browser REST contract', () => {
     })
 
     await act(async () => {
-      await Promise.allSettled([result.current.run('approve', pending.id)])
+      await expect(result.current.run('approve', pending.id)).resolves.toEqual({
+        reason: 'The booking was already approved.',
+      })
     })
 
     await waitFor(() => {
@@ -227,6 +230,50 @@ describe('Booking browser REST contract', () => {
     expect(useSessionStore.getState().accessToken).toBe('new-booking-token')
   })
 
+  it('shares a cookie refresh when booking detail and counts expire together', async () => {
+    const countsPath = '/api/bookings/counts'
+    let releaseRefresh = () => {}
+    const refreshReady = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const expiredPaths: string[] = []
+    const retriedPaths: string[] = []
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/api/auth/refresh') {
+        await refreshReady
+        return json({ accessToken: 'new-booking-token', tokenType: 'Bearer' })
+      }
+      const token = new Headers(init?.headers).get('Authorization')
+      if (token === 'Bearer booking-fixture-token') {
+        expiredPaths.push(path)
+        return json({ detail: 'Expired' }, 401)
+      }
+      expect(token).toBe('Bearer new-booking-token')
+      retriedPaths.push(path)
+      if (path === detailPath) return json(pending)
+      if (path === countsPath) return json(pendingCounts)
+      throw new Error(`Unexpected Booking request: ${path}`)
+    })
+
+    const results = Promise.all([bookingService.get(pending.id), bookingService.counts(null)])
+    try {
+      await waitFor(() => {
+        expect(expiredPaths).toEqual([detailPath, countsPath])
+        expect(fetchMock.mock.calls.some(([url]) => url === '/api/auth/refresh')).toBe(true)
+      })
+    } finally {
+      releaseRefresh()
+    }
+
+    await expect(results).resolves.toEqual([pending, pendingCounts])
+    expect(retriedPaths.sort()).toEqual([detailPath, countsPath].sort())
+    const refreshes = fetchMock.mock.calls.filter(([url]) => url === '/api/auth/refresh')
+    expect(refreshes).toHaveLength(1)
+    expect(refreshes[0][1]).toMatchObject({ method: 'POST', credentials: 'include' })
+    expect(refreshes[0][1]?.body).toBeUndefined()
+  })
+
   it('clears the browser session when Account refuses the refresh', async () => {
     fetchMock
       .mockResolvedValueOnce(json({ detail: 'Expired' }, 401))
@@ -240,6 +287,49 @@ describe('Booking browser REST contract', () => {
       expired: true,
     })
   })
+
+  it.each([
+    {
+      action: 'approve',
+      route: 'approval',
+      body: undefined,
+      booking: { ...pending, status: 'CONFIRMED', decidedAt: approvalTime },
+    },
+    {
+      action: 'cancel',
+      route: 'cancellation',
+      body: '{}',
+      booking: {
+        ...pending,
+        status: 'CANCELLED',
+        cancelledBy: 'PROVIDER',
+        paymentStatus: 'REFUND_PENDING',
+        decidedAt: approvalTime,
+      },
+    },
+    {
+      action: 'archive',
+      route: 'archive',
+      body: undefined,
+      booking: { ...pending, status: 'CONFIRMED', decidedAt: approvalTime, archived: true },
+    },
+  ] as const)(
+    'sends the $action action from the Booking panel',
+    async ({ action, route, body, booking }) => {
+      fetchMock.mockResolvedValueOnce(json(booking))
+      const { result } = renderHook(() => useBookingActions(), { wrapper: Providers })
+
+      await act(async () => {
+        await expect(result.current(action, pending.id)).resolves.toEqual({ booking })
+      })
+
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        `${detailPath}/${route}`,
+        expect.objectContaining({ method: 'POST', body }),
+      )
+      expect(client.getQueryData(bookingKeys.one(pending.id))).toEqual(booking)
+    },
+  )
 
   it('sends a JSON cancellation reason and keeps the returned refund status separate', async () => {
     const cancelled = {

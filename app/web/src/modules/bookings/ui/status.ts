@@ -37,7 +37,12 @@ export function statusSummary(b: Booking): StatusSummary {
     }
   }
   if (b.status === 'CONFIRMED') {
-    return { tone: 'done', title: `Confirmed${on}`, detail: `${money} paid to you.` }
+    return {
+      tone: 'done',
+      title: `Confirmed${on}`,
+      detail:
+        b.paymentStatus === 'RELEASED' ? `${money} paid to you.` : 'Payment release is pending.',
+    }
   }
 
   const title = `Cancelled by ${b.cancelledBy === 'CUSTOMER' ? 'the guest' : 'you'}${on}`
@@ -51,7 +56,14 @@ export function statusSummary(b: Booking): StatusSummary {
   if (b.paymentStatus === 'REFUND_PENDING') {
     return { tone: 'ended', title, detail: `Refund of ${money} to the guest is on its way.` }
   }
-  return { tone: 'ended', title, detail: `${money} refunded to the guest.` }
+  return {
+    tone: 'ended',
+    title,
+    detail:
+      b.paymentStatus === 'REFUNDED'
+        ? `${money} refunded to the guest.`
+        : 'Refund confirmation is pending.',
+  }
 }
 
 /** What the receptionist may do with a booking in its current state. */

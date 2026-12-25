@@ -25,8 +25,10 @@ export function usePagedTable<T>({ queryKey, loadPage }: UsePagedTableArgs<T>) {
     isLoadingMore: query.isFetchingNextPage,
     /** The last next-page request failed: stop loading on scroll until someone asks again. */
     moreFailed: query.isFetchNextPageError,
+    refreshFailed: query.isRefetchError,
+    isRefreshing: query.isRefetching,
     loadMore: () => {
-      if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage()
+      if (query.hasNextPage && !query.isFetching) void query.fetchNextPage({ cancelRefetch: false })
     },
     retry: () => void query.refetch(),
   }

@@ -48,19 +48,19 @@ export function PagedTable<T>({
 }: PagedTableProps<T>) {
   const table = usePagedTable(args)
   const sentinel = useRef<HTMLDivElement>(null)
-  const { loadMore, hasMore, moreFailed } = table
+  const { loadMore, hasMore, moreFailed, refreshFailed } = table
 
   // Scrolling to the end loads the next page, but not after a failure: otherwise the sentinel, still in view,
   // would send the same failing request again on every re-render (PR #94 review). Try again restarts it.
   useEffect(() => {
     const el = sentinel.current
-    if (!el || !hasMore || moreFailed) return
+    if (!el || !hasMore || moreFailed || refreshFailed) return
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) loadMore()
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasMore, moreFailed, loadMore])
+  }, [hasMore, moreFailed, refreshFailed, loadMore])
 
   if (table.isError && table.rows.length === 0 && isUnavailable(table.error)) {
     // S-02: the service is down, not the request wrong. Filters and search stay as they were.
@@ -174,7 +174,26 @@ export function PagedTable<T>({
               })}
         </tbody>
       </table>
-      {hasMore ? (
+      {refreshFailed ? (
+        <div className={styles.moreFailed}>
+          <Alert
+            tone="error"
+            action={
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={table.retry}
+                busy={table.isRefreshing}
+              >
+                Try again
+              </Button>
+            }
+          >
+            Couldn’t refresh {label.toLowerCase()}. Showing the last loaded rows.
+          </Alert>
+        </div>
+      ) : null}
+      {hasMore && !refreshFailed ? (
         <div ref={sentinel} className={moreFailed ? styles.moreFailed : styles.more}>
           {moreFailed ? (
             <Alert
@@ -190,7 +209,7 @@ export function PagedTable<T>({
                 </Button>
               }
             >
-              Couldn’t load more {label.toLowerCase()}. The rows above are still up to date.
+              Couldn’t load more {label.toLowerCase()}. The rows above are still available.
             </Alert>
           ) : (
             <Button variant="secondary" size="small" onClick={loadMore} busy={table.isLoadingMore}>
