@@ -54,6 +54,55 @@ class RedisRepositoryIntegrationTest {
 	}
 
 	@Test
+	void locksOnFiveFailuresWithinAnyWindowNotOnlyFromTheFirstOne() throws InterruptedException {
+		String providerId = UUID.randomUUID().toString();
+		Duration window = Duration.ofSeconds(2);
+
+		assertFalse(loginSecurity.recordFailure(providerId, window, Duration.ofMinutes(5)));
+		Thread.sleep(1500);
+		for (int attempt = 0; attempt < 3; attempt++) {
+			assertFalse(loginSecurity.recordFailure(providerId, window, Duration.ofMinutes(5)));
+		}
+		Thread.sleep(700); // the first failure is now outside the window, the last three are inside
+		assertFalse(loginSecurity.recordFailure(providerId, window, Duration.ofMinutes(5)));
+		assertTrue(loginSecurity.recordFailure(providerId, window, Duration.ofMinutes(5)));
+		assertTrue(loginSecurity.isLocked(providerId));
+
+		loginSecurity.clearFailures(providerId);
+	}
+
+	@Test
+	void doesNotLockWhenFiveFailuresAreSpreadWiderThanTheWindow() throws InterruptedException {
+		String providerId = UUID.randomUUID().toString();
+		Duration window = Duration.ofSeconds(1);
+
+		assertFalse(loginSecurity.recordFailure(providerId, window, Duration.ofMinutes(5)));
+		for (int attempt = 0; attempt < 5; attempt++) {
+			Thread.sleep(300); // never idle for a whole window, and never five failures inside one
+			assertFalse(loginSecurity.recordFailure(providerId, window, Duration.ofMinutes(5)));
+		}
+		assertFalse(loginSecurity.isLocked(providerId));
+
+		loginSecurity.clearFailures(providerId);
+	}
+
+	@Test
+	void startsCountingAgainAfterALockAndUnlocksByItself() throws InterruptedException {
+		String providerId = UUID.randomUUID().toString();
+		Duration window = Duration.ofMinutes(1);
+
+		for (int attempt = 1; attempt < 5; attempt++) {
+			assertFalse(loginSecurity.recordFailure(providerId, window, Duration.ofMillis(500)));
+		}
+		assertTrue(loginSecurity.recordFailure(providerId, window, Duration.ofMillis(500)));
+		Thread.sleep(800);
+		assertFalse(loginSecurity.isLocked(providerId));
+		assertFalse(loginSecurity.recordFailure(providerId, window, Duration.ofMillis(500)));
+
+		loginSecurity.clearFailures(providerId);
+	}
+
+	@Test
 	void limitsActivationResendsPerNormalizedEmail() {
 		String email = UUID.randomUUID() + "@example.com";
 
