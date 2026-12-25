@@ -25,6 +25,16 @@ export interface Profile {
   authMethod: AuthMethod
 }
 
+/** The account service leaves empty fields out of its answer instead of sending null. */
+type ProfileAnswer = Omit<Profile, 'category' | 'logoUrl'> &
+  Partial<Pick<Profile, 'category' | 'logoUrl'>>
+
+const toProfile = (answer: ProfileAnswer): Profile => ({
+  ...answer,
+  category: answer.category ?? null,
+  logoUrl: answer.logoUrl ?? null,
+})
+
 export type ProfileUpdate = Pick<Profile, 'companyName' | 'category' | 'phone' | 'address'>
 
 export interface Country {
@@ -33,19 +43,19 @@ export interface Country {
 }
 
 export const profileService = {
-  get: () => httpClient.get<Profile>(urls.profile.me),
+  get: async () => toProfile(await httpClient.get(urls.profile.me)),
 
   // Writes take the provider who started them (`asProvider`): they are not sent once that provider is gone.
 
   /** Saves in the account's own shard and returns the saved account (PP-PROFILE-U01). */
-  update: (update: ProfileUpdate, asProvider: string | null) =>
-    httpClient.put<Profile>(urls.profile.me, update, { asProvider }),
+  update: async (update: ProfileUpdate, asProvider: string | null) =>
+    toProfile(await httpClient.put(urls.profile.me, update, { asProvider })),
 
   /** The backend resizes and compresses it (PP-PROFILE-M01) and answers with the new profile. */
-  uploadLogo: (file: File, asProvider: string | null) => {
+  uploadLogo: async (file: File, asProvider: string | null) => {
     const form = new FormData()
     form.append('file', file)
-    return httpClient.post<Profile>(urls.profile.logo, form, { asProvider })
+    return toProfile(await httpClient.post(urls.profile.logo, form, { asProvider }))
   },
 
   /** Answers without a body. */
@@ -56,8 +66,8 @@ export const profileService = {
    * Moves the whole account to the shard for the new country (PP-PROFILE-U02), at most once every two months.
    * Asking again for the country it is already in changes nothing.
    */
-  changeCountry: (countryCode: string, asProvider: string | null) =>
-    httpClient.put<Profile>(urls.profile.country, { countryCode }, { asProvider }),
+  changeCountry: async (countryCode: string, asProvider: string | null) =>
+    toProfile(await httpClient.put(urls.profile.country, { countryCode }, { asProvider })),
 
   /** Local accounts only; Google accounts have no password. */
   changePassword: (currentPassword: string, newPassword: string, asProvider: string | null) =>

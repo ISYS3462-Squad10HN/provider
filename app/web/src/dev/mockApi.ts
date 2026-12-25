@@ -785,6 +785,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
       count: input.listedQuantity,
       maxGuests: input.maxGuests,
       nightlyPrice: input.nightlyPrice,
+      currency: input.currency,
       amenities: input.amenities,
       discountPackageId: input.policyId,
       onPartnerSites: input.sharedOnPartnerSites,
