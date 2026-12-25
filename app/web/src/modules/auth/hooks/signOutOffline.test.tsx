@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) =>
 
 // The account service, with its refresh cookie: only a sign-out that arrives ends the session.
 let cookie: boolean
-let logout: () => Promise<Response>
+let logout: (init?: RequestInit) => Promise<Response>
 const calls: string[] = []
 const arrives = async () => {
   cookie = false
@@ -55,10 +55,10 @@ beforeEach(() => {
   useSessionStore.getState().signIn('token-1', me)
   vi.stubGlobal(
     'fetch',
-    vi.fn<typeof fetch>().mockImplementation(async (url) => {
+    vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
       const path = String(url).replace('/api', '')
       calls.push(path)
-      if (path === '/auth/logout') return logout()
+      if (path === '/auth/logout') return logout(init)
       if (path === '/auth/login') {
         cookie = true
         return json({ accessToken: 'token-3' })
@@ -99,11 +99,25 @@ describe('sign-out when the account service can’t be told', () => {
     expect(calls).toEqual(['/auth/refresh'])
   })
 
-  it('doesn’t ask again when the service no longer knows the session', async () => {
+  it('stops asking once the service says it doesn’t know the cookie', async () => {
     logout = async () => json({ detail: 'Invalid credentials' }, 401)
     cookie = false
-    await signOutAndReopen()
+    expect((await signOutAndReopen()).signedIn).toBe(false)
+    expect(calls).toEqual(['/auth/logout'])
+    cleanup()
+    await reopen()
     expect(calls).toEqual(['/auth/refresh'])
+  })
+
+  it('never signs in the provider from another tab after a refused sign-out', async () => {
+    // That provider's cookie replaced ours, so the service refuses our access token with it and keeps the cookie.
+    logout = async (init) =>
+      new Headers(init?.headers).has('Authorization')
+        ? json({ detail: 'Invalid credentials' }, 401)
+        : arrives()
+    expect((await signOutAndReopen()).signedIn).toBe(false)
+    expect(calls).toEqual(['/auth/logout'])
+    expect(cookie).toBe(false)
   })
 
   it('stops waiting for a service that hangs', async () => {
