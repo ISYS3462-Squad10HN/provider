@@ -3,7 +3,6 @@ package squad10.group20.providerproperty.repository;
 import java.util.List;
 import java.time.LocalDate;
 import squad10.group20.providerproperty.config.ProviderAccess.Provider;
-import squad10.group20.providerproperty.dto.BookingStatusChanged;
 import squad10.group20.providerproperty.dto.Catalogue.*;
 
 public interface CatalogueRepository {
@@ -19,7 +18,6 @@ public interface CatalogueRepository {
     void saveInventory(String country, String owner, String roomId, List<InventoryDay> days);
     Room saveRoom(String country, String owner, String branchId, String id, RoomInput input);
     void archiveRoom(String country, String owner, String id);
-    void saveBookingStatus(String country, BookingStatusChanged event);
     List<Policy> policies(String country, String owner);
     Policy savePolicy(String country, String owner, String id, PolicyInput input);
     void savePolicyRooms(String country, String owner, String id, List<String> roomIds);

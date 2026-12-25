@@ -96,12 +96,3 @@ SELECT room_id,to_jsonb(r) FROM property_room r WHERE archived ON CONFLICT DO NO
 DELETE FROM property_room WHERE archived;
 ALTER TABLE room_image ALTER COLUMN image_url DROP NOT NULL;
 UPDATE room_image SET image_url=NULL WHERE content IS NOT NULL AND image_id IS NOT NULL;
-
--- Bookings of each room, from the Booking service's events: a room with pending ones can't be archived.
-CREATE TABLE IF NOT EXISTS room_booking_status (
-    booking_id varchar(64) PRIMARY KEY,
-    room_id varchar(64) NOT NULL,
-    status varchar(32) NOT NULL,
-    revision bigint NOT NULL
-);
-CREATE INDEX IF NOT EXISTS room_booking_status_pending ON room_booking_status(room_id) WHERE status='PENDING_APPROVAL';

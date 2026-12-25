@@ -1,7 +1,6 @@
 package squad10.group20.providerproperty.config;
 
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -15,11 +14,12 @@ import static org.mockito.Mockito.*;
 
 class KafkaConfigurationTest {
     @Test void routesUsingConfiguredRequestTopics() {
-        var topics = Map.of("search-in", "search-errors", "rooms-in", "rooms-errors", "bookings-in", "bookings-errors");
-        assertEquals("search-errors", KafkaConfiguration.deadLetterTopic("search-in", topics));
-        assertEquals("rooms-errors", KafkaConfiguration.deadLetterTopic("rooms-in", topics));
-        assertEquals("bookings-errors", KafkaConfiguration.deadLetterTopic("bookings-in", topics));
-        assertThrows(IllegalArgumentException.class, () -> KafkaConfiguration.deadLetterTopic("unknown", topics));
+        assertEquals("search-errors", KafkaConfiguration.deadLetterTopic(
+                "search-in", "search-in", "rooms-in", "search-errors", "rooms-errors"));
+        assertEquals("rooms-errors", KafkaConfiguration.deadLetterTopic(
+                "rooms-in", "search-in", "rooms-in", "search-errors", "rooms-errors"));
+        assertThrows(IllegalArgumentException.class, () -> KafkaConfiguration.deadLetterTopic(
+                "unknown", "search-in", "rooms-in", "search-errors", "rooms-errors"));
     }
 
     /** A message that keeps failing is tried four times, then set aside. It never blocks the ones behind it. */
@@ -27,8 +27,8 @@ class KafkaConfigurationTest {
     @Test void aFailingMessageIsSetAsideAfterAFewTries() {
         KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
         when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
-        var handler = new KafkaConfiguration().propertyErrorHandler(kafka, "search-in", "rooms-in", "bookings-in",
-                "search-errors", "rooms-errors", "bookings-errors");
+        var handler = new KafkaConfiguration().propertyErrorHandler(kafka, "search-in", "rooms-in",
+                "search-errors", "rooms-errors");
         var record = new ConsumerRecord<String, String>("rooms-in", 0, 7, "key", "value");
         record.headers().add("correlationId", new byte[] {1});
         var container = mock(MessageListenerContainer.class);

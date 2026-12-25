@@ -1,6 +1,5 @@
 package squad10.group20.providerproperty.config;
 
-import java.util.Map;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -15,13 +14,10 @@ public class KafkaConfiguration {
     DefaultErrorHandler propertyErrorHandler(KafkaTemplate<String, String> kafka,
             @Value("${property.kafka.search-request}") String searchRequest,
             @Value("${property.kafka.rooms-request}") String roomsRequest,
-            @Value("${property.kafka.booking-events}") String bookingEvents,
             @Value("${property.kafka.search-dlq}") String searchDlq,
-            @Value("${property.kafka.rooms-dlq}") String roomsDlq,
-            @Value("${property.kafka.booking-events-dlq}") String bookingEventsDlq) {
-        var deadLetterTopics = Map.of(searchRequest, searchDlq, roomsRequest, roomsDlq, bookingEvents, bookingEventsDlq);
+            @Value("${property.kafka.rooms-dlq}") String roomsDlq) {
         var handler = new DefaultErrorHandler((record, exception) -> {
-            String topic = deadLetterTopic(record.topic(), deadLetterTopics);
+            String topic = deadLetterTopic(record.topic(), searchRequest, roomsRequest, searchDlq, roomsDlq);
             var dead = new ProducerRecord<String, String>(topic, (String) record.key(), (String) record.value());
             record.headers().forEach(h -> dead.headers().add(h));
             try {
@@ -33,9 +29,10 @@ public class KafkaConfiguration {
         return handler;
     }
 
-    static String deadLetterTopic(String topic, Map<String, String> deadLetterTopics) {
-        String deadLetterTopic = deadLetterTopics.get(topic);
-        if (deadLetterTopic == null) throw new IllegalArgumentException("Unknown topic: " + topic);
-        return deadLetterTopic;
+    static String deadLetterTopic(String topic, String searchRequest, String roomsRequest,
+            String searchDlq, String roomsDlq) {
+        if (topic.equals(searchRequest)) return searchDlq;
+        if (topic.equals(roomsRequest)) return roomsDlq;
+        throw new IllegalArgumentException("Unknown request topic: " + topic);
     }
 }
