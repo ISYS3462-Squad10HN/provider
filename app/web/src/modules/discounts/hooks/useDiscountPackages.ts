@@ -63,13 +63,12 @@ const loadCountries = (client: QueryClient) =>
     }),
   )
 
-/** Active first, newest first within each group. */
+const statusOrder = ['ACTIVE', 'SCHEDULED', 'ENDED']
+
+/** Active first, then scheduled, then ended; newest first within each group. */
 const listOrder = (a: DiscountPackage, b: DiscountPackage) =>
-  a.status === b.status
-    ? Date.parse(b.startedAt) - Date.parse(a.startedAt)
-    : a.status === 'ACTIVE'
-      ? -1
-      : 1
+  statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status) ||
+  Date.parse(b.startedAt) - Date.parse(a.startedAt)
 
 const loadPackages = async (client: QueryClient) =>
   (await loadCountries(client))

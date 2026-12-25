@@ -95,11 +95,13 @@ const names = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 const SHOW_ROOMS = 4
 
 /** D-06 names the rooms that lose the discount, so the receptionist knows what changes. */
-function endMessage(rooms: DiscountPackage['rooms']) {
+function endMessage({ rooms, status }: DiscountPackage) {
   if (rooms.length === 0) return 'No rooms use it now.'
   const shown = rooms.slice(0, SHOW_ROOMS).map((r) => `${r.name} (${r.branchName})`)
   const rest = rooms.length - shown.length
   const list = names.format(rest ? [...shown, plural(rest, 'other room')] : shown)
+  if (status === 'SCHEDULED')
+    return `${list} ${rooms.length === 1 ? 'keeps its' : 'keep their'} normal price.`
   return rooms.length === 1
     ? `${list} goes back to its normal price for new bookings.`
     : `${list} go back to their normal price for new bookings.`
@@ -115,7 +117,8 @@ function PackageDetails({
   askConfirm: (options: ConfirmOptions) => void
 }) {
   const endPackage = useEndPackage()
-  const active = pkg.status === 'ACTIVE'
+  const ended = pkg.status === 'ENDED'
+  const scheduled = pkg.status === 'SCHEDULED'
   const roomCount = pkg.rooms.length
 
   return (
@@ -124,7 +127,8 @@ function PackageDetails({
         <DiscountTile percentage={pkg.percentage} status={pkg.status} large />
         <p>
           {pkg.percentage}% off the nightly price for Premium customers
-          {active ? ' on the rooms below.' : '.'}
+          {ended ? '' : ' on the rooms below'}
+          {scheduled ? `, from ${formatDate(pkg.startedAt)}` : ''}.
         </p>
       </div>
 
@@ -135,23 +139,25 @@ function PackageDetails({
         </dd>
         <dt>Country</dt>
         <dd>{countryName(pkg.countryCode)}</dd>
-        <dt>Started</dt>
+        <dt>{scheduled ? 'Starts' : 'Started'}</dt>
         <dd>{formatDate(pkg.startedAt)}</dd>
-        <dt>{active ? 'Runs' : 'Ended'}</dt>
+        <dt>{ended ? 'Ended' : 'Runs'}</dt>
         <dd>
-          {active
-            ? pkg.endsOn
-              ? `Until ${formatDate(pkg.endsOn)}, or until you end it`
-              : 'Until you end it'
-            : pkg.endedAt
+          {ended
+            ? pkg.endedAt
               ? formatDate(pkg.endedAt)
-              : 'Date not known'}
+              : 'Date not known'
+            : pkg.endsOn
+              ? `Until ${formatDate(pkg.endsOn)}, or until you end it`
+              : 'Until you end it'}
         </dd>
       </dl>
 
-      {active ? (
+      {!ended ? (
         <section className={styles.section} aria-labelledby="package-rooms">
-          <h3 id="package-rooms">Rooms using it ({roomCount})</h3>
+          <h3 id="package-rooms">
+            {scheduled ? 'Rooms that will use it' : 'Rooms using it'} ({roomCount})
+          </h3>
           {roomCount ? (
             <ul className={styles.rooms}>
               {pkg.rooms.map((room) => (
@@ -163,18 +169,30 @@ function PackageDetails({
                   </span>
                   <span className={styles.price}>
                     <span className="sr-only">Normal price </span>
-                    <s>{formatMoney(room.nightlyPrice, room.currency)}</s>
-                    <span className="sr-only">, Premium price </span>
-                    <span className={styles.premiumPrice}>
-                      {formatMoney(discounted(room.nightlyPrice, pkg.percentage), room.currency)}
-                    </span>
+                    {scheduled ? (
+                      // Everyone still pays this; the lower price comes with the first day.
+                      <span>{formatMoney(room.nightlyPrice, room.currency)}</span>
+                    ) : (
+                      <>
+                        <s>{formatMoney(room.nightlyPrice, room.currency)}</s>
+                        <span className="sr-only">, Premium price </span>
+                        <span className={styles.premiumPrice}>
+                          {formatMoney(
+                            discounted(room.nightlyPrice, pkg.percentage),
+                            room.currency,
+                          )}
+                        </span>
+                      </>
+                    )}
                   </span>
                 </li>
               ))}
             </ul>
           ) : (
             <p className={styles.muted}>
-              No rooms use it yet, so no one gets this discount. Edit the package to choose rooms.
+              {scheduled
+                ? 'No rooms are in it yet. Edit the package to choose rooms.'
+                : 'No rooms use it yet, so no one gets this discount. Edit the package to choose rooms.'}
             </p>
           )}
         </section>
@@ -185,11 +203,12 @@ function PackageDetails({
         </p>
       )}
 
-      {active ? (
+      {!ended ? (
         <>
           <p className={styles.note}>
-            Bookings keep the price they were made at. Changing or ending this package affects new
-            bookings only.
+            {scheduled
+              ? `Until ${formatDate(pkg.startedAt)}, Premium customers pay the normal price.`
+              : 'Bookings keep the price they were made at. Changing or ending this package affects new bookings only.'}
           </p>
           <SidePanelActions>
             {/* Same quiet link-style button as "Edit branch" on W-04 (round 15 B). */}
@@ -202,7 +221,7 @@ function PackageDetails({
               onClick={() =>
                 askConfirm({
                   title: `End “${pkg.name}”?`,
-                  message: `${endMessage(pkg.rooms)} Bookings already made keep their discounted price. This can’t be undone.`,
+                  message: `${endMessage(pkg)} ${scheduled ? '' : 'Bookings already made keep their discounted price. '}This can’t be undone.`,
                   confirmLabel: 'End package',
                   cancelLabel: 'Keep package',
                   danger: true,

@@ -202,6 +202,24 @@ describe('W-05 save', () => {
     expect(screen.queryByText(shown)).toBeNull()
   })
 
+  it('offers a package that hasn’t started only to the room that has it, with its first day', async () => {
+    const later = { ...winterPolicy, startsOn: '2099-03-20' }
+    open(undefined, {
+      'GET /catalogue/JP/policies': [
+        later,
+        { ...later, policyId: 'pk-2', packageName: 'Summer' },
+        { ...winterPolicy, policyId: 'pk-3', packageName: 'Long stay' },
+      ],
+    })
+    await screen.findByRole('option', { name: 'Long stay' })
+    const select = screen.getByLabelText(/^Package/) as HTMLSelectElement
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'No discount',
+      'Winter 10% (from 20 Mar 2099)',
+      'Long stay',
+    ])
+  })
+
   it('keeps the room’s package in the list when the packages can’t be loaded', async () => {
     const { server } = open(undefined, { 'GET /catalogue/JP/policies': new Failure(503) })
     const select = (await screen.findByLabelText(/^Package/)) as HTMLSelectElement

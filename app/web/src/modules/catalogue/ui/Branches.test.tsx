@@ -323,6 +323,14 @@ describe('W-04 rooms of a branch', () => {
     expect(within(row).queryByText('Winter 10%')).toBeNull()
   })
 
+  it('says from when, for a package that hasn’t started', async () => {
+    open('/branches/br-1', {
+      [ROOMS]: [{ ...room, policyId: 'pk-1' }],
+      'GET /catalogue/JP/policies': [{ ...winterPolicy, startsOn: '2099-03-20' }],
+    })
+    expect(await screen.findByText('Winter 10% (from 20 Mar 2099)')).toBeTruthy()
+  })
+
   it('marks only the rooms not shared on partner sites', async () => {
     open('/branches/br-1')
     const shared = (await screen.findByRole('link', { name: 'Garden double' })).closest('tr')!

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { usePackageSummaries } from '@/modules/discounts'
+import { formatDate } from '@/shared/format'
 import { BRANCH_COUNTRIES } from '@/shared/config/urls'
 import { HttpError, type Page } from '@/shared/http/httpClient'
 import {
@@ -124,7 +125,10 @@ export function useBranchRooms(branchId: string, country: CountryCode | undefine
       const found = packages.data?.find((p) => p.id === room.discountPackageId)
       if (!found) return 'Has a package'
       // The service leaves an ended package on its rooms, without the discount.
-      return found.status === 'ACTIVE' ? found.name : null
+      if (found.status === 'ENDED') return null
+      return found.status === 'ACTIVE'
+        ? found.name
+        : `${found.name} (from ${formatDate(found.startedAt)})`
     },
   }
 }

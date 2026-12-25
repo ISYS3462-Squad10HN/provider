@@ -651,12 +651,17 @@ const samplePolicy = (
   endedAt,
 })
 
-// Three active packages with rooms (one in Korea), one active with none yet, and one ended (W-07 states).
+// Three active packages with rooms (one in Korea), one active with none yet, one that hasn't started, and one ended
+// (W-07 states).
 const discountPolicies: PolicyRecord[] = [
   samplePolicy('JP', 'dp-winter', 'Winter 10%', 10, '2026-12-01T01:00:00Z'),
   samplePolicy('KR', 'dp-winter-kr', 'Winter 10%', 10, '2026-12-01T01:05:00Z'),
   samplePolicy('JP', 'dp-autumn', 'Autumn 8%', 8, '2026-11-20T03:30:00Z'),
   samplePolicy('JP', 'dp-long-stay', 'Long stay 15%', 15, '2026-10-15T02:00:00Z'),
+  {
+    ...samplePolicy('JP', 'dp-spring', 'Spring 12%', 12, '2026-12-20T02:00:00Z'),
+    startsOn: '2027-03-20',
+  },
   samplePolicy(
     'JP',
     'dp-golden-week',
@@ -791,7 +796,11 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
       input.policyId &&
       input.policyId !== previous &&
       !discountPolicies.some(
-        (p) => p.policyId === input.policyId && p.countryCode === country && p.active,
+        (p) =>
+          p.policyId === input.policyId &&
+          p.countryCode === country &&
+          p.active &&
+          (!p.startsOn || p.startsOn <= new Date().toISOString().slice(0, 10)),
       )
     )
       return new Reply(409, { message: 'Policy is unavailable.' })

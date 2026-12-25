@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { MultiSelect } from '@/headless/MultiSelect'
 import { countries, countryName, type CountryCode } from '@/shared/config/countries'
-import { formatMoney } from '@/shared/format'
+import { formatDate, formatMoney } from '@/shared/format'
 import { Alert, Button, SelectField, SidePanelActions, TextField, LoadingText } from '@/shared/ui'
 import { useRoomChoices, useSavePackage } from '../hooks/useDiscountPackages'
 import type { DiscountPackage } from '../services/discountService'
@@ -87,7 +87,9 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
       ? `${sample.name}: ${formatMoney(sample.nightlyPrice, sample.currency)} → ${formatMoney(
           discounted(sample.nightlyPrice, pct),
           sample.currency,
-        )} a night for Premium customers.`
+        )} a night for Premium customers${
+          pkg?.status === 'SCHEDULED' ? ` from ${formatDate(pkg.startedAt)}` : ''
+        }.`
       : 'Off the nightly price, for Premium customers only.'
 
   const onSubmit = async (event: FormEvent) => {

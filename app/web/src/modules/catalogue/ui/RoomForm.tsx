@@ -3,6 +3,8 @@ import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-rou
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { ImageUploader, type PickedImage } from '@/headless/ImageUploader'
 import { MultiSelect } from '@/headless/MultiSelect'
+import type { PackageSummary } from '@/modules/discounts'
+import { formatDate } from '@/shared/format'
 import {
   Alert,
   Breadcrumbs,
@@ -31,6 +33,13 @@ import {
 } from './rules'
 
 const currencySign: Record<string, string> = { JPY: '¥', KRW: '₩', USD: '$' }
+
+const packageLabel = ({ name, status, startedAt }: PackageSummary) =>
+  status === 'ENDED'
+    ? `${name} (ended, no discount)`
+    : status === 'SCHEDULED'
+      ? `${name} (from ${formatDate(startedAt)})`
+      : name
 
 function Loading({ title, what }: { title: string; what: string }) {
   return (
@@ -126,7 +135,7 @@ interface RoomFieldsProps {
   /** An empty form that adds the room on Save. */
   isNew?: boolean
   /** Ended ones too: a room may still have one. */
-  packages: { id: string; name: string; status: 'ACTIVE' | 'ENDED' }[]
+  packages: PackageSummary[]
   /** Undefined while it isn't known. */
   partnerNetworkActive: boolean | undefined
   /** When the last save happened, if it was on the page before this one. */
@@ -383,11 +392,12 @@ function RoomFields({
             {packageId && !packages.some((p) => p.id === packageId) ? (
               <option value={packageId}>Current package</option>
             ) : null}
+            {/* The service takes only a package that runs now; a scheduled one gets its rooms on its own page. */}
             {packages
               .filter((p) => p.status === 'ACTIVE' || p.id === room.discountPackageId)
               .map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.status === 'ACTIVE' ? p.name : `${p.name} (ended, no discount)`}
+                  {packageLabel(p)}
                 </option>
               ))}
           </SelectField>
