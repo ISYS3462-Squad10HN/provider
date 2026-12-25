@@ -129,6 +129,10 @@ public class CatalogueServiceImpl implements CatalogueService {
 
     public Image addImage(String country, String owner, String roomId, ImageUpload upload) {
         country(country);
+        if (upload.replacesImageId() != null && (upload.uploadId() == null
+                || upload.replacesImageId().isBlank() || upload.replacesImageId().length() > 128)) {
+            throw invalid("Replacing a photo requires an upload ID and the existing photo ID.");
+        }
         byte[] bytes = upload.content();
         boolean png = bytes.length >= 8 && (bytes[0] & 255) == 137 && bytes[1] == 80 && bytes[2] == 78
                 && bytes[3] == 71 && bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10;

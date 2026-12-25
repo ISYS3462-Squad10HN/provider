@@ -77,8 +77,6 @@ const profile: Profile = {
   authMethod: google() ? 'GOOGLE' : 'LOCAL',
 }
 
-const provider = () => ({ id: profile.id, email: profile.email, companyName: profile.companyName })
-
 // Country of residence: every country (the account service lists all ISO countries, PR #89).
 const countryList = callingCodes
   .map(({ country, name }) => ({ code: country, name }))
@@ -967,9 +965,10 @@ const usedTickets = {
   add: (ticket: string) =>
     sessionStorage.setItem('mock-sso-used', JSON.stringify([...usedTickets.list(), ticket])),
 }
+// As the account service answers (PR #89 `f5ad317`): the refresh token is an httpOnly cookie, never in the
+// body. Here SESSION_KEY in sessionStorage stands in for that cookie.
 const ssoTokens = () => ({
   accessToken: 'mock-token',
-  refreshToken: 'mock-refresh',
   tokenType: 'Bearer',
   accessTokenExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
 })
@@ -1455,7 +1454,8 @@ const inTab = (b: Booking, tab: BookingTab) =>
 
 function route(method: string, path: string, params: URLSearchParams, body: unknown): Reply {
   const signedIn = sessionStorage.getItem(SESSION_KEY) === '1'
-  const session = () => new Reply(200, { accessToken: 'mock-token', provider: provider() })
+  // Tokens only, as the account service answers (PR #89); the app then asks /providers/me.
+  const session = () => new Reply(200, ssoTokens())
 
   if (method === 'POST' && path === '/auth/login') {
     const { identifier, password } = body as { identifier: string; password: string }
@@ -1469,6 +1469,8 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   }
   if (method === 'POST' && path === '/auth/refresh') return signedIn ? session() : new Reply(401)
   if (method === 'POST' && path === '/auth/logout') {
+    // No refresh cookie: the service refuses (401); the app signs out on its side either way.
+    if (!signedIn) return new Reply(401)
     sessionStorage.removeItem(SESSION_KEY)
     return new Reply(204)
   }
@@ -1708,7 +1710,10 @@ export function installMockApi() {
       ? new Response(null, { status: reply.status })
       : new Response(JSON.stringify(reply.body), {
           status: reply.status,
-          headers: { 'Content-Type': 'application/json' },
+          // Errors with Spring's own type, as the real services send them.
+          headers: {
+            'Content-Type': reply.status >= 400 ? 'application/problem+json' : 'application/json',
+          },
         })
   }
 }

@@ -96,3 +96,13 @@ SELECT room_id,to_jsonb(r) FROM property_room r WHERE archived ON CONFLICT DO NO
 DELETE FROM property_room WHERE archived;
 ALTER TABLE room_image ALTER COLUMN image_url DROP NOT NULL;
 UPDATE room_image SET image_url=NULL WHERE content IS NOT NULL AND image_id IS NOT NULL;
+
+
+-- Keep receipts even after a photo is removed so a delayed retry cannot recreate it.
+CREATE TABLE IF NOT EXISTS room_image_upload (
+    room_id varchar(64) NOT NULL REFERENCES property_room_identity(room_id),
+    upload_id uuid NOT NULL,
+    image_id text NOT NULL UNIQUE,
+    replaces_image_id text,
+    PRIMARY KEY (room_id, upload_id)
+);

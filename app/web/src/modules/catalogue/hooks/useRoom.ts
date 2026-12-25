@@ -12,7 +12,7 @@ import {
   type RoomPhoto,
   type RoomUpdate,
 } from '../services/catalogueService'
-import { saveRoomMedia } from '../services/roomMediaService'
+import { saveRoomMedia, type RoomPhotoUpload } from '../services/roomMediaService'
 import { branchKeys } from './useBranches'
 
 export const catalogueKeys = {
@@ -44,7 +44,9 @@ export type RoomDraft = Omit<RoomUpdate, 'photos'>
 function saveMessage(error: unknown) {
   if (error instanceof HttpError) {
     if (error.status === 409)
-      return 'Someone else changed this room. Reload the page to see their changes.'
+      return error.message === 'Request failed with status 409'
+        ? 'Someone else changed this room. Reload the page to see their changes.'
+        : error.message
     if (error.status === 413) return 'A photo is too large. Each photo can be up to 5 MB.'
     if (isTemporary(error))
       return 'The room service is not responding. Your changes are still here; try again.'
@@ -86,6 +88,7 @@ export function useSaveRoom(branchId: string, roomId?: string, country?: Country
   const queryClient = useQueryClient()
   const createdId = useRef<string | null>(null)
   const uploaded = useRef(new Map<File, string>())
+  const photoUploads = useRef(new Map<File, RoomPhotoUpload>())
   const mutation = useMutation({
     // Each step acts for the provider who pressed Save; nothing more is sent once they are signed out.
     mutationFn: async ({
@@ -113,16 +116,16 @@ export function useSaveRoom(branchId: string, roomId?: string, country?: Country
               photo.id === original[index].id &&
               photo.description.trim() === original[index].description.trim(),
           )
-        if (unchanged && uploaded.current.size === 0) return room
+        if (unchanged && photoUploads.current.size === 0) return room
         const saved = await saveRoomMedia({
           country,
           roomId: id,
           providerId,
           original,
           selected: photos,
-          uploaded: uploaded.current,
+          uploads: photoUploads.current,
         })
-        uploaded.current.clear()
+        photoUploads.current.clear()
         return { ...room, photos: saved }
       }
       return saveFieldsAndPhotos(branchId, id, draft, photos, providerId, uploaded.current)

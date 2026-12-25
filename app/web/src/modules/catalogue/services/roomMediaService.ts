@@ -3,10 +3,18 @@ import { urls } from '@/shared/config/urls'
 import { HttpError, httpClient } from '@/shared/http/httpClient'
 import type { CountryCode, RoomPhoto } from './catalogueService'
 
+export const ROOM_PHOTO_LIMIT = 10
+
 interface CatalogueImage {
   imageId: string
   url: string
   caption: string | null
+  uploadId?: string
+}
+
+export interface RoomPhotoUpload {
+  uploadId: string
+  replacesImageId?: string
 }
 
 interface SavedRoomMedia {
@@ -15,7 +23,7 @@ interface SavedRoomMedia {
   providerId: string | null
   original: RoomPhoto[]
   selected: PickedImage[]
-  uploaded: Map<File, string>
+  uploads: Map<File, RoomPhotoUpload>
 }
 
 export async function saveRoomMedia({
@@ -24,49 +32,88 @@ export async function saveRoomMedia({
   providerId,
   original,
   selected,
-  uploaded,
+  uploads,
 }: SavedRoomMedia): Promise<RoomPhoto[]> {
   const roomPath = urls.rooms.catalogueRoom(country, roomId)
   const imagesPath = `${roomPath}/images`
   const options = { asProvider: providerId }
-  // The order endpoint requires all current images. A fresh read also makes a completed delete safe to retry.
   const { images } = await httpClient.get<{ images: CatalogueImage[] }>(roomPath, options)
   const remaining = new Map(images.map((image) => [image.imageId, image]))
-  const retained = new Map<string, { name: string; caption: string }>()
+  const byUpload = new Map(
+    images.flatMap((image) => (image.uploadId ? [[image.uploadId, image]] : [])),
+  )
   const previousCaptions = new Map(original.map(({ id, description }) => [id, description.trim()]))
-
+  const retained = new Map<string, { name: string; caption: string }>()
+  const selectedIds = new Set<string>()
+  const reservedReplacements = new Set<string>()
   for (const image of selected) {
-    let id = image.id
-    if (image.file) {
-      const file = image.file
-      const uploadedId = uploaded.get(file)
-      if (uploadedId && remaining.has(uploadedId)) {
-        id = uploadedId
-      } else {
-        const body = new FormData()
-        body.set('file', file)
-        body.set('caption', image.description.trim())
-        const saved = await httpClient.post<CatalogueImage>(imagesPath, body, options)
-        id = saved.imageId
-        uploaded.set(file, id)
-        remaining.set(id, saved)
+    if (!image.file) {
+      if (!remaining.has(image.id)) {
+        throw new HttpError(409, {
+          detail: 'A selected photo was removed. Reload before editing the photos.',
+        })
       }
-    } else if (!remaining.has(id)) {
-      throw new HttpError(409, {
-        detail: 'A selected photo was removed. Reload before editing the photos.',
-      })
+      selectedIds.add(image.id)
+      continue
     }
-    const editedCaption = image.description.trim()
-    const caption =
-      previousCaptions.get(id) === editedCaption
-        ? (remaining.get(id)?.caption ?? '')
-        : editedCaption
-    retained.set(id, { name: image.name, caption })
+    const attempt = uploads.get(image.file)
+    const saved = attempt && byUpload.get(attempt.uploadId)
+    if (saved) selectedIds.add(saved.imageId)
+    else if (attempt?.replacesImageId) reservedReplacements.add(attempt.replacesImageId)
   }
 
-  const managed = new Set([...original.map(({ id }) => id), ...uploaded.values()])
-  for (const id of remaining.keys()) {
-    if (!retained.has(id) && managed.has(id)) {
+  const managed = new Set(previousCaptions.keys())
+  for (const attempt of uploads.values()) {
+    const saved = byUpload.get(attempt.uploadId)
+    if (saved) managed.add(saved.imageId)
+  }
+  const removed = [...remaining.keys()].filter((id) => managed.has(id) && !selectedIds.has(id))
+
+  for (const image of selected) {
+    const caption = image.description.trim()
+    if (!image.file) {
+      retained.set(image.id, {
+        name: image.name,
+        caption:
+          previousCaptions.get(image.id) === caption
+            ? (remaining.get(image.id)?.caption ?? '')
+            : caption,
+      })
+      continue
+    }
+
+    const file = image.file
+    let attempt = uploads.get(file)
+    // A committed upload carries its ID in the room response even when the POST response was lost.
+    let saved = attempt && byUpload.get(attempt.uploadId)
+    if (!saved) {
+      if (!attempt) {
+        const replacesImageId =
+          remaining.size >= ROOM_PHOTO_LIMIT
+            ? removed.find((id) => remaining.has(id) && !reservedReplacements.has(id))
+            : undefined
+        if (remaining.size >= ROOM_PHOTO_LIMIT && !replacesImageId) {
+          throw new HttpError(409, {
+            detail: 'A room can have at most 10 photos. Reload to see the latest photos.',
+          })
+        }
+        attempt = { uploadId: crypto.randomUUID(), replacesImageId }
+        uploads.set(file, attempt)
+      }
+      const body = new FormData()
+      body.set('file', file)
+      body.set('caption', caption)
+      body.set('uploadId', attempt.uploadId)
+      if (attempt.replacesImageId) body.set('replacesImageId', attempt.replacesImageId)
+      saved = await httpClient.post<CatalogueImage>(imagesPath, body, options)
+      if (attempt.replacesImageId) remaining.delete(attempt.replacesImageId)
+      remaining.set(saved.imageId, saved)
+    }
+    retained.set(saved.imageId, { name: image.name, caption })
+  }
+
+  for (const id of removed) {
+    if (remaining.has(id) && !retained.has(id)) {
       await httpClient.delete<void>(`${imagesPath}/${encodeURIComponent(id)}`, options)
       remaining.delete(id)
     }

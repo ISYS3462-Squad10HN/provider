@@ -14,9 +14,6 @@ const calls: Record<BookingAction, (id: string) => Promise<Booking>> = {
 
 function actionMessage(error: unknown): string {
   if (error instanceof HttpError) {
-    if (error.status === 409)
-      return 'This booking was changed by someone else. The list has been refreshed.'
-    if (error.status === 404) return 'This booking no longer exists.'
     if (isTemporary(error)) return 'The booking service is not responding. Please try again.'
     return error.message
   }
@@ -36,9 +33,18 @@ export function useBookingActions() {
 
   return async (action: BookingAction, id: string) => {
     try {
-      return await mutation.mutateAsync({ action, id })
-    } catch (e) {
-      throw new Error(actionMessage(e))
+      return { booking: await mutation.mutateAsync({ action, id }) }
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 409 || error.status === 404)) {
+        const fallback =
+          error.status === 404
+            ? 'This booking is no longer available.'
+            : 'This booking has changed. Review the latest details before taking action.'
+        const reason =
+          error.message === `Request failed with status ${error.status}` ? fallback : error.message
+        return { reason }
+      }
+      throw new Error(actionMessage(error))
     }
   }
 }

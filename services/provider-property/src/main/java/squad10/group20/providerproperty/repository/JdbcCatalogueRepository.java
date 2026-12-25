@@ -4,8 +4,10 @@ import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -28,6 +30,7 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     }
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_ROOM_IMAGES = 10;
     private final JdbcTemplate directory;
     private final Map<String, Shard> shards;
     private final String publicUrl;
@@ -328,22 +331,67 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     }
 
     private List<Image> images(String country, String roomId) {
-        return db(country).query("SELECT image_id,image_url,caption FROM room_image WHERE room_id=? ORDER BY display_order",
-                (rs, row) -> new Image(rs.getString(1), rs.getString(2) == null ? imageUrl(country, rs.getString(1)) : rs.getString(2), rs.getString(3)), roomId);
+        return db(country).query("""
+                SELECT i.image_id,i.image_url,i.caption,u.upload_id
+                FROM room_image i LEFT JOIN room_image_upload u ON u.image_id=i.image_id
+                WHERE i.room_id=? ORDER BY i.display_order
+                """, (rs, row) -> image(country, rs), roomId);
+    }
+
+    private Image image(String country, ResultSet rs) throws SQLException {
+        return new Image(rs.getString("image_id"),
+                rs.getString("image_url") == null ? imageUrl(country, rs.getString("image_id")) : rs.getString("image_url"),
+                rs.getString("caption"), rs.getObject("upload_id", UUID.class));
     }
 
     @Override
     public Image addImage(String country, String owner, String roomId, ImageUpload upload) {
         return write(country, owner, false, () -> {
             roomBranch(country, owner, roomId);
+            if (upload.uploadId() != null) {
+                var existing = replayImage(country, roomId, upload);
+                if (existing != null) return existing;
+            }
+
             String key = id();
-            String url = imageUrl(country, key);
-            db(country).update("""
-                    INSERT INTO room_image(room_id,display_order,image_id,caption,content,content_type)
-                    SELECT ?,COALESCE(MAX(display_order),-1)+1,?,?,?,? FROM room_image WHERE room_id=?
-                    """, roomId, key, upload.caption(), upload.content(), upload.contentType(), roomId);
-            return new Image(key, url, upload.caption());
+            if (upload.replacesImageId() == null) {
+                Integer count = db(country).queryForObject(
+                        "SELECT count(*) FROM room_image WHERE room_id=?", Integer.class, roomId);
+                if (count >= MAX_ROOM_IMAGES) throw conflict("A room can have at most 10 photos.");
+                db(country).update("""
+                        INSERT INTO room_image(room_id,display_order,image_id,caption,content,content_type)
+                        SELECT ?,COALESCE(MAX(display_order),-1)+1,?,?,?,? FROM room_image WHERE room_id=?
+                        """, roomId, key, upload.caption(), upload.content(), upload.contentType(), roomId);
+            } else {
+                int replaced = db(country).update("""
+                        UPDATE room_image SET image_id=?,image_url=NULL,caption=?,content=?,content_type=?
+                        WHERE room_id=? AND image_id=?
+                        """, key, upload.caption(), upload.content(), upload.contentType(), roomId, upload.replacesImageId());
+                if (replaced != 1) throw conflict("The photo to replace is no longer in this room.");
+            }
+            if (upload.uploadId() != null) {
+                db(country).update("""
+                        INSERT INTO room_image_upload(room_id,upload_id,image_id,replaces_image_id) VALUES (?,?,?,?)
+                        """, roomId, upload.uploadId(), key, upload.replacesImageId());
+            }
+            return new Image(key, imageUrl(country, key), upload.caption(), upload.uploadId());
         });
+    }
+
+    private Image replayImage(String country, String roomId, ImageUpload upload) {
+        return db(country).query("""
+                SELECT i.image_id,i.image_url,i.caption,i.content,i.content_type,u.upload_id,u.replaces_image_id
+                FROM room_image_upload u LEFT JOIN room_image i ON i.image_id=u.image_id
+                WHERE u.room_id=? AND u.upload_id=?
+                """, (rs, row) -> {
+                    if (rs.getString("image_id") == null)
+                        throw conflict("This upload already completed, but the photo was removed.");
+                    if (!Objects.equals(rs.getString("replaces_image_id"), upload.replacesImageId())
+                            || !Objects.equals(rs.getString("content_type"), upload.contentType())
+                            || !Arrays.equals(rs.getBytes("content"), upload.content()))
+                        throw conflict("This upload ID already belongs to a different photo.");
+                    return image(country, rs);
+                }, roomId, upload.uploadId()).stream().findFirst().orElse(null);
     }
 
     @Override
