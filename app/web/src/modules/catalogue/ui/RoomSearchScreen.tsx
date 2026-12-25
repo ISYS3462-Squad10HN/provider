@@ -14,6 +14,7 @@ import {
   PageMessage,
   SignpostPicture,
 } from '@/shared/ui'
+import { tabStorage } from '@/shared/stores/tabStorage'
 import { useRoomSearch, useSearchCities, useToday } from '../hooks/useRoomSearch'
 import { RoomSearchForm } from './RoomSearchForm'
 import styles from './RoomSearchScreen.module.css'
@@ -231,13 +232,13 @@ function useKeepScroll(entryKey: string, ready: boolean) {
   useLayoutEffect(() => {
     // 'default' is the first page load, which every tab shares: nothing to come back to.
     if (!ready || navigationType !== 'POP' || entryKey === 'default') return
-    const saved = Number(sessionStorage.getItem(storageKey))
+    const saved = Number(tabStorage.get(storageKey))
     if (saved > 0) window.scrollTo(0, saved)
   }, [ready, storageKey, navigationType, entryKey])
 
   useEffect(() => {
     if (entryKey === 'default') return
-    const save = () => sessionStorage.setItem(storageKey, String(Math.round(window.scrollY)))
+    const save = () => tabStorage.set(storageKey, String(Math.round(window.scrollY)))
     window.addEventListener('scroll', save, { passive: true })
     return () => window.removeEventListener('scroll', save)
   }, [storageKey, entryKey])

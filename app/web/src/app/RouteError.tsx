@@ -18,13 +18,15 @@ export function RouteError({ inShell = false }: RouteErrorProps) {
 
 function PageProblem({ notLoaded, inShell }: { notLoaded: boolean; inShell: boolean }) {
   // Usually a new release while the app was open: one reload gets it, at the same address.
-  const [reloading, setReloading] = useState(() => notLoaded && !alreadyReloaded())
+  const [reloading, setReloading] = useState<'by itself' | 'asked' | null>(() =>
+    notLoaded && !alreadyReloaded() ? 'by itself' : null,
+  )
 
   useEffect(() => {
     if (!reloading) return
     const leaving = new AbortController()
-    void reloadIfOnline(leaving.signal).then((started) => {
-      if (!started && !leaving.signal.aborted) setReloading(false)
+    void reloadIfOnline(reloading === 'by itself', leaving.signal).then((started) => {
+      if (!started && !leaving.signal.aborted) setReloading(null)
     })
     return () => leaving.abort()
   }, [reloading])
@@ -41,7 +43,7 @@ function PageProblem({ notLoaded, inShell }: { notLoaded: boolean; inShell: bool
   const shared: Pick<ComponentProps<typeof PageMessage>, 'picture' | 'action'> = {
     picture: <ClosedSignPicture size={64} />,
     action: (
-      <Button variant="primary" onClick={() => setReloading(true)}>
+      <Button variant="primary" onClick={() => setReloading('asked')}>
         Try again
       </Button>
     ),

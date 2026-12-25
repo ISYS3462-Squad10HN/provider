@@ -92,6 +92,33 @@ describe('a page whose file is gone after a new release', () => {
   })
 })
 
+describe('when the browser blocks sessionStorage', () => {
+  beforeEach(() => {
+    vi.stubGlobal('sessionStorage', {
+      getItem: blocked,
+      setItem: blocked,
+      removeItem: blocked,
+    })
+  })
+  const blocked = () => {
+    throw new DOMException('The operation is insecure.', 'SecurityError')
+  }
+
+  it('still opens the page', async () => {
+    missing.files = false
+    open('/register')
+    expect(await screen.findByRole('heading', { name: 'Register' })).toBeTruthy()
+  })
+
+  it('never reloads by itself, as that could go on forever; the button still does', async () => {
+    open('/register')
+    expect(await screen.findByRole('heading', { name: 'Back in a moment' })).toBeTruthy()
+    expect(reload).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+  })
+})
+
 describe('a page that can’t load because the server can’t be reached', () => {
   it.each([
     ['no connection', () => Promise.reject(new TypeError('Failed to fetch'))],

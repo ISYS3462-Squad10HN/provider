@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import { tabStorage } from '@/shared/stores/tabStorage'
 
 const RELOADED = 'page-reloaded'
 
@@ -18,7 +19,7 @@ export const page =
   async () => {
     try {
       const Component = pick(await load())
-      sessionStorage.removeItem(RELOADED)
+      tabStorage.remove(RELOADED)
       return { Component }
     } catch (cause) {
       throw new PageNotLoaded(cause)
@@ -26,13 +27,14 @@ export const page =
   }
 
 /** Already reloaded for this, and the page still didn't come: a second time on its own could go on forever. */
-export const alreadyReloaded = () => sessionStorage.getItem(RELOADED) !== null
+export const alreadyReloaded = () => tabStorage.get(RELOADED) !== null
 
 /**
  * Gets the current release by loading the whole address again. Asks the server first: without a connection a
- * reload would swap the app for the browser's own error page. Answers false when the server can't be reached.
+ * reload would swap the app for the browser's own error page. Answers false when the server can't be reached, or when
+ * the app would do it `byItself` and can't remember it: that could go on forever.
  */
-export async function reloadIfOnline(signal?: AbortSignal): Promise<boolean> {
+export async function reloadIfOnline(byItself: boolean, signal?: AbortSignal): Promise<boolean> {
   try {
     const timeout = AbortSignal.timeout(5000)
     const answer = await fetch('/', {
@@ -43,7 +45,8 @@ export async function reloadIfOnline(signal?: AbortSignal): Promise<boolean> {
   } catch {
     return false
   }
-  sessionStorage.setItem(RELOADED, '1')
+  const remembered = tabStorage.set(RELOADED, '1')
+  if (byItself && !remembered) return false
   window.location.reload()
   return true
 }
