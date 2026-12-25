@@ -89,7 +89,7 @@ async function readBody(response: Response): Promise<unknown> {
   const text = await response.text()
   // Also application/problem+json: Spring sends every ProblemDetail (messages, field errors) with that type.
   const type = response.headers.get('content-type') ?? ''
-  if (!/^application\/([\w.-]+\+)?json\b/i.test(type)) return text
+  if (!/^application\/([\w.-]+\+)?json\s*(;|$)/i.test(type)) return text
   try {
     return JSON.parse(text) as unknown
   } catch (error) {
