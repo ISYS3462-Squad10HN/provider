@@ -19,6 +19,8 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import jakarta.servlet.DispatcherType;
+
 @Configuration
 public class AccountSecurityConfiguration {
 	@Bean
@@ -59,6 +61,8 @@ public class AccountSecurityConfiguration {
 				.csrf(csrf -> csrf.disable())
 				.cors(cors -> cors.configurationSource(corsConfigurationSource))
 				.authorizeHttpRequests(authorize -> authorize
+						// The error page of a failed request. Refusing it would turn every 500 into a 401.
+						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/api/auth/**", "/api/provider-logos/**",
 								"/oauth2/**", "/login/oauth2/**", "/actuator/health").permitAll()
 						.anyRequest().authenticated())

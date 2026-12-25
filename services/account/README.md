@@ -89,6 +89,6 @@ Browser requests from a separate frontend origin must include credentials (for e
 
 The directory database enforces unique email, phone, and provider-subject identifiers. Redis caches hashed email/phone lookup keys; cache misses query the directory and then only the selected account shard. A route is never treated as authentication. Login circuit breakers protect both directory and shard database calls.
 
-The country-of-residence key is required during account onboarding and groups related account records without relying on mutable login identifiers. The default login breaker opens after three destination failures for ten seconds, then lets one request probe recovery.
+The country-of-residence key is required during account onboarding and groups related account records without relying on mutable login identifiers. The default login breaker opens after three destination failures for ten seconds, then lets one request probe recovery. Redis calls and connections give up after `ACCOUNT_REDIS_TIMEOUT` (2 seconds by default); without Redis, requests that need it answer `503` with `Retry-After`.
 
 The account service owns its directory and shard databases. API gateway routing, system-wide rate limiting, and authenticated service discovery belong to the deployment/gateway layer and are not implemented here.
