@@ -1640,10 +1640,11 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     if (method === 'PUT' && !roomMatch[3]) {
       const { photos: order, ...update } = body as RoomUpdate
       Object.assign(room, update)
-      room.photos = order.flatMap(({ id, description }) => {
-        const found = room.photos.find((p) => p.id === id)
-        return found ? [{ ...found, description }] : []
-      })
+      if (order)
+        room.photos = order.flatMap(({ id, description }) => {
+          const found = room.photos.find((p) => p.id === id)
+          return found ? [{ ...found, description }] : []
+        })
       return new Reply(200, room)
     }
     if (method === 'POST' && roomMatch[3]) {

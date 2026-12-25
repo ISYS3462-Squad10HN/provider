@@ -51,7 +51,7 @@ export interface RoomUpdate {
   discountPackageId: string | null
   onPartnerSites: boolean
   /** Photos to keep, in order, with their descriptions. New files are uploaded first, then listed here. */
-  photos: { id: string; description: string }[]
+  photos?: { id: string; description: string }[]
 }
 
 /** The squad's sub-region: branches can only be in these two countries (PP-ROOM-S01). */

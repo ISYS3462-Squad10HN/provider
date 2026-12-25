@@ -5,7 +5,14 @@ import { HttpError, signedInProviderId } from '@/shared/http/httpClient'
 import { isTemporary } from '@/shared/http/temporary'
 import { useActivePackages } from '@/modules/discounts'
 import { usePartnerNetwork } from '@/modules/subscription'
-import { catalogueService, type Room, type RoomUpdate } from '../services/catalogueService'
+import {
+  catalogueService,
+  type CountryCode,
+  type Room,
+  type RoomPhoto,
+  type RoomUpdate,
+} from '../services/catalogueService'
+import { saveRoomMedia, type RoomPhotoUpload } from '../services/roomMediaService'
 import { branchKeys } from './useBranches'
 
 export const catalogueKeys = {
@@ -37,7 +44,9 @@ export type RoomDraft = Omit<RoomUpdate, 'photos'>
 function saveMessage(error: unknown) {
   if (error instanceof HttpError) {
     if (error.status === 409)
-      return 'Someone else changed this room. Reload the page to see their changes.'
+      return error.message === 'Request failed with status 409'
+        ? 'Someone else changed this room. Reload the page to see their changes.'
+        : error.message
     if (error.status === 413) return 'A photo is too large. Each photo can be up to 5 MB.'
     if (isTemporary(error))
       return 'The room service is not responding. Your changes are still here; try again.'
@@ -75,25 +84,50 @@ async function saveFieldsAndPhotos(
  * because photos can only be uploaded to a room that exists. Steps that already went through are kept: when a
  * later step fails, Save again continues with the same room and photos instead of adding them a second time.
  */
-export function useSaveRoom(branchId: string, roomId?: string) {
+export function useSaveRoom(branchId: string, roomId?: string, country?: CountryCode) {
   const queryClient = useQueryClient()
   const createdId = useRef<string | null>(null)
   const uploaded = useRef(new Map<File, string>())
+  const photoUploads = useRef(new Map<File, RoomPhotoUpload>())
   const mutation = useMutation({
     // Each step acts for the provider who pressed Save; nothing more is sent once they are signed out.
     mutationFn: async ({
       draft,
       photos,
+      original,
       providerId,
     }: {
       draft: RoomDraft
       photos: PickedImage[]
+      original: RoomPhoto[]
       providerId: string | null
     }) => {
       const id =
         roomId ??
         createdId.current ??
         (createdId.current = (await catalogueService.createRoom(branchId, draft, providerId)).id)
+      if (country && import.meta.env.VITE_MOCK_API !== 'true') {
+        const room = await catalogueService.updateRoom(branchId, id, draft, providerId)
+        const unchanged =
+          photos.length === original.length &&
+          photos.every(
+            (photo, index) =>
+              !photo.file &&
+              photo.id === original[index].id &&
+              photo.description.trim() === original[index].description.trim(),
+          )
+        if (unchanged && photoUploads.current.size === 0) return room
+        const saved = await saveRoomMedia({
+          country,
+          roomId: id,
+          providerId,
+          original,
+          selected: photos,
+          uploads: photoUploads.current,
+        })
+        photoUploads.current.clear()
+        return { ...room, photos: saved }
+      }
       return saveFieldsAndPhotos(branchId, id, draft, photos, providerId, uploaded.current)
     },
     onSuccess: (room: Room, { providerId }) => {
@@ -104,9 +138,14 @@ export function useSaveRoom(branchId: string, roomId?: string) {
   })
 
   return {
-    save: async (draft: RoomDraft, photos: PickedImage[]) => {
+    save: async (draft: RoomDraft, photos: PickedImage[], original: RoomPhoto[] = []) => {
       try {
-        return await mutation.mutateAsync({ draft, photos, providerId: signedInProviderId() })
+        return await mutation.mutateAsync({
+          draft,
+          photos,
+          original,
+          providerId: signedInProviderId(),
+        })
       } catch (e) {
         // A new room that got added before a later step failed: say so, so Save again doesn't look risky.
         if (!roomId && createdId.current)

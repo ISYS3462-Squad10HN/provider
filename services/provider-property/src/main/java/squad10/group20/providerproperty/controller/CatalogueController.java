@@ -3,6 +3,7 @@ package squad10.group20.providerproperty.controller;
 import jakarta.validation.Valid;
 import java.io.IOException;
 import java.util.List;
+import java.util.UUID;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -137,10 +138,12 @@ public class CatalogueController {
     @ResponseStatus(HttpStatus.CREATED)
     public Image upload(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner, @RequestParam("file") MultipartFile file,
-            @RequestParam(value="caption", required=false) String caption) throws IOException {
+            @RequestParam(value="caption", required=false) String caption,
+            @RequestParam(value="uploadId", required=false) UUID uploadId,
+            @RequestParam(value="replacesImageId", required=false) String replacesImageId) throws IOException {
         if (caption != null && caption.length() > 500) throw new org.springframework.web.server.ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Caption is too long.");
-        return service.addImage(country, service.syncProvider(country, owner), id, new ImageUpload(file.getBytes(), file.getContentType(), caption));
+        return service.addImage(country, service.syncProvider(country, owner), id, new ImageUpload(file.getBytes(), file.getContentType(), caption, uploadId, replacesImageId));
     }
 
     @PutMapping("/{country}/rooms/{id}/images")

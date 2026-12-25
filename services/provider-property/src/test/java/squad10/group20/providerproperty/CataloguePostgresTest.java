@@ -4,6 +4,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -87,5 +91,69 @@ class CataloguePostgresTest {
         assertArrayEquals(new byte[]{1, 2}, catalogue.media("JP", image.imageId()).content());
         assertTrue(property.listings("JP", "JP-TYO", owner.id(), room.roomId(), today, today.plusDays(1)).isEmpty());
         assertThrows(CatalogueException.class, () -> catalogue.room("JP", owner.id(), room.roomId()));
+    }
+
+    @Test void committedImageUploadCanBeRetriedAndDoesNotComeBackAfterRemoval() {
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Tokyo", "Street", "JP-TYO"));
+        var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        var uploadId = UUID.randomUUID();
+        var upload = new ImageUpload(new byte[]{1, 2}, "image/png", "Front door", uploadId, null);
+
+        var original = catalogue.addImage("JP", owner.id(), room.roomId(), upload);
+        assertEquals(List.of(original), catalogue.room("JP", owner.id(), room.roomId()).images());
+        assertEquals(original, catalogue.addImage("JP", owner.id(), room.roomId(), upload));
+        assertEquals(uploadId, original.uploadId());
+
+        var otherContent = new ImageUpload(new byte[]{3, 4}, "image/png", "Front door", uploadId, null);
+        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
+                () -> catalogue.addImage("JP", owner.id(), room.roomId(), otherContent)).kind());
+        catalogue.removeImage("JP", owner.id(), room.roomId(), original.imageId());
+        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
+                () -> catalogue.addImage("JP", owner.id(), room.roomId(), upload)).kind());
+        assertTrue(catalogue.room("JP", owner.id(), room.roomId()).images().isEmpty());
+    }
+
+    @Test void catalogueEnforcesTheLastSlotAcrossConcurrentUploadsAndAllowsAtomicReplacement() throws Exception {
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Tokyo", "Street", "JP-TYO"));
+        var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        for (int index = 0; index < 9; index++) {
+            catalogue.addImage("JP", owner.id(), room.roomId(), new ImageUpload(new byte[]{1}, "image/png", "Photo " + index));
+        }
+        var start = new CountDownLatch(1);
+        Callable<Boolean> add = () -> {
+            assertTrue(start.await(5, TimeUnit.SECONDS));
+            try {
+                catalogue.addImage("JP", owner.id(), room.roomId(), new ImageUpload(new byte[]{2}, "image/png", "Last slot"));
+                return true;
+            } catch (CatalogueException exception) {
+                assertEquals(CatalogueException.Kind.CONFLICT, exception.kind());
+                return false;
+            }
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(add);
+            var second = pool.submit(add);
+            start.countDown();
+            assertNotEquals(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+        }
+
+        var full = catalogue.room("JP", owner.id(), room.roomId()).images();
+        assertEquals(10, full.size());
+        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
+                () -> catalogue.addImage("JP", owner.id(), room.roomId(),
+                        new ImageUpload(new byte[]{3}, "image/png", "No slot"))).kind());
+        var replaced = full.getFirst();
+        var replacement = new ImageUpload(new byte[]{4}, "image/png", "New cover", UUID.randomUUID(), replaced.imageId());
+        var saved = catalogue.addImage("JP", owner.id(), room.roomId(), replacement);
+        assertEquals(saved, catalogue.addImage("JP", owner.id(), room.roomId(), replacement));
+        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
+                () -> catalogue.addImage("JP", owner.id(), room.roomId(),
+                        new ImageUpload(new byte[]{5}, "image/png", "Stale replacement", UUID.randomUUID(), replaced.imageId()))).kind());
+
+        var after = catalogue.room("JP", owner.id(), room.roomId()).images();
+        assertEquals(saved, after.getFirst());
+        assertEquals(full.subList(1, 10), after.subList(1, 10));
+        assertThrows(CatalogueException.class, () -> catalogue.media("JP", replaced.imageId()));
+        assertArrayEquals(new byte[]{4}, catalogue.media("JP", saved.imageId()).content());
     }
 }

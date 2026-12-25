@@ -34,7 +34,7 @@ Send `Authorization: Bearer <access token>` to all catalogue routes. The authent
 | GET | `/rooms/archived` | List archived rooms |
 | GET, PUT, DELETE | `/rooms/{id}` | Read, update or archive a room |
 | GET, PUT | `/rooms/{id}/inventory` | Read inclusive `from` and `to` ISO dates or upsert a JSON array of `{"date":"2026-12-24","availableQuantity":2}` |
-| POST, PUT | `/rooms/{id}/images` | Upload multipart `file` and optional `caption`, or replace image order with an array of `{"imageId":"...","caption":"..."}` |
+| POST, PUT | `/rooms/{id}/images` | Upload multipart `file` with optional `caption`, `uploadId` and `replacesImageId`, or replace image order with an array of `{"imageId":"...","caption":"..."}` |
 | DELETE | `/rooms/{id}/images/{imageId}` | Remove an image |
 | GET, POST | `/policies` | List or create discount packages |
 | GET, PUT | `/policies/{id}` | Read or update a package, setting `active` to false to cancel |
@@ -60,6 +60,8 @@ Policy input:
 ```
 
 Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Room photo uploads accept PNG, JPEG and WebP up to 5 MiB. Provider logos are managed by Account and accept PNG and JPEG only. Returned image URLs remain public after archival. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
+
+A room can have up to ten photos. Catalogue enforces the limit in the same transaction as the upload. For retryable uploads, send a fresh UUID as `uploadId` and reuse it for the same file and replacement target. A successful response and subsequent room reads include that ID so the browser can recover a lost reply. Reusing it with a different file or replacement target, or after that upload's photo was removed, returns 409. To replace a photo without going over the limit, send the ID of the current photo as `replacesImageId` with an `uploadId`. The upload keeps the old slot and fails with 409 if the specified photo has already been removed. The Customer Portal room-reply payload still carries image URLs.
 
 Archival moves rooms into the archive and retains identity rows for references. List archived rooms with `GET /api/catalogue/{country}/rooms/archived`. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Booking restrictions and changes to daily inventory require coordination with the separate Booking service before live activation.
 

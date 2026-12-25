@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 public final class Catalogue {
     private Catalogue() {}
@@ -38,9 +39,16 @@ public final class Catalogue {
     public record ArchivedRoom(String roomId, String name, String branchId, String branchName,
             int listedQuantity, String coverPhoto, Instant archivedAt) {}
 
-    public record Image(String imageId, String url, String caption) {}
+    public record Image(String imageId, String url, String caption, UUID uploadId) {
+        public Image(String imageId, String url, String caption) { this(imageId, url, caption, null); }
+    }
     public record ImageOrder(@NotBlank String imageId, @Size(max=500) String caption) {}
-    public record ImageUpload(@NotNull byte[] content, @NotBlank String contentType, @Size(max=500) String caption) {}
+    public record ImageUpload(@NotNull byte[] content, @NotBlank String contentType, @Size(max=500) String caption,
+            UUID uploadId, String replacesImageId) {
+        public ImageUpload(byte[] content, String contentType, String caption) {
+            this(content, contentType, caption, null, null);
+        }
+    }
     public record Media(byte[] content, String contentType) {}
     public record InventoryDay(@NotNull LocalDate date, @NotNull @Min(0) Integer availableQuantity) {}
 }
