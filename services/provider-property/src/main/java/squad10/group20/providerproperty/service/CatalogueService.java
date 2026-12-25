@@ -24,6 +24,7 @@ public interface CatalogueService {
     void archiveRoom(String country, String owner, String id);
     List<Policy> policies(String country, String owner);
     Policy savePolicy(String country, String owner, String id, PolicyInput input);
+    void savePolicyRooms(String country, String owner, String id, List<String> roomIds);
     Image addImage(String country, String owner, String roomId, ImageUpload upload);
     List<Image> orderImages(String country, String owner, String roomId, List<ImageOrder> images);
     void removeImage(String country, String owner, String roomId, String imageId);

@@ -38,6 +38,7 @@ Send `Authorization: Bearer <access token>` to all catalogue routes. The authent
 | DELETE | `/rooms/{id}/images/{imageId}` | Remove an image |
 | GET, POST | `/policies` | List or create discount packages |
 | GET, PUT | `/policies/{id}` | Read or update a package, setting `active` to false to cancel |
+| PUT | `/policies/{id}/rooms` | Set the rooms that use a package with `{"roomIds":["..."]}`. Rooms left out lose it, a listed room leaves the package it had. All or nothing, returns 204 |
 
 `GET /api/catalogue-media/{country}/{imageId}` serves public room images without a token. Use the URLs returned in room responses. All catalogue routes require a provider token. POST creation returns 201 and successful deletes and inventory writes return 204.
 
@@ -58,6 +59,8 @@ Policy input:
 ```json
 {"packageName":"Premium saver","description":"Member rate","discountPercentage":10,"startsOn":null,"endsOn":null,"active":true}
 ```
+
+Running packages of a provider have different names in each country, ignoring case; a name already in use returns 409 with `errors[0].field` `packageName`. A package that has ended, or is past `endsOn`, can't be changed or started again (409).
 
 Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Room photo uploads accept PNG, JPEG and WebP up to 5 MiB. Provider logos are managed by Account and accept PNG and JPEG only. Returned image URLs remain public after archival. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
 

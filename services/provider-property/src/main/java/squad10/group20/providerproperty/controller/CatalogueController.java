@@ -133,6 +133,12 @@ public class CatalogueController {
         return service.savePolicy(country, service.syncProvider(country, owner), id, input);
     }
 
+    @PutMapping("/{country}/policies/{id}/rooms") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void savePolicyRooms(@PathVariable String country, @PathVariable String id,
+            @RequestAttribute("catalogueProvider") Provider owner, @Valid @RequestBody PolicyRooms input) {
+        service.savePolicyRooms(country, service.syncProvider(country, owner), id, input.roomIds());
+    }
+
     @PostMapping(value="/{country}/rooms/{id}/images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Image upload(@PathVariable String country, @PathVariable String id,
