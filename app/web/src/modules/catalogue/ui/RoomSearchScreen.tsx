@@ -94,10 +94,12 @@ function Results({ query, ranked }: { query: Query; ranked: boolean }) {
 
   // Loads the next page as the end of the list comes into view (PP-SEARCH-M02); the button does the same.
   const more = useRef<HTMLDivElement>(null)
-  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = search
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, isRefetchError, fetchNextPage } =
+    search
   useEffect(() => {
     const target = more.current
-    if (!target || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return
+    if (!target || !hasNextPage || isFetchingNextPage || isFetchNextPageError || isRefetchError)
+      return
     if (typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(
       (entries) => {
@@ -107,11 +109,12 @@ function Results({ query, ranked }: { query: Query; ranked: boolean }) {
     )
     observer.observe(target)
     return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, isRefetchError, fetchNextPage])
 
   if (search.isPending) return <LoadingText>Searching…</LoadingText>
 
-  if (search.isError) {
+  // Only when nothing loaded: a failed next page or refresh keeps the results already shown (`isError` is true then too).
+  if (search.isLoadingError) {
     if (isUnavailable(search.error))
       return (
         <PageMessage
@@ -148,7 +151,20 @@ function Results({ query, ranked }: { query: Query; ranked: boolean }) {
       <h2 id="results-title" className="sr-only">
         Results
       </h2>
-      {partial ? (
+      {isRefetchError ? (
+        <div className={styles.partial}>
+          <Alert
+            tone="error"
+            action={
+              <Button variant="secondary" size="small" onClick={() => void search.refetch()}>
+                Try again
+              </Button>
+            }
+          >
+            The search didn't refresh. These results may be out of date.
+          </Alert>
+        </div>
+      ) : partial ? (
         <div className={styles.partial}>
           <Alert
             tone="warning"

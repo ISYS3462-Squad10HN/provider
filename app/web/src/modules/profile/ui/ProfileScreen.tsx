@@ -48,7 +48,8 @@ export function ProfileScreen() {
         <LoadingText>Loading your profile…</LoadingText>
       </div>
     )
-  if (profile.isError)
+  // Only when it never loaded: a failed refresh must not take the form, and what was typed in it, off the screen.
+  if (profile.isLoadingError)
     return (
       <div className={styles.column}>
         <PageHeader title="Profile" description={DESCRIPTION} />

@@ -53,7 +53,8 @@ export function BranchDetailScreen() {
       </>
     )
   }
-  if (branch.isError) {
+  // Only when it never loaded: a failed refresh must not close the edit dialog and lose what was typed.
+  if (branch.isLoadingError) {
     return (
       <>
         <PageHeader title="Branch" above={crumbs} />

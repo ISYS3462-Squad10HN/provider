@@ -60,7 +60,8 @@ export function RoomForm() {
   const justSaved = (useLocation().state as { savedAt?: string } | null)?.savedAt ?? null
 
   if (room.isPending) return <Loading title="Room" what="room" />
-  if (room.isError)
+  // Only when it never loaded: a failed refresh must not take the form, and what was typed in it, off the screen.
+  if (room.isLoadingError)
     return <LoadError title="Room" what="this room" retry={() => void room.refetch()} />
   return (
     <RoomFields
@@ -80,7 +81,7 @@ export function NewRoomForm() {
   const { packages, partnerNetworkActive } = useRoomOptions()
 
   if (branch.isPending) return <Loading title="New room" what="branch" />
-  if (branch.isError)
+  if (branch.isLoadingError)
     return <LoadError title="New room" what="this branch" retry={() => void branch.refetch()} />
   const blank: Room = {
     id: '',
@@ -114,7 +115,8 @@ interface RoomFieldsProps {
   /** An empty form that adds the room on Save. */
   isNew?: boolean
   packages: { id: string; name: string }[]
-  partnerNetworkActive: boolean
+  /** Undefined while it isn't known. */
+  partnerNetworkActive: boolean | undefined
   /** When the last save happened, if it was on the page before this one. */
   justSaved: string | null
 }
@@ -136,7 +138,10 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
   const [price, setPrice] = useState(isNew ? '' : room.nightlyPrice.toLocaleString('en'))
   const [chosen, setChosen] = useState(room.amenities)
   const [packageId, setPackageId] = useState(room.discountPackageId ?? '')
-  const [onPartnerSites, setOnPartnerSites] = useState(room.onPartnerSites && partnerNetworkActive)
+  const [shared, setShared] = useState(room.onPartnerSites)
+  // Without a subscription no room is shared. While that isn't known yet, the room keeps what it has, so saving
+  // another change never takes it off the partner sites.
+  const onPartnerSites = shared && partnerNetworkActive !== false
   const [photos, setPhotos] = useState<PickedImage[]>(() =>
     room.photos.map((p) => ({
       id: p.id,
@@ -172,7 +177,7 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
     onPartnerSites,
   }
   const photoState = (list: PickedImage[]) => list.map((p) => [p.id, p.description.trim()])
-  const snapshot = JSON.stringify([draft, photoState(photos)])
+  const snapshot = JSON.stringify([{ ...draft, onPartnerSites: shared }, photoState(photos)])
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot)
   const dirty = snapshot !== savedSnapshot
 
@@ -234,6 +239,7 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
         description: p.description,
       }))
       setPhotos(savedPhotos)
+      setShared(draft.onPartnerSites)
       setSavedSnapshot(JSON.stringify([draft, photoState(savedPhotos)]))
       setSavedAt(new Date().toISOString())
     } catch (e) {
@@ -364,12 +370,14 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
               type="checkbox"
               checked={onPartnerSites}
               disabled={!partnerNetworkActive}
-              onChange={(e) => setOnPartnerSites(e.target.checked)}
-              aria-describedby={partnerNetworkActive ? undefined : 'room-on-partner-sites-hint'}
+              onChange={(e) => setShared(e.target.checked)}
+              aria-describedby={
+                partnerNetworkActive === false ? 'room-on-partner-sites-hint' : undefined
+              }
             />
             <label htmlFor="room-on-partner-sites">Show this room on partner booking sites</label>
           </div>
-          {partnerNetworkActive ? null : (
+          {partnerNetworkActive !== false ? null : (
             <>
               <p id="room-on-partner-sites-hint" className={styles.hint}>
                 Needs a Partner network subscription.

@@ -165,6 +165,22 @@ describe('F-05 finish Google sign-up', () => {
     expect(useSessionStore.getState().accessToken).toBe('jwe-2')
   })
 
+  it.each([
+    ['', false],
+    [', also when the sign-in needed a second try', true],
+  ])('goes back to the page that asked for sign-in%s', async (_, secondTry) => {
+    rememberReturn('/subscription/return?session_id=cs_1')
+    vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
+    vi.spyOn(authService, 'ssoRegister').mockResolvedValue({ accessToken: 'jwe-2' })
+    if (secondTry) vi.mocked(authService.me).mockRejectedValueOnce(new HttpError(503, null))
+    renderAt('/register/complete?ticket=t-1')
+
+    await fillIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+    if (secondTry) fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('back at /subscription/return?session_id=cs_1')).toBeTruthy()
+  })
+
   it('keeps the new account when only the sign-in after it fails, and retries just that', async () => {
     vi.spyOn(authService, 'ssoExchange').mockResolvedValue(newProvider('aiko.tanaka@gmail.com'))
     const register = vi
