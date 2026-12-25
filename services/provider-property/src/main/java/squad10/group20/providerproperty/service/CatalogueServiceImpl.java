@@ -1,9 +1,16 @@
 package squad10.group20.providerproperty.service;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import javax.imageio.ImageIO;
 import org.springframework.stereotype.Service;
 import squad10.group20.providerproperty.config.ProviderAccess.Provider;
 import squad10.group20.providerproperty.dto.Catalogue.*;
@@ -124,6 +131,8 @@ public class CatalogueServiceImpl implements CatalogueService {
         country(country);
         if (input.startsOn() != null && input.endsOn() != null && input.endsOn().isBefore(input.startsOn()))
             throw invalid("Policy end precedes its start.");
+        if (id == null && input.endsOn() != null && input.endsOn().isBefore(LocalDate.now(ZoneId.of(country.equals("JP") ? "Asia/Tokyo" : "Asia/Seoul"))))
+            throw new CatalogueException(CatalogueException.Kind.INVALID, "The last day is already over.", "endsOn");
         return catalogue.savePolicy(country, owner, id, input);
     }
 
@@ -140,10 +149,36 @@ public class CatalogueServiceImpl implements CatalogueService {
         boolean jpeg = bytes.length >= 3 && (bytes[0] & 255) == 255 && (bytes[1] & 255) == 216 && (bytes[2] & 255) == 255;
         boolean webp = bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
                 && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
-        if (bytes.length > 5 * 1024 * 1024 || !(png && "image/png".equals(upload.contentType())
-                || jpeg && "image/jpeg".equals(upload.contentType()) || webp && "image/webp".equals(upload.contentType())))
+        if (bytes.length > 5 * 1024 * 1024 || !(png && "image/png".equals(upload.contentType()) && opens(bytes)
+                || jpeg && "image/jpeg".equals(upload.contentType()) && opens(bytes)
+                || webp && "image/webp".equals(upload.contentType()) && completeWebp(bytes)))
             throw invalid("Use a PNG, JPEG or WebP image up to 5 MiB.");
         return catalogue.addImage(country, owner, roomId, upload);
+    }
+
+    /** The header can be read and gives a size. The pixels aren't decoded: a 5 MiB photo can take 200 MB of memory. */
+    private static boolean opens(byte[] bytes) {
+        try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) return false;
+            var reader = readers.next();
+            try {
+                reader.setInput(input);
+                return reader.getWidth(0) > 0 && reader.getHeight(0) > 0;
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException damaged) {
+            return false;
+        }
+    }
+
+    /** Java can't open WebP, so: a known first part, and as many bytes as the file says it has. */
+    private static boolean completeWebp(byte[] bytes) {
+        if (bytes.length < 30) return false;
+        String part = new String(bytes, 12, 4, StandardCharsets.US_ASCII);
+        long size = Integer.toUnsignedLong(ByteBuffer.wrap(bytes, 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt());
+        return Set.of("VP8 ", "VP8L", "VP8X").contains(part) && size + 8 <= bytes.length;
     }
 
     public List<Image> orderImages(String country, String owner, String roomId, List<ImageOrder> images) {

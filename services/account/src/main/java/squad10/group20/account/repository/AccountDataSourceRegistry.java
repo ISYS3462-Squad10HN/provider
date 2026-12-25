@@ -71,6 +71,8 @@ public class AccountDataSourceRegistry {
 		config.setJdbcUrl(database.getUrl());
 		config.setUsername(database.getUsername());
 		config.setPassword(database.getPassword());
+		// The default is 30 seconds, for every request while a database is down (PP-LOGIN-U06: fail fast).
+		config.setConnectionTimeout(3_000);
 		return new HikariDataSource(config);
 	}
 

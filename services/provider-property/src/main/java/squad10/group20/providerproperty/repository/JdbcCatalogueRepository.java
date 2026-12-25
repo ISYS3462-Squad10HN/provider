@@ -4,6 +4,9 @@ import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -12,6 +15,7 @@ import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -170,24 +174,40 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     @Override
     public List<Room> rooms(String country, String owner, String branchId) {
         branchCurrency(country, owner, branchId);
-        return db(country).query("""
+        return withDetails(country, db(country).query("""
                 SELECT * FROM property_room WHERE branch_id=? AND NOT archived ORDER BY room_name,room_id
-                """, (rs, row) -> room(country, rs), branchId);
+                """, (rs, row) -> room(rs), branchId));
     }
 
-    private Room room(String country, ResultSet rs) throws SQLException {
-        String id = rs.getString("room_id");
-        var amenities = db(country).queryForList("SELECT amenity FROM room_amenity WHERE room_id=? ORDER BY amenity",
-                String.class, id);
-        return new Room(id, rs.getString("branch_id"), rs.getString("room_name"), rs.getString("room_type"),
+    private static Room room(ResultSet rs) throws SQLException {
+        return new Room(rs.getString("room_id"), rs.getString("branch_id"), rs.getString("room_name"), rs.getString("room_type"),
                 rs.getString("description"), rs.getBoolean("shared_on_partner_sites"), rs.getInt("listed_quantity"),
                 rs.getInt("max_guests"), rs.getBigDecimal("nightly_amount"), rs.getString("currency"),
-                amenities, rs.getString("policy_id"), images(country, id));
+                List.of(), rs.getString("policy_id"), List.of());
+    }
+
+    /**
+     * Adds amenities and photos once the rooms are read. Reading them row by row would hold one connection while waiting
+     * for another, and a few readers at the same time would block each other.
+     */
+    private List<Room> withDetails(String country, List<Room> rooms) {
+        if (rooms.isEmpty()) return rooms;
+        Map<String, List<String>> amenities = new HashMap<>();
+        Map<String, List<Image>> images = new HashMap<>();
+        Object[] ids = rooms.stream().map(Room::roomId).toArray();
+        String marks = String.join(",", Collections.nCopies(ids.length, "?"));
+        db(country).query("SELECT room_id,amenity FROM room_amenity WHERE room_id IN (" + marks + ") ORDER BY amenity",
+                (RowCallbackHandler) rs -> amenities.computeIfAbsent(rs.getString(1), room -> new ArrayList<>()).add(rs.getString(2)), ids);
+        db(country).query("SELECT image_id,image_url,caption,room_id FROM room_image WHERE room_id IN (" + marks + ") ORDER BY display_order",
+                (RowCallbackHandler) rs -> images.computeIfAbsent(rs.getString(4), room -> new ArrayList<>()).add(image(country, rs)), ids);
+        return rooms.stream().map(r -> new Room(r.roomId(), r.branchId(), r.name(), r.roomType(), r.description(),
+                r.sharedOnPartnerSites(), r.listedQuantity(), r.maxGuests(), r.nightlyPrice(), r.currency(),
+                amenities.getOrDefault(r.roomId(), List.of()), r.policyId(), images.getOrDefault(r.roomId(), List.of()))).toList();
     }
 
     private Room roomById(String country, String id) {
-        return db(country).queryForObject("SELECT * FROM property_room WHERE room_id=?",
-                (rs, row) -> room(country, rs), id);
+        return withDetails(country, db(country).query("SELECT * FROM property_room WHERE room_id=?", (rs, row) -> room(rs), id))
+                .stream().findFirst().orElseThrow(JdbcCatalogueRepository::missing);
     }
 
     @Override
@@ -407,7 +427,11 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
 
     private List<Image> images(String country, String roomId) {
         return db(country).query("SELECT image_id,image_url,caption FROM room_image WHERE room_id=? ORDER BY display_order",
-                (rs, row) -> new Image(rs.getString(1), rs.getString(2) == null ? imageUrl(country, rs.getString(1)) : rs.getString(2), rs.getString(3)), roomId);
+                (rs, row) -> image(country, rs), roomId);
+    }
+
+    private Image image(String country, ResultSet rs) throws SQLException {
+        return new Image(rs.getString(1), rs.getString(2) == null ? imageUrl(country, rs.getString(1)) : rs.getString(2), rs.getString(3));
     }
 
     @Override
