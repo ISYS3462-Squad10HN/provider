@@ -14,7 +14,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import squad10.group20.providerproperty.config.ProviderAccess.Provider;
-import squad10.group20.providerproperty.dto.BookingStatusChanged;
 import squad10.group20.providerproperty.dto.Catalogue.*;
 import squad10.group20.providerproperty.repository.JdbcCatalogueRepository;
 import squad10.group20.providerproperty.repository.JdbcPropertyRepository;
@@ -119,28 +118,5 @@ class CataloguePostgresTest {
         assertEquals(List.of(5, 11, 8), available(room, yesterday, tomorrow));
         assertEquals(4, catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(null, 4)).listedQuantity());
         assertEquals(List.of(5, 3, 0), available(room, yesterday, tomorrow));
-    }
-
-    private static void booking(String id, Room room, String status, long revision) {
-        catalogue.saveBookingStatus("JP", new BookingStatusChanged(id, room.roomId(), "JP", status, revision));
-    }
-
-    @Test void pendingBookingsKeepARoomAndItsBranchFromBeingArchived() {
-        var room = newRoom(2);
-        var free = catalogue.saveRoom("JP", owner.id(), room.branchId(), null, input(null, 1));
-        booking("b1", room, "PENDING_APPROVAL", 1);
-        booking("b2", room, "CONFIRMED", 1);
-
-        var refused = assertThrows(CatalogueException.class, () -> catalogue.archiveRoom("JP", owner.id(), room.roomId()));
-        assertEquals(CatalogueException.Kind.CONFLICT, refused.kind());
-        assertThrows(CatalogueException.class, () -> catalogue.archiveBranch("JP", owner.id(), room.branchId()));
-        assertEquals(2, catalogue.rooms("JP", owner.id(), room.branchId()).size());
-        catalogue.archiveRoom("JP", owner.id(), free.roomId());
-
-        booking("b1", room, "CONFIRMED", 2);
-        // The same event again, or an older one arriving late, changes nothing.
-        booking("b1", room, "PENDING_APPROVAL", 1);
-        catalogue.archiveRoom("JP", owner.id(), room.roomId());
-        catalogue.archiveBranch("JP", owner.id(), room.branchId());
     }
 }

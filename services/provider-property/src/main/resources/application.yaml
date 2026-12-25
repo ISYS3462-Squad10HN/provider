@@ -57,7 +57,5 @@ property:
     search-reply: ${PROPERTY_SEARCH_REPLY:rs.pp.cp.room-search.reply}
     rooms-request: ${PROPERTY_ROOMS_REQUEST:rs.cp.pp.provider-rooms.request}
     rooms-reply: ${PROPERTY_ROOMS_REPLY:rs.pp.cp.provider-rooms.reply}
-    booking-events: ${PROPERTY_BOOKING_EVENTS:pp.booking.status-events}
     search-dlq: ${PROPERTY_SEARCH_DLQ:rs.cp.pp.room-search.request.dlq}
     rooms-dlq: ${PROPERTY_ROOMS_DLQ:rs.cp.pp.provider-rooms.request.dlq}
-    booking-events-dlq: ${PROPERTY_BOOKING_EVENTS_DLQ:pp.booking.status-events.dlq}

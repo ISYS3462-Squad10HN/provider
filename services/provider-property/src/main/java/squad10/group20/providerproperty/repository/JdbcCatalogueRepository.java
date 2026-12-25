@@ -16,7 +16,6 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionTemplate;
 import squad10.group20.providerproperty.config.ProviderAccess.Provider;
-import squad10.group20.providerproperty.dto.BookingStatusChanged;
 import squad10.group20.providerproperty.dto.Catalogue.*;
 import squad10.group20.providerproperty.service.CatalogueException;
 
@@ -146,7 +145,6 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     public void archiveBranch(String country, String owner, String id) {
         write(country, owner, false, () -> {
             branchCurrency(country, owner, id);
-            requireNoPendingBookings(country, "r.branch_id=?", id, "This branch has rooms with pending bookings.");
             archiveRooms(country, "r.branch_id=? AND NOT r.archived", id);
             changed(db(country).update("UPDATE property_branch SET archived=true WHERE branch_id=? AND provider_id=? AND NOT archived",
                     id, owner));
@@ -284,26 +282,9 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     }
 
     @Override
-    public void saveBookingStatus(String country, BookingStatusChanged event) {
-        db(country).update("""
-                INSERT INTO room_booking_status(booking_id,room_id,status,revision) VALUES (?,?,?,?)
-                ON CONFLICT(booking_id) DO UPDATE SET room_id=EXCLUDED.room_id,status=EXCLUDED.status,
-                revision=EXCLUDED.revision WHERE EXCLUDED.revision>room_booking_status.revision
-                """, event.bookingId(), event.roomId(), event.bookingStatus(), event.revision());
-    }
-
-    /** Pending bookings must be approved or cancelled before their room is archived (PP-ROOM-S04). */
-    private void requireNoPendingBookings(String country, String condition, String id, String message) {
-        Integer pending = db(country).queryForObject("SELECT count(*) FROM room_booking_status s JOIN property_room r"
-                + " ON r.room_id=s.room_id WHERE s.status='PENDING_APPROVAL' AND " + condition, Integer.class, id);
-        if (pending != null && pending > 0) throw conflict(message);
-    }
-
-    @Override
     public void archiveRoom(String country, String owner, String id) {
         write(country, owner, false, () -> {
             roomBranch(country, owner, id);
-            requireNoPendingBookings(country, "r.room_id=?", id, "This room has pending bookings.");
             archiveRooms(country, "r.room_id=? AND NOT r.archived", id);
             return null;
         });
