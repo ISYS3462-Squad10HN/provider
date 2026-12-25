@@ -221,11 +221,13 @@ describe('W-13 provider rooms', () => {
     load.mockResolvedValue({ ...rooms, ratings: none })
     renderAt(`/room-search/providers/prv-tenma?city=ct-osaka&${stay}`)
     expect(await screen.findByText('No reviews yet.')).toBeTruthy()
+    expect(screen.getByText('No comments shared yet.')).toBeTruthy()
     cleanup()
     load.mockResolvedValue({ ...rooms, ratings: null })
     renderAt(`/room-search/providers/prv-tenma?city=ct-osaka&${stay}`)
     expect(await screen.findByText(/ratings can't be shown right now/)).toBeTruthy()
     expect(screen.queryByText('No reviews yet.')).toBeNull()
+    expect(screen.queryByText('No comments shared yet.')).toBeNull()
   })
 
   it('says when the provider is no longer listed', async () => {
