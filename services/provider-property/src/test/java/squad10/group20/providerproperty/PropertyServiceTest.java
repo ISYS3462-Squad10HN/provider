@@ -45,6 +45,31 @@ class PropertyServiceTest {
         verify(repository, never()).listings(eq("KR"), any(), any(), any(), any(), any());
     }
 
+    private SearchRequest fullText(String query, String cursor, List<String> types, List<String> amenities) {
+        return new SearchRequest("FULL_TEXT_V1", query, "Tokyo", "JP", "JP-TYO", types,
+                List.of(), amenities, null, null, 1, 2, 0, cursor, 1);
+    }
+
+    @Test void fullTextRanksEligibleRoomsAndBindsNormalizedQuery() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(List.of(
+                room("A", "Cedar Suite", "SINGLE_TWIN_BED", List.of("FREE_WIFI")),
+                room("B", "Maple View", "DOUBLE_BED", List.of("FREE_WIFI")),
+                room("C", "Courtyard", "DOUBLE_BED", List.of())));
+        var query = "Single Bed, Free Wi-Fi / WiFi";
+        var first = service.search(fullText(query, null, List.of(), List.of()));
+        assertEquals("FULL_TEXT_V1", first.matchMode());
+        assertEquals("A", first.items().getFirst().providerId());
+        var second = service.search(fullText("Twin wifi", first.nextCursor(), List.of(), List.of()));
+        assertEquals("B", second.items().getFirst().providerId());
+        assertEquals("ERR_INVALID_CURSOR", service.search(fullText("!!!", first.nextCursor(), List.of(), List.of())).error().errorCode());
+        assertTrue(service.search(fullText("!!!", null, List.of(), List.of())).items().isEmpty());
+        assertTrue(service.search(fullText("Ced", null, List.of(), List.of())).items().isEmpty());
+        assertEquals("A", service.search(fullText(null, null, List.of("SINGLE_TWIN_BED"), List.of("FREE_WIFI")))
+                .items().getFirst().providerId());
+        assertTrue(service.search(fullText("Maple View", null, List.of("SINGLE_TWIN_BED"), List.of())).items().isEmpty());
+    }
+
     @Test void invalidMarketAndUnavailableAreDistinct() {
         when(repository.market("JP", "JP-TYO")).thenReturn(Optional.empty());
         assertEquals("ERR_INVALID_LOCATION", service.search(request("EXACT", null)).error().errorCode());
