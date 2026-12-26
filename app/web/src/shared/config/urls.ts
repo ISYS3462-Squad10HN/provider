@@ -36,7 +36,7 @@ export const urls = {
     cancellation: (id: string) => `/bookings/${encodeURIComponent(id)}/cancellation`,
     archive: (id: string) => `/bookings/${encodeURIComponent(id)}/archive`,
   },
-  // Branches and rooms: the catalogue service keeps each country apart, so every address starts with one.
+  // Branches, rooms and discount packages: the catalogue service keeps each country apart, so every address starts with one.
   catalogue: {
     markets: (country: string) => `/catalogue/${country}/markets`,
     branches: (country: string) => `/catalogue/${country}/branches`,
@@ -47,6 +47,12 @@ export const urls = {
     room: (country: string, roomId: string) =>
       `/catalogue/${country}/rooms/${encodeURIComponent(roomId)}`,
     archivedRooms: (country: string) => `/catalogue/${country}/rooms/archived`,
+    // Premium discount packages are "policies" there.
+    policies: (country: string) => `/catalogue/${country}/policies`,
+    policy: (country: string, policyId: string) =>
+      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}`,
+    policyRooms: (country: string, policyId: string) =>
+      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}/rooms`,
   },
   // Sample backend only, until room photos use the catalogue service (#131).
   roomPhotos: (branchId: string, roomId: string) =>
@@ -55,12 +61,6 @@ export const urls = {
   search: {
     rooms: '/search/rooms',
     provider: (providerId: string) => `/search/providers/${encodeURIComponent(providerId)}`,
-  },
-  discounts: {
-    packages: '/discount-packages',
-    one: (packageId: string) => `/discount-packages/${encodeURIComponent(packageId)}`,
-    end: (packageId: string) => `/discount-packages/${encodeURIComponent(packageId)}/end`,
-    rooms: '/discount-packages/rooms',
   },
   subscription: {
     partnerNetwork: '/subscriptions/partner-network',

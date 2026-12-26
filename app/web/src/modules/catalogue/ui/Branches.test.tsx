@@ -14,7 +14,14 @@ import {
   stubServer,
   type,
 } from '@/test/screen'
-import { gardenDouble, kyotoBranch, market, oneBranch } from '@/test/catalogue'
+import {
+  gardenDouble,
+  kyotoBranch,
+  market,
+  oneBranch,
+  onePolicy,
+  winterPolicy,
+} from '@/test/catalogue'
 import { BranchDetailScreen } from './BranchDetailScreen'
 import { BranchesScreen } from './BranchesScreen'
 
@@ -35,7 +42,7 @@ function open(path: string, answers: Record<string, unknown> = {}) {
   const server = stubServer({
     ...oneBranch,
     [ROOMS]: [room, bunk],
-    'GET /discount-packages': [{ id: 'pk-1', name: 'Winter 10%' }],
+    ...onePolicy,
     'GET /bookings/counts': { PENDING: 1, CONFIRMED: 0, CANCELLED: 0, ARCHIVED: 0 },
     ...answers,
   })
@@ -292,10 +299,36 @@ describe('W-04 rooms of a branch', () => {
     expect(await screen.findByText('Winter 10%')).toBeTruthy()
     cleanup()
 
-    open('/branches/br-1', { ...answers, 'GET /discount-packages': new Failure(503) })
+    open('/branches/br-1', { ...answers, 'GET /catalogue/JP/policies': new Failure(503) })
     const row = (await screen.findByRole('link', { name: 'Garden double' })).closest('tr')!
     expect(within(row).getByText('Has a package')).toBeTruthy()
     expect(within(row).queryByText('None')).toBeNull()
+  })
+
+  it('says None for a room without a package: the service leaves the field out', async () => {
+    open('/branches/br-1')
+    const row = (await screen.findByRole('link', { name: 'Garden double' })).closest('tr')!
+    expect(within(row).getByText('None')).toBeTruthy()
+    expect(within(row).queryByText('Has a package')).toBeNull()
+  })
+
+  it('shows no discount for a room whose package has ended', async () => {
+    const ended = { ...winterPolicy, active: false, endedAt: '2026-12-20T03:00:00Z' }
+    open('/branches/br-1', {
+      [ROOMS]: [{ ...room, policyId: 'pk-1' }],
+      'GET /catalogue/JP/policies': [ended],
+    })
+    const row = (await screen.findByRole('link', { name: 'Garden double' })).closest('tr')!
+    expect(await within(row).findByText('None')).toBeTruthy()
+    expect(within(row).queryByText('Winter 10%')).toBeNull()
+  })
+
+  it('says from when, for a package that hasn’t started', async () => {
+    open('/branches/br-1', {
+      [ROOMS]: [{ ...room, policyId: 'pk-1' }],
+      'GET /catalogue/JP/policies': [{ ...winterPolicy, startsOn: '2099-03-20' }],
+    })
+    expect(await screen.findByText('Winter 10% (from 20 Mar 2099)')).toBeTruthy()
   })
 
   it('marks only the rooms not shared on partner sites', async () => {

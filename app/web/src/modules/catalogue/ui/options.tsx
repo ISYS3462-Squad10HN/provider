@@ -1,5 +1,5 @@
 import type { Option } from '@/headless/MultiSelect'
-import type { Amenity, CountryCode, ProviderCategory, RoomType } from '../services/catalogueService'
+import type { Amenity, ProviderCategory, RoomType } from '../services/catalogueService'
 import { AmenityIcon as Icon } from './AmenityIcon'
 
 /** Room types, shown as the bed, which is what they describe. */
@@ -56,12 +56,6 @@ export const amenities: Option<Amenity>[] = [
   },
 ]
 
-/** Branches can only be in the squad's sub-region (PP-ROOM-S01); prices follow the country. */
-export const countries: { code: CountryCode; name: string; currency: string }[] = [
-  { code: 'JP', name: 'Japan', currency: 'JPY' },
-  { code: 'KR', name: 'South Korea', currency: 'KRW' },
-]
-
 /** The SRS's four provider categories (§2.3), as W-12 filters by them. */
 export const categories: Option<ProviderCategory>[] = [
   { value: 'RESORT', label: 'Resort' },
@@ -76,5 +70,3 @@ const labelOf = <V extends string>(options: Option<V>[], value: V) =>
 export const categoryLabel = (value: ProviderCategory) => labelOf(categories, value)
 export const bedTypeLabel = (value: RoomType) => labelOf(bedTypes, value)
 export const amenityLabel = (value: Amenity) => labelOf(amenities, value)
-export const countryName = (code: CountryCode) =>
-  countries.find((country) => country.code === code)?.name ?? code

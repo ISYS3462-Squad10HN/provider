@@ -3,7 +3,8 @@ import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-rou
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { ImageUploader, type PickedImage } from '@/headless/ImageUploader'
 import { MultiSelect } from '@/headless/MultiSelect'
-import { formatMoney } from '@/shared/format'
+import type { PackageSummary } from '@/modules/discounts'
+import { formatDate, formatMoney } from '@/shared/format'
 import {
   Alert,
   Breadcrumbs,
@@ -32,6 +33,13 @@ import {
 } from './rules'
 
 const currencySign: Record<string, string> = { JPY: '¥', KRW: '₩', USD: '$' }
+
+const packageLabel = ({ name, status, startedAt }: PackageSummary) =>
+  status === 'ENDED'
+    ? `${name} (ended, no discount)`
+    : status === 'SCHEDULED'
+      ? `${name} (from ${formatDate(startedAt)})`
+      : name
 
 function Loading({ title, what }: { title: string; what: string }) {
   return (
@@ -89,7 +97,7 @@ export function RoomForm() {
 export function NewRoomForm() {
   const { branchId = '' } = useParams()
   const branch = useBranch(branchId)
-  const { packages, partnerNetworkActive } = useRoomOptions()
+  const { packages, partnerNetworkActive } = useRoomOptions(branch.data?.countryCode)
 
   if (branch.isPending) return <Loading title="New room" what="branch" />
   if (branch.isLoadingError)
@@ -126,7 +134,8 @@ interface RoomFieldsProps {
   room: Room
   /** An empty form that adds the room on Save. */
   isNew?: boolean
-  packages: { id: string; name: string }[]
+  /** Ended ones too: a room may still have one. */
+  packages: PackageSummary[]
   /** Undefined while it isn't known. */
   partnerNetworkActive: boolean | undefined
   /** When the last save happened, if it was on the page before this one. */
@@ -392,11 +401,14 @@ function RoomFields({
             {packageId && !packages.some((p) => p.id === packageId) ? (
               <option value={packageId}>Current package</option>
             ) : null}
-            {packages.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            {/* The service takes only a package that runs now; a scheduled one gets its rooms on its own page. */}
+            {packages
+              .filter((p) => p.status === 'ACTIVE' || p.id === room.discountPackageId)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {packageLabel(p)}
+                </option>
+              ))}
           </SelectField>
         </section>
 
