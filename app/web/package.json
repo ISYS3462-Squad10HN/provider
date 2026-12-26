@@ -7,6 +7,7 @@
     "dev": "vite",
     "dev:mock": "vite --mode mock",
     "dev:live": "vite --mode live",
+    "dev:live-catalogue": "vite --mode live-catalogue",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",

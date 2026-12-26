@@ -11,7 +11,7 @@ export function useBookingCounts(branchId: string | null = null) {
   })
 }
 
-/** Bookings waiting for a decision, shown next to "Bookings" in the menu. */
-export function usePendingCount() {
-  return useBookingCounts().data?.PENDING
+/** Bookings waiting for a decision: all of them (next to "Bookings" in the menu), or one branch's (its tile). */
+export function usePendingCount(branchId: string | null = null) {
+  return useBookingCounts(branchId).data?.PENDING
 }

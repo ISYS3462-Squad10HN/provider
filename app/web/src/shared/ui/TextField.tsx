@@ -18,6 +18,8 @@ interface TextFieldProps extends FieldBits, InputHTMLAttributes<HTMLInputElement
   prefix?: string
   /** Shown inside the box after the value, e.g. "%". */
   suffix?: string
+  /** Placed right under the box, over what follows it. Pass null while closed, so the box keeps its place. */
+  popup?: ReactNode
 }
 
 function useFieldIds(id: string | undefined, error?: string, hint?: string) {
@@ -80,6 +82,7 @@ export function TextField({
   below,
   prefix,
   suffix,
+  popup,
   id,
   className,
   ...rest
@@ -102,8 +105,8 @@ export function TextField({
       required={rest.required}
       length={String(rest.value ?? '').length}
     >
-      {prefix || suffix ? (
-        <span className={styles.prefixWrap}>
+      {prefix || suffix || popup !== undefined ? (
+        <div className={styles.prefixWrap}>
           {prefix ? (
             <span className={styles.prefix} aria-hidden="true">
               {prefix}
@@ -115,7 +118,8 @@ export function TextField({
               {suffix}
             </span>
           ) : null}
-        </span>
+          {popup}
+        </div>
       ) : (
         input
       )}

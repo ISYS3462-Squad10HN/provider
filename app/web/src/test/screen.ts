@@ -94,6 +94,12 @@ export function renderScreen(routes: RouteObject[], path: string) {
 export const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
+/** Finds an option in a search box by typing, and chooses it. */
+export async function find(label: string | RegExp, text: string, option: string | RegExp = text) {
+  type(label, text)
+  fireEvent.click(await screen.findByRole('option', { name: option }))
+}
+
 export const press = (name: string | RegExp, inside: HTMLElement = document.body) =>
   fireEvent.click(within(inside).getByRole('button', { name }))
 

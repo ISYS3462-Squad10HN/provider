@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react'
+import { Combobox } from '@/headless/Combobox'
 import { MultiSelect } from '@/headless/MultiSelect'
-import { Button, FiltersIcon, SearchIcon, SelectField, TextField } from '@/shared/ui'
+import { Button, FiltersIcon, SearchIcon, TextField } from '@/shared/ui'
 import type { CityGroup } from '../hooks/useRoomSearch'
 import { amenities, bedTypes, categories } from './options'
 import styles from './RoomSearchForm.module.css'
@@ -105,26 +106,24 @@ export function RoomSearchForm({
 
       <div id={detailsId} className={styles.details} data-open={detailsOpen}>
         <div className={styles.stayRow}>
-          <SelectField
+          <Combobox
             id="search-cityId"
             label="City"
+            many="cities"
             required
+            options={cityGroups.flatMap((group) =>
+              group.cities.map((city) => ({
+                value: city.id,
+                label: city.name,
+                detail: group.countryName,
+              })),
+            )}
             value={draft.cityId}
             error={errors.cityId}
             disabled={citiesPending}
-            onChange={(e) => set('cityId', e.target.value)}
-          >
-            <option value="">{citiesPending ? 'Loading cities…' : 'Choose a city'}</option>
-            {cityGroups.map((group) => (
-              <optgroup key={group.countryCode} label={group.countryName}>
-                {group.cities.map((city) => (
-                  <option key={city.id} value={city.id}>
-                    {city.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </SelectField>
+            placeholder={citiesPending ? 'Loading cities…' : 'Type to find a city'}
+            onChange={(cityId) => set('cityId', cityId)}
+          />
           <TextField
             id="search-checkIn"
             type="date"

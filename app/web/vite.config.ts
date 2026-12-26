@@ -5,8 +5,9 @@ import { defineConfig, loadEnv } from 'vite'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const gateway = env.VITE_GATEWAY_URL ?? 'http://localhost:8080'
-  // The account service's own address, until a gateway routes to it.
+  // The services' own addresses, until a gateway routes to them.
   const account = env.VITE_ACCOUNT_URL ?? gateway
+  const catalogue = env.VITE_CATALOGUE_URL ?? gateway
   return {
     plugins: [react()],
     resolve: {
@@ -28,6 +29,7 @@ export default defineConfig(({ mode }) => {
         '/api/auth': { target: account, changeOrigin: true },
         '/api/providers': { target: account, changeOrigin: true },
         '/api/provider-logos': { target: account, changeOrigin: true },
+        '/api/catalogue': { target: catalogue, changeOrigin: true },
         '/api': { target: gateway, changeOrigin: true },
         // Google sign-in pages of the account service (outside /api). xfwd keeps this address in its links,
         // so Google returns to the same origin.

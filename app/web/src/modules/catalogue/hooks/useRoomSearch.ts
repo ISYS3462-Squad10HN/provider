@@ -9,7 +9,7 @@ import {
 } from '../services/catalogueService'
 import { countries } from '../ui/options'
 import { isoDay } from '../ui/searchRules'
-import { branchKeys } from './useBranches'
+import { citiesQuery } from './useBranches'
 
 export const searchKeys = {
   results: (query: RoomSearchQuery) => ['room-search', 'results', query] as const,
@@ -26,11 +26,7 @@ export interface CityGroup {
 /** The search markets: the cities of both countries, shared with the branch dialog's cache. */
 export function useSearchCities() {
   const results = useQueries({
-    queries: countries.map(({ code }) => ({
-      queryKey: branchKeys.cities(code),
-      queryFn: () => catalogueService.cities(code),
-      staleTime: 24 * 60 * 60_000,
-    })),
+    queries: countries.map(({ code }) => citiesQuery(code)),
   })
   const groups: CityGroup[] = countries.map(({ code, name }, i) => ({
     countryCode: code,
