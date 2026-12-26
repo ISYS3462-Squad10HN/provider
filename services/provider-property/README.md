@@ -12,6 +12,8 @@ Run `docker compose config --quiet` and `docker compose up --build`. Compose sta
 
 For a local JVM, configure the three JDBC URLs and credentials in `application.yaml` through environment variables. Set Kafka environment variables explicitly. Default database ports are 5436, 5437 and 5438. Compose keeps databases on its internal network.
 
+To be found by the [gateway](../gateway/README.md), set `EUREKA_ENABLED=true` and `EUREKA_PASSWORD`, see the [registry](../discovery/README.md).
+
 Set `PROPERTY_ACCOUNT_URL` to the Account service URL reachable from Property. REST forwards the bearer token to Account's `/api/providers/me` and requires the provider receptionist role. Account outages fail closed. Set `PROPERTY_FRONTEND_ORIGIN` to the web app origin and `PROPERTY_PUBLIC_URL` to the externally reachable Property URL for uploaded images. Configure positive `PROPERTY_JPY_PER_USD` and `PROPERTY_KRW_PER_USD` rates for CP replies. Missing or nonpositive rates stop startup. Rates are deployment configuration and must be maintained by the operator.
 
 ## Data
@@ -38,6 +40,7 @@ Send `Authorization: Bearer <access token>` to all catalogue routes. The authent
 | DELETE | `/rooms/{id}/images/{imageId}` | Remove an image |
 | GET, POST | `/policies` | List or create discount packages |
 | GET, PUT | `/policies/{id}` | Read or update a package, setting `active` to false to cancel |
+| PUT | `/policies/{id}/rooms` | Set the rooms that use a package with `{"roomIds":["..."]}`. Rooms left out lose it, a listed room leaves the package it had. All or nothing, returns 204 |
 
 `GET /api/catalogue-media/{country}/{imageId}` serves public room images without a token. Use the URLs returned in room responses. All catalogue routes require a provider token. POST creation returns 201 and successful deletes and inventory writes return 204.
 
@@ -59,11 +62,15 @@ Policy input:
 {"packageName":"Premium saver","description":"Member rate","discountPercentage":10,"startsOn":null,"endsOn":null,"active":true}
 ```
 
+Running packages of a provider have different names in each country, ignoring case; a name already in use returns 409 with `errors[0].field` `packageName`. A package that has ended, or is past `endsOn`, can't be changed or started again (409).
+
 Use the returned IDs for subsequent requests. Room policy assignment requires an active policy belonging to the same provider and country. Room photo uploads accept PNG, JPEG and WebP up to 5 MiB. Provider logos are managed by Account and accept PNG and JPEG only. Returned image URLs remain public after archival. Image ordering requires every current image exactly once. Invalid input returns 400, unavailable policies or conflicting image orders return 409, missing or unowned records return 404, and unavailable dependencies return 503.
 
-A room can have up to ten photos. Catalogue enforces the limit in the same transaction as the upload. For retryable uploads, send a fresh UUID as `uploadId` and reuse it for the same file and replacement target. A successful response and subsequent room reads include that ID so the browser can recover a lost reply. Reusing it with a different file or replacement target, or after that upload's photo was removed, returns 409. To replace a photo without going over the limit, send the ID of the current photo as `replacesImageId` with an `uploadId`. The upload keeps the old slot and fails with 409 if the specified photo has already been removed. The Customer Portal room-reply payload still carries image URLs.
+A room can have up to ten photos. Catalogue enforces the limit in the same transaction as the upload. For retryable uploads, send a fresh UUID as `uploadId` and reuse it for the same file and replacement target. A successful response and subsequent room reads include that ID so the browser can recover a lost reply. Reusing it with a different file or replacement target, or after that upload's photo was removed, returns 409. To replace a photo without going over the limit, send the ID of the current photo as `replacesImageId` with an `uploadId`. The upload keeps the old slot and fails with 409 if the specified photo has already been removed. An upload that must be planned again returns 409 with code `ROOM_PHOTO_UPLOAD_CHANGED`. The Customer Portal room-reply payload still carries image URLs.
 
-Archival moves rooms into the archive and retains identity rows for references. List archived rooms with `GET /api/catalogue/{country}/rooms/archived`. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Booking restrictions and changes to daily inventory require coordination with the separate Booking service before live activation.
+A room has at most 10,000 of its kind and 100 guests. Numbers must be JSON whole numbers: `2.9` and `"4"` return 400, as does text with a zero character. A new package can't end before today. Photos are opened to check they are pictures. When a country's database is down, its requests return 503 after 3 seconds.
+
+Archival moves rooms into the archive and retains identity rows for references. List archived rooms with `GET /api/catalogue/{country}/rooms/archived`. Branch archival also archives its rooms. Inventory writes upsert the supplied dates and cannot exceed listed quantity. Changing a room's listed quantity moves the available quantity of every coming day by the same amount, so the rooms already taken stay taken. It returns 409 when a coming day has more rooms taken than the new quantity. Changes to daily inventory require coordination with the separate Booking service before live activation.
 
 ## Kafka
 

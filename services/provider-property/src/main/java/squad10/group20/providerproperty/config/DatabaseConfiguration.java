@@ -46,6 +46,8 @@ public class DatabaseConfiguration {
         source.setUsername(username);
         source.setPassword(password);
         source.setMaximumPoolSize(5);
+        // The default is 30 seconds, for every request while a database is down.
+        source.setConnectionTimeout(3_000);
         try {
             new ResourceDatabasePopulator(new ClassPathResource(schema)).execute(source);
             if (currency == null) {

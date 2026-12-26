@@ -3,7 +3,8 @@ import { StatusMark } from '@/shared/ui'
 import type { PackageStatus } from '../services/discountService'
 import styles from './parts.module.css'
 
-/** "−10%" on a gold tile: the discount is a Premium thing, so it takes the Premium gold. Grey once ended. */
+/** "−10%" on a gold tile: the discount is a Premium thing, so it takes the Premium gold. Without gold before
+ * it starts and once it ended. */
 export function DiscountTile({
   percentage,
   status,
@@ -15,7 +16,7 @@ export function DiscountTile({
 }) {
   return (
     <span
-      className={[styles.tile, status === 'ENDED' && styles.ended, large && styles.large]
+      className={[styles.tile, status !== 'ACTIVE' && styles.notRunning, large && styles.large]
         .filter(Boolean)
         .join(' ')}
       aria-hidden="true"
@@ -25,7 +26,16 @@ export function DiscountTile({
   )
 }
 
-/** Status as word + mark (DESIGN.md §16): green tick while active, grey "ended" mark with the date once ended. */
+const statusWords = {
+  ACTIVE: { kind: 'done', word: 'Active' },
+  SCHEDULED: { kind: 'clock', word: 'Scheduled' },
+  ENDED: { kind: 'ended', word: 'Ended' },
+} as const
+
+/**
+ * Status as word + mark (DESIGN.md §16): green tick while active, grey clock before the first day, grey "ended" mark
+ * with the date once ended.
+ */
 export function StatusWord({
   status,
   endedAt = null,
@@ -33,13 +43,15 @@ export function StatusWord({
   status: PackageStatus
   endedAt?: string | null
 }) {
-  const active = status === 'ACTIVE'
+  const { kind, word } = statusWords[status]
   return (
     <span className={styles.status}>
-      <StatusMark kind={active ? 'done' : 'ended'} />
-      {active ? 'Active' : 'Ended'}
+      <StatusMark kind={kind} />
+      {word}
       {/* The date in grey: with the narrow space, "Ended 7 May" ran together in one colour (Minh, 13 Dec). */}
-      {!active && endedAt ? <span className={styles.when}>{formatDate(endedAt)}</span> : null}
+      {status === 'ENDED' && endedAt ? (
+        <span className={styles.when}>{formatDate(endedAt)}</span>
+      ) : null}
     </span>
   )
 }

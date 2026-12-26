@@ -29,6 +29,11 @@
   letter-spacing: -0.01em;
 }
 
+/* A field that gets the focus is scrolled out from behind the top bar and the save bar. */
+.section :is(input, select, textarea, button) {
+  scroll-margin-block: calc(var(--topbar-height) + var(--space-6)) 6rem;
+}
+
 .card {
   display: grid;
   gap: var(--space-4);
@@ -106,6 +111,18 @@
   max-width: calc(var(--form-max) + 2 * var(--page-pad-x));
   margin: 0 auto;
   padding: var(--space-4) var(--page-pad-x);
+}
+
+.saveError {
+  width: 100%;
+  max-width: calc(var(--form-max) + 2 * var(--page-pad-x));
+  margin: 0 auto;
+  padding: var(--space-4) var(--page-pad-x) 0;
+}
+
+/* The bar is taller with an error in it: keep the end of the form reachable. */
+.form:has(.saveError) {
+  padding-bottom: 14rem;
 }
 
 .saveInner > :last-child {

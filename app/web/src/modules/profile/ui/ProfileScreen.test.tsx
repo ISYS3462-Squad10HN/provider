@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import type { Profile } from '../services/profileService'
+import { profileService, type Profile } from '../services/profileService'
 import { ProfileScreen } from './ProfileScreen'
 
 vi.mock('@/modules/subscription', () => ({ PartnerNetworkSummary: () => null }))
@@ -13,8 +13,7 @@ const sakura: Profile = {
   companyName: 'Sakura Stay',
   category: 'HOTEL',
   email: 'reception@sakurastay.jp',
-  dialCode: '+81',
-  phoneNumber: '9012345678',
+  phone: '+819012345678',
   address: '1-2-3 Namba, Osaka',
   countryCode: 'JP',
   logoUrl: null,
@@ -50,10 +49,10 @@ function stubServer(onFieldsSave: () => void = () => {}) {
   return sent
 }
 
-function renderProfile() {
+function renderProfile(path = '/profile') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter([{ path: '/profile', element: <ProfileScreen /> }], {
-    initialEntries: ['/profile'],
+    initialEntries: [path],
   })
   render(
     <QueryClientProvider client={client}>
@@ -119,7 +118,7 @@ describe('W-09 Save and move: every step acts for the provider the form was open
     await chooseKorea()
     await saveAndMove()
 
-    await waitFor(() => expect(sent).toContain('POST /api/providers/me/country'))
+    await waitFor(() => expect(sent).toContain('PUT /api/providers/me/country'))
   })
 })
 
@@ -148,4 +147,45 @@ describe('W-09 Save: a busy server is not shown as a problem with the details', 
       expect(screen.queryByText('Too many requests')).toBeNull()
     })
   }
+})
+
+describe('the link to the category', () => {
+  it('puts the provider on that field; opening Profile itself doesn’t', async () => {
+    stubServer()
+    renderProfile('/profile#category')
+    const category = await screen.findByLabelText(/Category/)
+    expect(document.activeElement).toBe(category)
+    cleanup()
+    renderProfile()
+    await screen.findByLabelText(/Category/)
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('a new provider, whose empty fields the account service leaves out', () => {
+  const { category: _category, logoUrl: _logoUrl, ...answer } = sakura
+
+  it('opens with nothing changed, and asks for the category', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => json(url.includes('/auth/countries') ? countries : answer)),
+    )
+    renderProfile()
+    expect(((await screen.findByLabelText(/Category/)) as HTMLSelectElement).value).toBe('')
+    expect(screen.queryByText('Unsaved changes')).toBeNull()
+  })
+
+  it.each([
+    ['get', () => profileService.get()],
+    ['update', () => profileService.update(sakura, 'p-1')],
+    ['uploadLogo', () => profileService.uploadLogo(new File([], 'logo.png'), 'p-1')],
+    ['changeCountry', () => profileService.changeCountry('KR', 'p-1')],
+  ])('gives null for them in every answer: %s', async (_name, call) => {
+    signInAs('p-1')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(answer)),
+    )
+    expect(await call()).toMatchObject({ category: null, logoUrl: null })
+  })
 })

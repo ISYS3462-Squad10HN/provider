@@ -1,0 +1,15 @@
+# Fixed addresses instead of the registry, to run the gateway with only the services you need:
+# --spring.profiles.active=local
+eureka:
+  client:
+    enabled: false
+spring:
+  cloud:
+    discovery:
+      client:
+        simple:
+          instances:
+            account:
+              - uri: ${ACCOUNT_URL:http://localhost:8081}
+            provider-property:
+              - uri: ${PROPERTY_URL:http://localhost:8082}

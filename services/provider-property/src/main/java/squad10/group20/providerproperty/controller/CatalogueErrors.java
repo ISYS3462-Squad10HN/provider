@@ -2,6 +2,7 @@ package squad10.group20.providerproperty.controller;
 
 import java.util.List;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,8 +15,9 @@ import squad10.group20.providerproperty.service.CatalogueException;
 @RestControllerAdvice(assignableTypes={CatalogueController.class, CatalogueMediaController.class})
 public class CatalogueErrors {
     public record FieldError(String field, String message) {}
-    public record Error(String message, List<FieldError> errors) {
-        Error(String message) { this(message, null); }
+    public record Error(String message, List<FieldError> errors, String code) {
+        Error(String message) { this(message, null, null); }
+        Error(String message, List<FieldError> errors) { this(message, errors, null); }
     }
 
     @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
@@ -56,10 +58,11 @@ public class CatalogueErrors {
             case INVALID -> HttpStatus.BAD_REQUEST;
         };
         return ResponseEntity.status(status)
-                .body(new Error(exception.getMessage()));
+                .body(new Error(exception.getMessage(), exception.field() == null ? null
+                        : List.of(new FieldError(exception.field(), exception.getMessage())), exception.code()));
     }
 
-    @ExceptionHandler(DataAccessException.class)
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
     public ResponseEntity<Error> unavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new Error("Catalogue unavailable."));
     }

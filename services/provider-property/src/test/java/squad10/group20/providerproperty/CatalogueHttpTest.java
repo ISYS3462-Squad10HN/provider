@@ -13,6 +13,7 @@ import squad10.group20.providerproperty.controller.CatalogueController;
 import squad10.group20.providerproperty.controller.CatalogueErrors;
 import squad10.group20.providerproperty.dto.Catalogue.Image;
 import squad10.group20.providerproperty.dto.Catalogue.ImageUpload;
+import squad10.group20.providerproperty.service.CatalogueException;
 import squad10.group20.providerproperty.service.CatalogueService;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -30,6 +31,30 @@ class CatalogueHttpTest {
         var error = assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> access.preHandle(actual, new MockHttpServletResponse(), new Object()));
         assertEquals(401, error.getStatusCode().value());
+    }
+
+    @Test void refusalNamesTheFieldItIsAbout() throws Exception {
+        var service = mock(CatalogueService.class);
+        when(service.savePolicy(any(), any(), any(), any())).thenThrow(new CatalogueException(
+                CatalogueException.Kind.CONFLICT, "Another package has this name.", "packageName"));
+        var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service)).setControllerAdvice(new CatalogueErrors()).build();
+        mvc.perform(post("/api/catalogue/JP/policies")
+                .requestAttr("catalogueProvider", new Provider("owner", "Name", "PROVIDER_RECEPTIONIST", "HOTEL", null))
+                .contentType("application/json").content("{\"packageName\":\"Winter\",\"discountPercentage\":10,\"active\":true}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("Another package has this name."))
+                .andExpect(jsonPath("$.errors[0].field").value("packageName"));
+    }
+
+    @Test void packageRoomsAreSavedTogether() throws Exception {
+        var service = mock(CatalogueService.class);
+        var owner = new Provider("owner", "Name", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+        when(service.syncProvider("JP", owner)).thenReturn("owner");
+        var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service)).setControllerAdvice(new CatalogueErrors()).build();
+        mvc.perform(put("/api/catalogue/JP/policies/p1/rooms").requestAttr("catalogueProvider", owner)
+                .contentType("application/json").content("{\"roomIds\":[\"r1\",\"r2\"]}")).andExpect(status().isNoContent());
+        verify(service).savePolicyRooms("JP", "owner", "p1", java.util.List.of("r1", "r2"));
+        mvc.perform(put("/api/catalogue/JP/policies/p1/rooms").requestAttr("catalogueProvider", owner)
+                .contentType("application/json").content("{}")).andExpect(status().isBadRequest());
     }
 
     @Test void validationAndAccessErrorsHaveMessages() throws Exception {
@@ -73,5 +98,23 @@ class CatalogueHttpTest {
         assertEquals(uploadId, request.getValue().uploadId());
         assertEquals("photo-1", request.getValue().replacesImageId());
         assertArrayEquals(new byte[]{1, 2}, request.getValue().content());
+    }
+
+    @Test void returnsAnExplicitCodeWhenAnUploadNeedsANewPlan() throws Exception {
+        var service = mock(CatalogueService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service))
+                .setControllerAdvice(new CatalogueErrors()).build();
+        var owner = new Provider("owner", "Name", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+        when(service.syncProvider("JP", owner)).thenReturn(owner.id());
+        when(service.addImage(eq("JP"), eq(owner.id()), eq("r1"), any(ImageUpload.class)))
+                .thenThrow(new CatalogueException(CatalogueException.Kind.CONFLICT,
+                        "The photo to replace is no longer in this room.", null, "ROOM_PHOTO_UPLOAD_CHANGED"));
+
+        mvc.perform(multipart("/api/catalogue/JP/rooms/r1/images")
+                .file(new MockMultipartFile("file", "new.png", "image/png", new byte[]{1, 2}))
+                .param("uploadId", UUID.randomUUID().toString())
+                .param("replacesImageId", "old").requestAttr("catalogueProvider", owner))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ROOM_PHOTO_UPLOAD_CHANGED"));
     }
 }

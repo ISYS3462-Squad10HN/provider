@@ -98,6 +98,16 @@
   margin-top: calc(-1 * var(--space-2));
 }
 
+.readOnly {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+}
+
 /* Up to "100": the box stays short so it reads as a number, not a sentence. */
 .percentage span:has(> input) {
   max-width: 9rem;

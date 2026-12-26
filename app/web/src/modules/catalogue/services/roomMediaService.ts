@@ -4,6 +4,7 @@ import { HttpError, httpClient } from '@/shared/http/httpClient'
 import type { CountryCode, RoomPhoto } from './catalogueService'
 
 export const ROOM_PHOTO_LIMIT = 10
+export const ROOM_PHOTO_UPLOAD_CHANGED = 'ROOM_PHOTO_UPLOAD_CHANGED'
 
 interface CatalogueImage {
   imageId: string
@@ -26,15 +27,16 @@ interface SavedRoomMedia {
   uploads: Map<File, RoomPhotoUpload>
 }
 
-export async function saveRoomMedia({
-  country,
-  roomId,
-  providerId,
-  original,
-  selected,
-  uploads,
-}: SavedRoomMedia): Promise<RoomPhoto[]> {
-  const roomPath = urls.rooms.catalogueRoom(country, roomId)
+export function saveRoomMedia(draft: SavedRoomMedia): Promise<RoomPhoto[]> {
+  return saveRoomMediaAttempt(draft, true)
+}
+
+async function saveRoomMediaAttempt(
+  draft: SavedRoomMedia,
+  mayRetry: boolean,
+): Promise<RoomPhoto[]> {
+  const { country, roomId, providerId, original, selected, uploads } = draft
+  const roomPath = urls.catalogue.room(country, roomId)
   const imagesPath = `${roomPath}/images`
   const options = { asProvider: providerId }
   const { images } = await httpClient.get<{ images: CatalogueImage[] }>(roomPath, options)
@@ -105,7 +107,22 @@ export async function saveRoomMedia({
       body.set('caption', caption)
       body.set('uploadId', attempt.uploadId)
       if (attempt.replacesImageId) body.set('replacesImageId', attempt.replacesImageId)
-      saved = await httpClient.post<CatalogueImage>(imagesPath, body, options)
+      try {
+        saved = await httpClient.post<CatalogueImage>(imagesPath, body, options)
+      } catch (error) {
+        // Replay an ambiguous request with its original ID. Only the owner's explicit rejection
+        // lets us choose a different replacement after rereading the room.
+        if (
+          mayRetry &&
+          error instanceof HttpError &&
+          error.status === 409 &&
+          (error.body as { code?: string } | null | undefined)?.code === ROOM_PHOTO_UPLOAD_CHANGED
+        ) {
+          uploads.delete(file)
+          return saveRoomMediaAttempt(draft, false)
+        }
+        throw error
+      }
       if (attempt.replacesImageId) remaining.delete(attempt.replacesImageId)
       remaining.set(saved.imageId, saved)
     }
