@@ -174,6 +174,8 @@ Each is a hook with the behaviour plus a default component with our look; screen
   undone use `danger` and ask first, naming the thing ("Archive Deluxe twin?").
 - Cancel in a form is the underlined `ghost` button; leaving with unsaved typing asks "Discard your changes?".
 - Every status is a mark and a word; every notice, full-page message and empty state has a picture.
+- A page that crashes, or whose code can't be downloaded, shows `app/RouteError`. After a new release an open app
+  reloads itself once, because the files of the old release are gone (`app/latePage.ts`).
 - Every screen has its loading, empty and error states; errors say what to do next, and keep what was typed.
 - Text links in a sentence keep the text's weight; links that are the action are semi-bold; links to another page
   in the app are `PageLink` (chevron), links that leave the app show the new-tab icon.

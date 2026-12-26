@@ -1,17 +1,10 @@
-import type { ComponentType } from 'react'
-import { createBrowserRouter, Navigate } from 'react-router'
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { SignInPage } from '@/pages/SignInPage'
 import { AppShell } from './AppShell'
+import { page } from './latePage'
 import { RequireAuth } from './RequireAuth'
-
-/**
- * A page whose code is downloaded the first time its route opens, so the sign-in page does not
- * carry every screen. The router keeps the current page on screen until the new one has loaded.
- */
-const page =
-  <M,>(load: () => Promise<M>, pick: (module: M) => ComponentType) =>
-  async () => ({ Component: pick(await load()) })
+import { RouteError } from './RouteError'
 
 const bookings = page(
   () => import('@/pages/BookingsPage'),
@@ -23,7 +16,7 @@ const discounts = page(
 )
 
 // Route config: URL → page.
-export const router = createBrowserRouter([
+const pages: RouteObject[] = [
   { path: '/sign-in', element: <SignInPage /> },
   {
     path: '/register',
@@ -54,87 +47,93 @@ export const router = createBrowserRouter([
       {
         element: <AppShell />,
         children: [
-          { index: true, element: <Navigate to="/bookings" replace /> },
-          { path: 'bookings', lazy: bookings },
-          { path: 'bookings/:bookingId', lazy: bookings },
           {
-            path: 'branches',
-            lazy: page(
-              () => import('@/pages/CataloguePage'),
-              (m) => m.CataloguePage,
-            ),
-          },
-          {
-            path: 'branches/archived',
-            lazy: page(
-              () => import('@/pages/ArchivedRoomsPage'),
-              (m) => m.ArchivedRoomsPage,
-            ),
-          },
-          {
-            path: 'branches/:branchId',
-            lazy: page(
-              () => import('@/pages/BranchPage'),
-              (m) => m.BranchPage,
-            ),
-          },
-          {
-            path: 'branches/:branchId/rooms/new',
-            lazy: page(
-              () => import('@/pages/RoomNewPage'),
-              (m) => m.RoomNewPage,
-            ),
-          },
-          {
-            path: 'branches/:branchId/rooms/:roomId/edit',
-            lazy: page(
-              () => import('@/pages/RoomEditPage'),
-              (m) => m.RoomEditPage,
-            ),
-          },
-          {
-            path: 'room-search',
-            lazy: page(
-              () => import('@/pages/RoomSearchPage'),
-              (m) => m.RoomSearchPage,
-            ),
-          },
-          {
-            path: 'room-search/providers/:providerId',
-            lazy: page(
-              () => import('@/pages/ProviderRoomsPage'),
-              (m) => m.ProviderRoomsPage,
-            ),
-          },
-          { path: 'discounts', lazy: discounts },
-          { path: 'discounts/:packageId', lazy: discounts },
-          {
-            path: 'ratings',
-            lazy: page(
-              () => import('@/pages/RatingsPage'),
-              (m) => m.RatingsPage,
-            ),
-          },
-          {
-            path: 'profile',
-            lazy: page(
-              () => import('@/pages/ProfilePage'),
-              (m) => m.ProfilePage,
-            ),
-          },
-          {
-            path: 'subscription',
-            lazy: page(
-              () => import('@/pages/SubscriptionPage'),
-              (m) => m.SubscriptionPage,
-            ),
-          },
-          {
-            path: 'subscription/return',
-            lazy: page(
-              () => import('@/pages/CheckoutReturnPage'),
-              (m) => m.CheckoutReturnPage,
-            ),
+            // The menu stays when one screen fails.
+            errorElement: <RouteError inShell />,
+            children: [
+              { index: true, element: <Navigate to="/bookings" replace /> },
+              { path: 'bookings', lazy: bookings },
+              { path: 'bookings/:bookingId', lazy: bookings },
+              {
+                path: 'branches',
+                lazy: page(
+                  () => import('@/pages/CataloguePage'),
+                  (m) => m.CataloguePage,
+                ),
+              },
+              {
+                path: 'branches/archived',
+                lazy: page(
+                  () => import('@/pages/ArchivedRoomsPage'),
+                  (m) => m.ArchivedRoomsPage,
+                ),
+              },
+              {
+                path: 'branches/:branchId',
+                lazy: page(
+                  () => import('@/pages/BranchPage'),
+                  (m) => m.BranchPage,
+                ),
+              },
+              {
+                path: 'branches/:branchId/rooms/new',
+                lazy: page(
+                  () => import('@/pages/RoomNewPage'),
+                  (m) => m.RoomNewPage,
+                ),
+              },
+              {
+                path: 'branches/:branchId/rooms/:roomId/edit',
+                lazy: page(
+                  () => import('@/pages/RoomEditPage'),
+                  (m) => m.RoomEditPage,
+                ),
+              },
+              {
+                path: 'room-search',
+                lazy: page(
+                  () => import('@/pages/RoomSearchPage'),
+                  (m) => m.RoomSearchPage,
+                ),
+              },
+              {
+                path: 'room-search/providers/:providerId',
+                lazy: page(
+                  () => import('@/pages/ProviderRoomsPage'),
+                  (m) => m.ProviderRoomsPage,
+                ),
+              },
+              { path: 'discounts', lazy: discounts },
+              { path: 'discounts/:packageId', lazy: discounts },
+              {
+                path: 'ratings',
+                lazy: page(
+                  () => import('@/pages/RatingsPage'),
+                  (m) => m.RatingsPage,
+                ),
+              },
+              {
+                path: 'profile',
+                lazy: page(
+                  () => import('@/pages/ProfilePage'),
+                  (m) => m.ProfilePage,
+                ),
+              },
+              {
+                path: 'subscription',
+                lazy: page(
+                  () => import('@/pages/SubscriptionPage'),
+                  (m) => m.SubscriptionPage,
+                ),
+              },
+              {
+                path: 'subscription/return',
+                lazy: page(
+                  () => import('@/pages/CheckoutReturnPage'),
+                  (m) => m.CheckoutReturnPage,
+                ),
+              },
+            ],
           },
         ],
       },
@@ -177,4 +176,9 @@ export const router = createBrowserRouter([
       ]
     : []),
   { path: '*', element: <NotFoundPage /> },
-])
+]
+
+// Around every page, so a crash or a page that can't load never ends on the router's bare error text.
+export const routes: RouteObject[] = [{ errorElement: <RouteError />, children: pages }]
+
+export const router = createBrowserRouter(routes)
