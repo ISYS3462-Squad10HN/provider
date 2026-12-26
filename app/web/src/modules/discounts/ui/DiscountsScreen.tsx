@@ -31,6 +31,20 @@ export function DiscountsScreen() {
     added.current = isAdded
   }, [])
 
+  // Closing the panel gives the focus back to what opened it, or to the list when that is gone.
+  const openers = useRef(new Map<string, HTMLElement>())
+  const listArea = useRef<HTMLDivElement>(null)
+  const lastOpen = useRef(packageId)
+  const opener = (id: string) => (element: HTMLElement | null) => {
+    if (element) openers.current.set(id, element)
+    else openers.current.delete(id)
+  }
+  useEffect(() => {
+    if (!packageId && lastOpen.current)
+      (openers.current.get(lastOpen.current) ?? listArea.current)?.focus()
+    lastOpen.current = packageId
+  }, [packageId])
+
   const { open: openConfirm } = confirm
   const isNew = packageId === NEW
   const askDiscard = useCallback(
@@ -109,6 +123,7 @@ export function DiscountsScreen() {
         <span className={styles.packageCell}>
           <DiscountTile percentage={p.percentage} status={p.status} />
           <Link
+            ref={opener(p.id)}
             className={styles.name}
             to={pathOf(p.id)}
             onClick={(e) => {
@@ -124,7 +139,6 @@ export function DiscountsScreen() {
     {
       id: 'country',
       header: 'Country',
-      hideOnPhone: true,
       cell: (p) => countryName(p.countryCode),
     },
     {
@@ -151,7 +165,7 @@ export function DiscountsScreen() {
   ]
 
   const newButton = (
-    <Button onClick={startNew}>
+    <Button ref={opener(NEW)} onClick={startNew}>
       <PlusIcon />
       New package
     </Button>
@@ -166,7 +180,7 @@ export function DiscountsScreen() {
       />
 
       <div className={[styles.layout, panelOpen && styles.withPanel].filter(Boolean).join(' ')}>
-        <div className={styles.list}>
+        <div ref={listArea} className={styles.list} tabIndex={-1}>
           <PagedTable
             label="Discount packages"
             queryKey={list.queryKey}

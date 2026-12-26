@@ -77,7 +77,12 @@ export function signIn(id = 'p-1') {
     .signIn('token', { id, email: 'reception@sakurastay.jp', companyName: 'Sakura Stay' })
 }
 
-export function renderScreen(routes: RouteObject[], path: string) {
+/** `queries`: how failed requests are retried; not at all unless a test is about that. */
+export function renderScreen(
+  routes: RouteObject[],
+  path: string,
+  queries: { retry: number | false; retryDelay?: number } = { retry: false },
+) {
   // jsdom has no modal dialogs: open and close the <dialog> by its attribute.
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.setAttribute('open', '')
@@ -85,7 +90,7 @@ export function renderScreen(routes: RouteObject[], path: string) {
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
     this.removeAttribute('open')
   }
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({ defaultOptions: { queries } })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   render(createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router })))
   return { router, client }
@@ -125,3 +130,13 @@ export function errorIsAtTheButtons(message: string | RegExp, button: string | R
 
 /** The open dialog with this title. */
 export const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name })
+
+/**
+ * A slow computer: timers of the next frame run before React has drawn the last change. For tests of what follows an
+ * answer from the server; `vi.unstubAllGlobals()` puts it back.
+ */
+export const slowComputer = () =>
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+    run(0)
+    return 0
+  })

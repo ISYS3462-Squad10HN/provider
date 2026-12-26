@@ -82,6 +82,46 @@ afterEach(() => {
   useSessionStore.getState().signOut()
 })
 
+describe('W-12 after pressing Search', () => {
+  const intoView = vi.fn()
+  const resultsAt = (top: number) =>
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top } as DOMRect)
+  beforeEach(() => {
+    intoView.mockClear()
+    Element.prototype.scrollIntoView = intoView
+  })
+
+  it('brings the results into view and moves the focus to them', async () => {
+    open('/room-search')
+    await find(/^City/, 'osaka', /^Osaka/)
+    intoView.mockClear() // the city list scrolls to its options, too
+    resultsAt(window.innerHeight - 50)
+    press('Search')
+    const card = await screen.findByRole('link', { name: 'Tenma House' })
+    await waitFor(() => expect(intoView).toHaveBeenCalledTimes(1))
+    expect(document.activeElement?.contains(card)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('doesn’t move the page when the results already show, or when the search came from a link', async () => {
+    open('/room-search')
+    await find(/^City/, 'osaka', /^Osaka/)
+    intoView.mockClear() // the city list scrolls to its options, too
+    resultsAt(200)
+    press('Search')
+    await screen.findByRole('link', { name: 'Tenma House' })
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body))
+    expect(intoView).not.toHaveBeenCalled()
+    cleanup()
+
+    resultsAt(window.innerHeight - 50)
+    open()
+    await screen.findByRole('link', { name: 'Tenma House' })
+    expect(intoView).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
 describe('W-12 search form', () => {
   it('searches for exactly what was filled in, and keeps it in the address', async () => {
     const { server, address } = open('/room-search')

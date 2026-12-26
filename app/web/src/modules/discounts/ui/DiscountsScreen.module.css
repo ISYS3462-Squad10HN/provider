@@ -19,6 +19,10 @@
   min-width: 0;
 }
 
+.list:focus {
+  outline: none;
+}
+
 .packageCell {
   display: flex;
   align-items: center;

@@ -174,8 +174,13 @@ export function ProviderRoomsScreen() {
           Ratings
         </h2>
         <Ratings ratings={provider.ratings} />
-        <h3 className={styles.commentsTitle}>Comments</h3>
-        <Comments comments={provider.comments} />
+        {/* An empty list says nothing when the ratings couldn't be read either. */}
+        {provider.ratings || provider.comments.length > 0 ? (
+          <>
+            <h3 className={styles.commentsTitle}>Comments</h3>
+            <Comments comments={provider.comments} />
+          </>
+        ) : null}
       </section>
     </div>
   )
@@ -238,7 +243,10 @@ function RoomTile({ room, showAddress }: { room: ProviderRoom; showAddress: bool
 }
 
 function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
-  if (!ratings) return <p className={styles.quiet}>No reviews yet.</p>
+  if (!ratings)
+    return <p className={styles.quiet}>The ratings can't be shown right now. Try again later.</p>
+  if (ratings.overall === null || ratings.count === 0)
+    return <p className={styles.quiet}>No reviews yet.</p>
   const criteria = [
     { label: 'Service', value: ratings.service },
     { label: 'Friendliness', value: ratings.friendliness },
@@ -256,9 +264,9 @@ function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
             <dt>{label}</dt>
             <dd>
               <span className={styles.bar} aria-hidden="true">
-                <span style={{ width: `${(value / 5) * 100}%` }} />
+                <span style={{ width: `${((value ?? 0) / 5) * 100}%` }} />
               </span>
-              {value.toFixed(1)}
+              {value === null ? 'None yet' : value.toFixed(1)}
             </dd>
           </div>
         ))}

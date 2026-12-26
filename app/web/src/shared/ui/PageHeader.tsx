@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import styles from './PageHeader.module.css'
+import { usePageTitle } from './usePageTitle'
 
 interface PageHeaderProps {
   title: string
@@ -15,6 +16,7 @@ interface PageHeaderProps {
 
 /** Top of every page: title, optional trail above, actions on the right, filters below. */
 export function PageHeader({ title, description, above, actions, children }: PageHeaderProps) {
+  usePageTitle(title)
   return (
     <header className={styles.header}>
       <div className={styles.titleRow}>

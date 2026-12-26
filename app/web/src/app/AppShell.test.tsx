@@ -83,6 +83,40 @@ describe('AppShell', () => {
   })
 })
 
+describe('where a page starts', () => {
+  const scrollTo = vi.fn()
+  const go = (router: ReturnType<typeof open>['router'], to: string | -1) =>
+    act(() => (to === -1 ? router.navigate(-1) : router.navigate(to)))
+  beforeEach(() => {
+    scrollTo.mockClear()
+    vi.stubGlobal('scrollTo', scrollTo)
+  })
+
+  it('opens every page at its top, however far the last one was scrolled', async () => {
+    const { router } = open('/branches')
+    expect(scrollTo).not.toHaveBeenCalled()
+    await go(router, '/discounts')
+    await go(router, '/branches/br-1')
+    await go(router, '/branches/br-1/rooms/new')
+    expect(scrollTo.mock.calls).toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ])
+  })
+
+  it('leaves the place alone on Back, for a panel beside its list, and for a new filter', async () => {
+    const { router } = open('/bookings')
+    await go(router, '/bookings/bkg-1')
+    await go(router, '/bookings?tab=CONFIRMED')
+    expect(scrollTo).not.toHaveBeenCalled()
+    await go(router, '/discounts/dp-1')
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    await go(router, -1)
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('account menu', () => {
   it('closes on Esc and gives the focus back, and on a click outside', () => {
     open()

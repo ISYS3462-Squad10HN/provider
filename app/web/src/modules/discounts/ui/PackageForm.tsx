@@ -2,7 +2,15 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { MultiSelect } from '@/headless/MultiSelect'
 import { countries, countryName, type CountryCode } from '@/shared/config/countries'
 import { formatDate, formatMoney } from '@/shared/format'
-import { Alert, Button, SelectField, SidePanelActions, TextField, LoadingText } from '@/shared/ui'
+import {
+  Alert,
+  Button,
+  SelectField,
+  SidePanelActions,
+  TextField,
+  LoadingText,
+  useFocusFirstError,
+} from '@/shared/ui'
 import { useRoomChoices, useSavePackage } from '../hooks/useDiscountPackages'
 import type { DiscountPackage } from '../services/discountService'
 import styles from './PackagePanel.module.css'
@@ -65,10 +73,7 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
     ...(refused?.at === typed ? refused.errors : {}),
     ...(tried ? validatePackage(name, percentage, pkg?.percentage) : {}),
   }
-  const focusFirstError = () =>
-    requestAnimationFrame(() =>
-      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-    )
+  const focusFirstError = useFocusFirstError(formRef)
   const rooms = allRooms.filter((r) => r.countryCode === country)
   const options = rooms.map((r) => ({
     value: r.id,

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { plural } from '@/shared/format'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
@@ -26,6 +26,8 @@ export function RoomSearchScreen() {
   const [params, setParams] = useSearchParams()
   const today = useToday()
   const cities = useSearchCities()
+  const results = useRef<HTMLDivElement>(null)
+  const justSearched = useRef(false)
   const draft = useMemo(() => draftFromParams(params, today), [params, today])
 
   const countryOf = (cityId: string) =>
@@ -34,6 +36,15 @@ export function RoomSearchScreen() {
   // A city in the URL that isn't in the list: the market isn't covered (ERR_INVALID_LOCATION).
   const unknownCity =
     !cities.isPending && !cities.isError && draft.cityId !== '' && !countryOf(draft.cityId)
+
+  // After pressing Search the answer comes into view and takes the focus: the filters can fill the whole window.
+  const onAnswer = useCallback(() => {
+    const area = results.current
+    if (!justSearched.current || !area) return
+    justSearched.current = false
+    area.focus({ preventScroll: true })
+    if (area.getBoundingClientRect().top > window.innerHeight * 0.6) area.scrollIntoView()
+  }, [])
 
   return (
     <div>
@@ -45,7 +56,10 @@ export function RoomSearchScreen() {
         cityGroups={cities.groups}
         citiesPending={cities.isPending}
         today={today}
-        onSearch={(next) => setParams(draftToParams(next))}
+        onSearch={(next) => {
+          justSearched.current = true
+          setParams(draftToParams(next))
+        }}
       />
       {cities.isError ? (
         <Alert
@@ -61,7 +75,13 @@ export function RoomSearchScreen() {
       ) : unknownCity ? (
         <NotCovered />
       ) : query ? (
-        <Results query={query} ranked={filterCount(draft) > 0 || draft.q.trim() !== ''} />
+        <div ref={results} className={styles.results} tabIndex={-1}>
+          <Results
+            query={query}
+            ranked={filterCount(draft) > 0 || draft.q.trim() !== ''}
+            onAnswer={onAnswer}
+          />
+        </div>
       ) : !draft.cityId ? (
         <EmptyState picture={<MagnifierPicture />} title="See what customers find">
           Choose a city and dates, then search. Your own rooms show too, marked “You”.
@@ -85,13 +105,26 @@ type Query = NonNullable<ReturnType<typeof toQuery>>
  * `ranked`: a term or filters were given. Any of them is enough to match (PP-SEARCH-M01 OR); providers that match
  * more of them come first (OPEN_POINTS F40).
  */
-function Results({ query, ranked }: { query: Query; ranked: boolean }) {
+function Results({
+  query,
+  ranked,
+  onAnswer,
+}: {
+  query: Query
+  ranked: boolean
+  onAnswer: () => void
+}) {
   const search = useRoomSearch(query)
   const ownId = useSessionStore((s) => s.provider?.id)
   const location = useLocation()
   const items = useMemo(() => search.data?.pages.flatMap((page) => page.items) ?? [], [search.data])
   const partial = search.data?.pages.some((page) => page.partial) ?? false
   useKeepScroll(location.key, items.length > 0)
+
+  const answered = !search.isPending
+  useEffect(() => {
+    if (answered) onAnswer()
+  }, [answered, location.key, onAnswer])
 
   // Loads the next page as the end of the list comes into view (PP-SEARCH-M02); the button does the same.
   const more = useRef<HTMLDivElement>(null)
@@ -252,7 +285,8 @@ function useKeepScroll(entryKey: string, ready: boolean) {
     if (saved > 0) window.scrollTo(0, saved)
   }, [ready, storageKey, navigationType, entryKey])
 
-  useEffect(() => {
+  // Before the next page scrolls to its own top, or that would be saved as this page's place.
+  useLayoutEffect(() => {
     if (entryKey === 'default') return
     const save = () => tabStorage.set(storageKey, String(Math.round(window.scrollY)))
     window.addEventListener('scroll', save, { passive: true })

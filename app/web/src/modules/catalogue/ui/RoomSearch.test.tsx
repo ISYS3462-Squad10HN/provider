@@ -35,7 +35,7 @@ const result = (id: string, name: string): SearchResult => ({
   roomsFree: 5,
   fromPrice: 9800,
   currency: 'JPY',
-  rating: name === 'Tenma House' ? null : { overall: 4.6, count: 52 },
+  rating: name === 'Tenma House' ? { overall: null, count: 0 } : { overall: 4.6, count: 52 },
 })
 
 const page = (items: SearchResult[], nextCursor: string | null, partial = false): SearchPage => ({
@@ -87,6 +87,15 @@ describe('W-12 room search', () => {
     expect(screen.getByRole('link', { name: 'Tenma House' }).getAttribute('href')).toBe(
       `/room-search/providers/prv-tenma?city=ct-osaka&${stay}&amenity=FREE_WIFI`,
     )
+  })
+
+  it('doesn’t say “no reviews” when the rating couldn’t be read', async () => {
+    vi.spyOn(catalogueService, 'searchRooms').mockResolvedValue(
+      page([{ ...result('prv-1', 'Kansai Stays'), rating: null }], null),
+    )
+    renderAt(`/room-search?city=ct-osaka&${stay}`)
+    expect(await screen.findByText('Rating unavailable')).toBeTruthy()
+    expect(screen.queryByText('No reviews yet')).toBeNull()
   })
 
   it('loads the next page when the end of the list comes into view', async () => {
@@ -204,6 +213,21 @@ describe('W-13 provider rooms', () => {
 
     const back = screen.getAllByRole('link', { name: /Room search/ })[0]
     expect(back.getAttribute('href')).toBe(`/room-search?city=ct-osaka&${stay}`)
+  })
+
+  it('tells no reviews yet from ratings that couldn’t be read', async () => {
+    const none = { overall: null, count: 0, service: null, friendliness: null, room: null }
+    const load = vi.spyOn(catalogueService, 'providerRooms')
+    load.mockResolvedValue({ ...rooms, ratings: none })
+    renderAt(`/room-search/providers/prv-tenma?city=ct-osaka&${stay}`)
+    expect(await screen.findByText('No reviews yet.')).toBeTruthy()
+    expect(screen.getByText('No comments shared yet.')).toBeTruthy()
+    cleanup()
+    load.mockResolvedValue({ ...rooms, ratings: null })
+    renderAt(`/room-search/providers/prv-tenma?city=ct-osaka&${stay}`)
+    expect(await screen.findByText(/ratings can't be shown right now/)).toBeTruthy()
+    expect(screen.queryByText('No reviews yet.')).toBeNull()
+    expect(screen.queryByText('No comments shared yet.')).toBeNull()
   })
 
   it('says when the provider is no longer listed', async () => {

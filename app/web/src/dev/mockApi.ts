@@ -20,7 +20,8 @@
  * A new account with phone +81 90 0000 0000 gets "already used" (409).
  * Room search (W-12): Osaka has two pages of providers, Gangneung none; about half the providers have a sample logo; a provider
  * matches only if the chosen rooms are free every night and hold all the guests. sessionStorage.setItem('mock-search-partial',
- * '1') marks results as partial; sessionStorage.setItem('mock-down', '/search') makes the search unavailable.
+ * '1') marks results as partial; sessionStorage.setItem('mock-down', '/search') makes the search unavailable;
+ * sessionStorage.setItem('mock-ratings-down', '1') leaves only the ratings out.
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
@@ -1200,7 +1201,7 @@ interface SearchProvider {
   countryCode: CountryCode
   logoUrl: string | null
   rooms: SearchRoomSeed[]
-  ratings: ProviderRatings | null
+  ratings: ProviderRatings
   comments: RatingComment[]
 }
 
@@ -1268,8 +1269,12 @@ const sampleComments = [
   'Check-in was quick; the kitchen was handy for a longer stay.',
 ]
 
-function ratingsFor(seed: number, count: number): ProviderRatings | null {
-  if (seed % 5 === 0) return null
+/** sessionStorage 'mock-ratings-down' = '1': the ratings can't be read, the rooms still can. */
+const ratingsDown = () => sessionStorage.getItem('mock-ratings-down') === '1'
+
+function ratingsFor(seed: number, count: number): ProviderRatings {
+  if (seed % 5 === 0)
+    return { overall: null, count: 0, service: null, friendliness: null, room: null }
   const around = (shift: number) => Math.round((3.8 + ((seed >>> shift) % 12) / 10) * 10) / 10
   return {
     overall: around(1),
@@ -1493,10 +1498,9 @@ function searchResult(provider: SearchProvider, stay: Stay): SearchResult {
     ),
     fromPrice: Math.min(...provider.rooms.map((r) => r.price)),
     currency: currencyOf[provider.countryCode],
-    rating: provider.ratings && {
-      overall: provider.ratings.overall,
-      count: provider.ratings.count,
-    },
+    rating: ratingsDown()
+      ? null
+      : { overall: provider.ratings.overall, count: provider.ratings.count },
   }
 }
 
@@ -1557,7 +1561,7 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
         photos: room.photos,
         branchAddress: room.branchAddress,
       })),
-      ratings: first.ratings,
+      ratings: ratingsDown() ? null : first.ratings,
       comments: first.comments,
     }
     return new Reply(200, reply)

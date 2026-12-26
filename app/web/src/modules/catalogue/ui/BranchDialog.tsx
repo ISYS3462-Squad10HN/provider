@@ -10,7 +10,7 @@ import {
 import { Combobox } from '@/headless/Combobox'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { countries } from '@/shared/config/countries'
-import { Alert, Button, SelectField, TextField } from '@/shared/ui'
+import { Alert, Button, SelectField, TextField, useFocusFirstError } from '@/shared/ui'
 import { useCities, useSaveBranch } from '../hooks/useBranches'
 import type { Branch, CountryCode } from '../services/catalogueService'
 import styles from './BranchDialog.module.css'
@@ -130,10 +130,7 @@ function BranchFields({
     ...(refused?.at === typed ? refused.errors : {}),
     ...(tried ? validateBranch(name, cityId, address) : {}),
   }
-  const focusFirstError = () =>
-    requestAnimationFrame(() =>
-      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-    )
+  const focusFirstError = useFocusFirstError(formRef)
   const currency = countries.find((c) => c.code === country)!.currency
 
   const onSubmit = async (event: FormEvent) => {

@@ -118,7 +118,9 @@ export function useBranchRooms(branchId: string, country: CountryCode | undefine
   const packages = usePackageSummaries(country)
   return {
     queryKey: branchKeys.roomTable(branchId),
-    loadPage: async () => onePage(await client.fetchQuery(roomListQuery(country!, branchId))),
+    // Tried once here: the table's own query does the retries.
+    loadPage: async () =>
+      onePage(await client.fetchQuery({ ...roomListQuery(country!, branchId), retry: false })),
     /** The room's discount package: its name, or null when the room gets no discount. */
     packageName: (room: Room) => {
       if (room.discountPackageId === null) return null
