@@ -248,10 +248,7 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
                         """, key, branch, input.name(), input.roomType(), input.description(), input.sharedOnPartnerSites(),
                         input.listedQuantity(), input.maxGuests(), input.nightlyPrice(), currency, policy);
             } else {
-                Integer excess = db(country).queryForObject("""
-                        SELECT count(*) FROM room_inventory_day WHERE room_id=? AND available_quantity>? AND stay_date >= ?
-                        """, Integer.class, id, input.listedQuantity(), java.time.LocalDate.now(java.time.ZoneId.of(zone(country))));
-                if (excess != null && excess > 0) throw conflict("Update daily availability before reducing quantity.");
+                moveAvailability(country, id, input.listedQuantity());
                 changed(db(country).update("""
                         UPDATE property_room SET room_name=?,room_type=?,description=?,shared_on_partner_sites=?,
                         listed_quantity=?,max_guests=?,nightly_amount=?,currency=?,policy_id=? WHERE room_id=? AND NOT archived
@@ -264,6 +261,24 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             }
             return roomById(country, key);
         });
+    }
+
+    /**
+     * Coming days keep the rooms already taken when the listed quantity changes: from 10 to 8 listed, a day with 9
+     * available (1 taken) gets 7. Refused when a day has more rooms taken than the new quantity.
+     */
+    private void moveAvailability(String country, String roomId, int listedQuantity) {
+        int change = listedQuantity - db(country).queryForObject(
+                "SELECT listed_quantity FROM property_room WHERE room_id=?", Integer.class, roomId);
+        if (change == 0) return;
+        LocalDate today = LocalDate.now(java.time.ZoneId.of(zone(country)));
+        Integer lowest = db(country).queryForObject(
+                "SELECT min(available_quantity) FROM room_inventory_day WHERE room_id=? AND stay_date>=?",
+                Integer.class, roomId, today);
+        if (lowest == null) return;
+        if (lowest + change < 0) throw conflict("More rooms than this are already taken on a coming day.");
+        db(country).update("UPDATE room_inventory_day SET available_quantity=available_quantity+? WHERE room_id=? AND stay_date>=?",
+                change, roomId, today);
     }
 
     @Override
