@@ -4,7 +4,8 @@
  * With VITE_LIVE_API (npm run dev:live) the addresses listed there go to the real services instead.
  * Loaded only when VITE_MOCK_API is "true" in a development build; never part of a production build.
  * Sign in with reception@sakurastay.jp / sakura-demo (any other password shows the wrong-password message).
- * To see a new provider's empty catalogue, run sessionStorage.setItem('mock-api-empty', '1') and reload.
+ * To see a new provider (no category, branches, rooms, packages or bookings), run
+ * sessionStorage.setItem('mock-api-empty', '1') and reload.
  * Partner network (W-10) starts "ending in 12 days". To see another state, run
  * sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'expired' | 'ending'),
  * sessionStorage.removeItem('mock-partner-network') and reload.
@@ -675,7 +676,11 @@ const discountPolicies: PolicyRecord[] = [
   ),
 ]
 
-const emptyCatalogue = () => sessionStorage.getItem('mock-api-empty') === '1'
+if (sessionStorage.getItem('mock-api-empty') === '1') {
+  for (const sample of [branches, rooms, archivedRooms, discountPolicies, bookings])
+    sample.length = 0
+  profile.category = null
+}
 
 const pendingFor = (branchId: string, roomName?: string) =>
   bookings.filter(
@@ -739,7 +744,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
   if (country !== 'JP' && country !== 'KR')
     return new Reply(400, { message: 'Unsupported country.' })
   const [what, id, inside] = rest
-  const mine = emptyCatalogue() ? [] : branches.filter((b) => b.countryCode === country)
+  const mine = branches.filter((b) => b.countryCode === country)
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
   const countryOfRoom = (branchId: string) => branches.find((b) => b.id === branchId)?.countryCode
 
@@ -775,7 +780,6 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
         currency: currencyOf[country],
       }
       branches.push(record)
-      sessionStorage.removeItem('mock-api-empty')
       return new Reply(201, branchView(record))
     }
   }
@@ -844,7 +848,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
 
   // Discount packages, with the service's refusals.
   if (what === 'policies') {
-    const own = emptyCatalogue() ? [] : discountPolicies.filter((p) => p.countryCode === country)
+    const own = discountPolicies.filter((p) => p.countryCode === country)
     const view = (policy: PolicyRecord): Policy => ({ ...policy, countryCode: undefined }) as Policy
     const input = body as Omit<Policy, 'policyId' | 'createdAt' | 'endedAt'>
     if (!id && method === 'GET')
@@ -905,7 +909,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
   if (what === 'rooms' && id === 'archived' && method === 'GET')
     return new Reply(
       200,
-      (emptyCatalogue() ? [] : archivedRooms)
+      archivedRooms
         .filter((r) => countryOfRoom(r.branchId) === country)
         .sort((a, b) => b.archivedAt.localeCompare(a.archivedAt))
         .map((r) => ({
@@ -1710,7 +1714,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   }
   if (path.startsWith('/providers/me')) {
     const reply = profileRoutes(method, path, body)
-    if (reply) return reply
+    if (reply) return withoutEmpty(reply)
   }
   if (path.startsWith('/subscriptions') || path.startsWith('/dev-checkout')) {
     const reply = partnerRoutes(method, path)

@@ -1,0 +1,131 @@
+.card {
+  margin-top: var(--space-8);
+  padding: var(--space-6);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.head svg {
+  flex: none;
+}
+
+.head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--type-h3);
+}
+
+.count {
+  color: var(--ink-2);
+  font-size: var(--type-body-sm);
+  white-space: nowrap;
+}
+
+.steps {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  /* The same height with and without a button, so finishing a step doesn't move the others. */
+  min-height: calc(var(--control-height) + 2 * var(--space-3));
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.step > svg {
+  flex: none;
+  /* Under the middle of the 48px picture. */
+  margin: 0 var(--space-3);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--type-body-sm);
+}
+
+.text b {
+  color: var(--ink);
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+
+.text > span:last-child {
+  display: block;
+}
+
+.optional {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--type-body-sm);
+}
+
+.optional a {
+  font-weight: 600;
+}
+
+.optional a:hover {
+  color: var(--brand-hover);
+  text-decoration-thickness: 2px;
+}
+
+@media (max-width: 760px) {
+  .card {
+    margin-top: var(--space-6);
+    padding: var(--space-5);
+  }
+
+  .head {
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .head h2 {
+    flex-basis: 60%;
+  }
+
+  /* Under the title, past the 48px picture. */
+  .count {
+    margin-left: calc(3rem + var(--space-3));
+  }
+
+  .step {
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .step > svg {
+    margin: 0;
+    align-self: flex-start;
+  }
+
+  /* The words keep the line with the mark; the button goes under them, as wide as the card. */
+  .text {
+    flex-basis: 70%;
+  }
+
+  .step > a,
+  .step > button {
+    flex-basis: 100%;
+  }
+}

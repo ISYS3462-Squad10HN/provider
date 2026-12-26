@@ -23,6 +23,7 @@ export const branchKeys = {
   roomList: (branchId: string) => ['branches', 'room-list', branchId] as const,
   roomTable: (branchId: string) => ['branches', 'room-table', branchId] as const,
   archivedRooms: ['branches', 'archived-rooms'] as const,
+  firstRooms: ['branches', 'first-rooms'] as const,
   cities: (countryCode: CountryCode) => ['cities', countryCode] as const,
 }
 
@@ -107,6 +108,32 @@ export function useRoomTotals(branch: Pick<Branch, 'id' | 'countryCode'> | undef
     ...roomListQuery(branch?.countryCode ?? 'JP', branch?.id ?? ''),
     enabled: branch !== undefined,
     select: roomTotals,
+  })
+}
+
+/**
+ * How far a new provider is: the first branch, and whether any branch has rooms. Stops at the first one that does.
+ * Each request is tried once here: this query does the retries.
+ */
+export function useFirstRooms(enabled: boolean) {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: branchKeys.firstRooms,
+    enabled,
+    // Not kept after leaving the page: coming back from adding the rooms would show the old answer for a moment.
+    gcTime: 0,
+    queryFn: async () => {
+      const branches = await client.fetchQuery({
+        queryKey: branchKeys.list,
+        queryFn: () => loadBranches(client),
+        retry: false,
+      })
+      for (const { id, countryCode } of branches) {
+        const rooms = await client.fetchQuery({ ...roomListQuery(countryCode, id), retry: false })
+        if (rooms.length) return { branchId: id, hasRooms: true }
+      }
+      return { branchId: branches[0]?.id ?? null, hasRooms: false }
+    },
   })
 }
 

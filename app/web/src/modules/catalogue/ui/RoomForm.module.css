@@ -28,6 +28,11 @@
   letter-spacing: -0.01em;
 }
 
+/* A field that gets the focus is scrolled out from behind the top bar and the save bar. */
+.section :is(input, select, textarea, button) {
+  scroll-margin-block: calc(var(--topbar-height) + var(--space-6)) 6rem;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
