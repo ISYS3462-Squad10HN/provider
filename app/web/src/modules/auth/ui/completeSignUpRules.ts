@@ -1,5 +1,5 @@
 // F-05 field rules. Pure functions, so they are unit-tested.
-import { phoneDigits, validateEmail, validatePhone } from './rules'
+import { validateEmail, validatePhone } from './rules'
 
 // Same limits as Profile (W-09), so what is typed here can be edited there later.
 export const COMPANY_MAX = 200
@@ -34,7 +34,3 @@ export function check(values: Values, askEmail: boolean): Errors {
   if (phone) errors.phoneNumber = phone
   return errors
 }
-
-/** "+81" and "090 1234 5678" → "+819012345678": the leading 0 is dialled only inside the country. */
-export const toE164 = (dialCode: string, number: string) =>
-  `${dialCode}${phoneDigits(number).replace(/^0/, '')}`

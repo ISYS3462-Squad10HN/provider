@@ -59,13 +59,15 @@ One repository holds the web app, the backend services and the deployment files.
 provider/
 ├── .github/workflows/     ← checks that run on every push and pull request
 ├── app/web/               ← web app for receptionists (React, TypeScript, Vite)
-├── services/              ← backend services (Spring Boot), one folder each; added when the first service is merged
+├── services/              ← backend services (Spring Boot), one folder each
 └── doc/
     ├── Milestone 1/       ← submitted design: diagrams, data model, charter
-    └── Milestone 2/       ← data model of the PMS shared with Squad 9
+    └── Milestone 2/       ← design decisions, data model of the PMS shared with Squad 9
 ```
 
 Each app or service has its own README with setup, settings and design notes. Start with the [web app README](app/web/README.md).
+
+The rules the SRS leaves to us (shard key, account lockout, Premium discount, rate limits) are in [Design decisions](doc/Milestone%202/design-decisions.md).
 
 ## Run it locally
 
@@ -83,7 +85,16 @@ To use a real gateway instead, copy `.env.example` to `.env`, set `VITE_GATEWAY_
 
 The checks to run before a pull request are in the [web app README](app/web/README.md#run-and-check).
 
-The service list, ports and deployment steps will be added here as the services are merged.
+### Backend services
+
+| Service | Port | What it does | Its own databases, port on the host |
+|---|---|---|---|
+| [`account`](services/account/README.md) | 8081 | Registration, sign-in, sessions, provider profile | PostgreSQL: directory 5433, `shard-0` 5434, `shard-1` 5435. Redis 6379 |
+| [`provider-property`](services/provider-property/README.md) | 8082 | Branches, rooms, photos, discount packages, room search for the Customer Portal | PostgreSQL: directory, Japan, South Korea (inside Docker only) |
+
+Each README lists the settings and the commands to start the service with Docker Compose. `provider-property` also needs a Kafka broker.
+
+The gateway, the other services and the deployment steps will be added here as they are merged.
 
 ## Milestone 1 design documents
 

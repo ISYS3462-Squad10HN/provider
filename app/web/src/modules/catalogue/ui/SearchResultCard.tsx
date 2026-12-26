@@ -1,8 +1,9 @@
 import { Link } from 'react-router'
+import { countryName } from '@/shared/config/countries'
 import { formatMoney, plural } from '@/shared/format'
 import { BedIcon, BuildingIcon, DoorIcon, PinIcon } from '@/shared/ui'
 import type { RatingSummary, SearchResult } from '../services/catalogueService'
-import { amenities, bedTypeLabel, categoryLabel, countryName } from './options'
+import { amenities, bedTypeLabel, categoryLabel } from './options'
 import { ProviderLogo } from './ProviderLogo'
 import styles from './SearchResultCard.module.css'
 
@@ -83,7 +84,9 @@ export function SearchResultCard({ result, isYou, to }: SearchResultCardProps) {
 }
 
 export function Rating({ rating }: { rating: RatingSummary | null }) {
-  if (!rating) return <span className={styles.noRating}>No reviews yet</span>
+  if (!rating) return <span className={styles.noRating}>Rating unavailable</span>
+  if (rating.overall === null || rating.count === 0)
+    return <span className={styles.noRating}>No reviews yet</span>
   return (
     <span className={styles.rating}>
       <span className={styles.star} aria-hidden="true">

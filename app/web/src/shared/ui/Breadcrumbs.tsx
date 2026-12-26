@@ -20,7 +20,7 @@ export function Breadcrumbs({ items }: { items: Crumb[] }) {
           ))}
         </ol>
       </nav>
-      <Link to={parent.to} className={styles.back}>
+      <Link to={parent.to} className={`${styles.back} tap-area`}>
         ‹ {parent.label}
       </Link>
     </>

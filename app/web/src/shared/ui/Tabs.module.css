@@ -57,6 +57,6 @@
 
 @media (max-width: 760px) {
   .tabs {
-    gap: var(--space-6);
+    gap: var(--space-4); /* the last booking tab shows, at least in part, from 360px up */
   }
 }

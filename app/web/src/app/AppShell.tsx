@@ -10,6 +10,7 @@ import { AccountMenu } from './AccountMenu'
 import styles from './AppShell.module.css'
 import { NavIcon } from './NavIcon'
 import { navItems } from './navigation'
+import { useStartAtTop } from './useStartAtTop'
 
 export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -20,6 +21,7 @@ export function AppShell() {
   const logoUrl = useProfileLogo()
   const { pathname } = useLocation()
   const [lastPath, setLastPath] = useState(pathname)
+  useStartAtTop()
 
   // Close the phone menu after moving to another page.
   if (pathname !== lastPath) {
@@ -73,7 +75,7 @@ export function AppShell() {
 
         <Link
           to="/bookings"
-          className={styles.brand}
+          className={`${styles.brand} tap-area`}
           aria-label="RoomScanner Provider Portal, Bookings"
         >
           <BrandLockup />
@@ -104,7 +106,11 @@ export function AppShell() {
             tone="warning"
             picture={<CalendarPicture />}
             title={`Partner network ends in ${renewalDays} ${renewalDays === 1 ? 'day' : 'days'}`}
-            action={<Link to="/subscription">Renew</Link>}
+            action={
+              <Link className="tap-area" to="/subscription">
+                Renew
+              </Link>
+            }
           >
             Your rooms leave partner booking sites when it ends.
           </NoticeCard>

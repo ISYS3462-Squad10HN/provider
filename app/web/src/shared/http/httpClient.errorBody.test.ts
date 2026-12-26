@@ -16,6 +16,7 @@ describe('httpClient error bodies', () => {
   for (const type of [
     'application/problem+json',
     'application/problem+json;charset=UTF-8',
+    'application/json ; charset=utf-8',
     'application/json',
   ])
     it(`reads the message and the field errors sent as ${type}`, async () => {
@@ -30,6 +31,16 @@ describe('httpClient error bodies', () => {
       const error = await failure()
       expect(error).toMatchObject({ status: 409, message: 'Profile could not be updated' })
       expect(fieldErrors(error)).toEqual({ email: 'Another account already uses this email.' })
+    })
+
+  // Not one JSON document: parsing it would drop the body.
+  for (const type of ['application/json-seq', 'application/jsonl', 'application/problem+json-seq'])
+    it(`leaves a body sent as ${type} as text`, async () => {
+      failWith('{"detail":"First"}\n{"detail":"Second"}', type)
+      expect(await failure()).toMatchObject({
+        status: 409,
+        body: '{"detail":"First"}\n{"detail":"Second"}',
+      })
     })
 
   for (const { what, body } of [

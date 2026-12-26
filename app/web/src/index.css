@@ -8,6 +8,19 @@
   color: var(--sumi-2);
 }
 
+/* Tablets and phones: a one-line link gets a 44px high area to tap without taking more room (DESIGN.md §11). */
+@media (max-width: 1100px) {
+  .tap-area {
+    position: relative;
+  }
+
+  .tap-area::after {
+    content: '';
+    position: absolute;
+    inset: -13px 0;
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

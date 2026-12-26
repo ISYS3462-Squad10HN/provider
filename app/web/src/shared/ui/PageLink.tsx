@@ -9,7 +9,7 @@ import styles from './PageLink.module.css'
  */
 export function PageLink({ children, className, ...rest }: LinkProps & { children: ReactNode }) {
   return (
-    <Link className={[styles.link, className].filter(Boolean).join(' ')} {...rest}>
+    <Link className={[styles.link, 'tap-area', className].filter(Boolean).join(' ')} {...rest}>
       <span className={styles.words}>{children}</span>
       <ChevronRightIcon />
     </Link>

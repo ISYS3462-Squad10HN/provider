@@ -1,2 +1,3 @@
 export { ProfileScreen } from './ui/ProfileScreen'
-export { useProfileLogo } from './hooks/useProfile'
+export { useProfile, useProfileLogo } from './hooks/useProfile'
+export { categories } from './ui/rules'

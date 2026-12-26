@@ -11,7 +11,14 @@ export function useBookingCounts(branchId: string | null = null) {
   })
 }
 
-/** Bookings waiting for a decision, shown next to "Bookings" in the menu. */
-export function usePendingCount() {
-  return useBookingCounts().data?.PENDING
+/** Bookings waiting for a decision: all of them (next to "Bookings" in the menu), or one branch's (its tile). */
+export function usePendingCount(branchId: string | null = null) {
+  return useBookingCounts(branchId).data?.PENDING
+}
+
+/** No booking has come yet, in any tab. Also true when the counts can't be read: then other data has to tell. */
+export function useNoBookingsYet() {
+  // `isFetched`, not `isPending`: after a failure every later try would count as "not known yet" again.
+  const { data, isFetched } = useBookingCounts()
+  return isFetched && !(data && Object.values(data).some((count) => count > 0))
 }

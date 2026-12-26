@@ -8,6 +8,7 @@ import squad10.group20.account.model.IssuedAuthResult;
 import squad10.group20.account.model.LoginRequest;
 import squad10.group20.account.model.LocalRegistrationRequest;
 import squad10.group20.account.model.LocalRegistrationResponse;
+import squad10.group20.account.model.PhoneNumber;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoAuthenticationRequest;
 import squad10.group20.account.model.SsoExchangeResponse;
@@ -231,8 +232,7 @@ public class AuthServiceImpl implements AuthService {
 				.orElseThrow(InvalidCredentialsException::new);
 		AccountRecord account = directory.findAccount(route).orElseThrow(InvalidCredentialsException::new);
 		verifySsoIdentity(account, ticket.identity());
-		tickets.consume(request.ticket()).orElseThrow(InvalidCredentialsException::new);
-		IssuedAuthResult issued = refreshSessions.issue(sessionFor(account, ticket.identity()));
+		IssuedAuthResult issued = issueForTicket(request.ticket(), sessionFor(account, ticket.identity()));
 		return new SsoExchangeResult(new SsoExchangeResponse(
 				"AUTHENTICATED",
 				null,
@@ -260,19 +260,33 @@ public class AuthServiceImpl implements AuthService {
 		if (accountEmail == null || accountEmail.isBlank()) {
 			throw new AccountConflictException("Email is required when the SSO provider does not supply one");
 		}
+		if (ticket.identity().email() == null || ticket.identity().email().isBlank()) {
+			validateEmail(accountEmail);
+		}
 		RegistrationFields fields = new RegistrationFields(
 				accountEmail,
 				request.phone(),
 				request.countryCode(),
 				request.companyName(),
 				request.address());
-		AccountRoute route = directory.createSsoAccount(ticket.identity(), fields);
+		// Already there when an earlier try made the account but failed after it: this one only signs in.
+		AccountRoute route = directory.findSsoRoute(ticket.identity().provider(), ticket.identity().subject())
+				.orElseGet(() -> directory.createSsoAccount(ticket.identity(), fields));
 		directory.cacheRoute("EMAIL", fields.email(), route);
 		directory.cacheRoute("PHONE", fields.phone(), route);
-		tickets.consume(request.ticket()).orElseThrow(InvalidCredentialsException::new);
 		AccountRecord account = directory.findAccount(route).orElseThrow(
 				() -> new AccountUnavailableException("New account could not be read from its shard"));
-		return refreshSessions.issue(sessionFor(account, ticket.identity()));
+		return issueForTicket(request.ticket(), sessionFor(account, ticket.identity()));
+	}
+
+	/** Uses the ticket up last, so a failure before that can be tried again. It still gives one session only. */
+	private IssuedAuthResult issueForTicket(String ticket, AccountSession session) {
+		IssuedAuthResult issued = refreshSessions.issue(session);
+		if (tickets.consume(ticket).isEmpty()) {
+			refreshSessions.delete(issued.refreshToken());
+			throw new InvalidCredentialsException();
+		}
+		return issued;
 	}
 
 	private static List<String> missingFields(SsoIdentity identity) {
@@ -305,17 +319,21 @@ public class AuthServiceImpl implements AuthService {
 				|| !request.password().matches(".*[A-Z].*")) {
 			throw new FieldValidationException("password");
 		}
-		String email = request.email().trim();
-		if (email.length() >= 255 || email.indexOf('@') != email.lastIndexOf('@')
-				|| !email.matches("^[A-Za-z0-9_-]+@[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+$")) {
-			throw new FieldValidationException("email");
-		}
-		if (!request.phone().matches("^\\+[1-9][0-9]{1,11}$")) {
+		validateEmail(request.email());
+		if (!request.phone().matches(PhoneNumber.PATTERN)) {
 			throw new FieldValidationException("phone");
 		}
 		String countryCode = request.countryCode().toUpperCase(Locale.ROOT);
 		if (!Arrays.asList(Locale.getISOCountries()).contains(countryCode)) {
 			throw new FieldValidationException("countryCode");
+		}
+	}
+
+	/** For an email somebody typed. One that comes from Google, Microsoft or Facebook is kept as it is. */
+	private static void validateEmail(String value) {
+		String email = value.trim();
+		if (email.length() >= 255 || !email.matches("^[A-Za-z0-9_-]+@[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+$")) {
+			throw new FieldValidationException("email");
 		}
 	}
 

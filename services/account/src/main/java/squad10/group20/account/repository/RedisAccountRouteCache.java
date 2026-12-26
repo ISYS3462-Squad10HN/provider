@@ -12,7 +12,7 @@ import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -42,7 +42,7 @@ public class RedisAccountRouteCache implements AccountRouteCache {
 				return Optional.empty();
 			}
 			return Optional.of(new AccountRoute(value.substring(separator + 1), value.substring(0, separator)));
-		} catch (RedisConnectionFailureException exception) {
+		} catch (DataAccessException exception) {
 			LOGGER.warn("Redis route cache unavailable; using the account directory database");
 			return Optional.empty();
 		}
@@ -55,7 +55,7 @@ public class RedisAccountRouteCache implements AccountRouteCache {
 					key(identifierType, normalizedIdentifier),
 					route.shardId() + ":" + route.providerId(),
 					TTL);
-		} catch (RedisConnectionFailureException exception) {
+		} catch (DataAccessException exception) {
 			LOGGER.warn("Redis route cache unavailable; account routing remains backed by the directory database");
 		}
 	}
@@ -64,7 +64,7 @@ public class RedisAccountRouteCache implements AccountRouteCache {
 	public void delete(String identifierType, String normalizedIdentifier) {
 		try {
 			redis.delete(key(identifierType, normalizedIdentifier));
-		} catch (RedisConnectionFailureException exception) {
+		} catch (DataAccessException exception) {
 			LOGGER.warn("Could not clear stale Redis account route; directory lookup will be authoritative");
 		}
 	}

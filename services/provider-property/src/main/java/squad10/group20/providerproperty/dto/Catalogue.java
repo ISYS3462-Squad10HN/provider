@@ -20,7 +20,7 @@ public final class Catalogue {
     public record RoomInput(@NotBlank @Size(max=120) String name,
             @NotBlank @Pattern(regexp="BUNK_BED|SINGLE_TWIN_BED|DOUBLE_BED") String roomType,
             @Size(max=4000) String description, @NotNull Boolean sharedOnPartnerSites,
-            @NotNull @Min(0) Integer listedQuantity, @NotNull @Min(1) Integer maxGuests,
+            @NotNull @Min(0) @Max(10_000) Integer listedQuantity, @NotNull @Min(1) @Max(100) Integer maxGuests,
             @NotNull @DecimalMin("0") @Digits(integer=12, fraction=4) BigDecimal nightlyPrice,
             @NotBlank @Pattern(regexp="JPY|KRW") String currency,
             @NotNull List<@NotNull @Pattern(regexp="FREE_WIFI|KITCHEN|WASHING_MACHINE|PETS_ALLOWED") String> amenities,
@@ -32,6 +32,7 @@ public final class Catalogue {
     public record PolicyInput(@NotBlank @Size(max=120) String packageName, @Size(max=4000) String description,
             @NotNull @DecimalMin(value="0", inclusive=false) @DecimalMax("100") @Digits(integer=3, fraction=4)
             BigDecimal discountPercentage, LocalDate startsOn, LocalDate endsOn, @NotNull Boolean active) {}
+    public record PolicyRooms(@NotNull List<@NotBlank String> roomIds) {}
     public record Policy(String policyId, String packageName, String description, BigDecimal discountPercentage,
             LocalDate startsOn, LocalDate endsOn, boolean active, Instant createdAt, Instant endedAt) {}
 
