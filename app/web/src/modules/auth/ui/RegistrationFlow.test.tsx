@@ -36,7 +36,7 @@ async function fillForm(email = 'desk@sample.jp') {
   fireEvent.change(screen.getByLabelText(/country of residence/i), { target: { value: 'KR' } })
   fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: email } })
   fireEvent.change(screen.getByLabelText(/calling code/i), { target: { value: '+81' } })
-  fireEvent.change(screen.getByLabelText(/phone number/i), { target: { value: '90 1234-5678' } })
+  fireEvent.change(screen.getByLabelText(/phone number/i), { target: { value: '090 1234-5678' } })
   fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'Sample1!' } })
   fireEvent.change(screen.getByLabelText(/repeat password/i), { target: { value: 'Sample1!' } })
 }
@@ -95,7 +95,7 @@ describe('provider registration and activation fixture', () => {
     fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'weak' } })
     submitRegistration()
     expect(screen.getByText(/enter an email like/i)).toBeTruthy()
-    expect(screen.getByText('Enter 1 to 12 digits after the calling code.')).toBeTruthy()
+    expect(screen.getByText('Enter 4 to 12 digits after the calling code.')).toBeTruthy()
     expect(screen.getByText('Repeat the same password.')).toBeTruthy()
     expect(screen.getByLabelText(/^password/i).getAttribute('aria-invalid')).toBe('true')
     expect(register).not.toHaveBeenCalled()

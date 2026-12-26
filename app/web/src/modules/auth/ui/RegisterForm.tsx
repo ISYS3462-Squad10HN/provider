@@ -5,7 +5,7 @@ import { fieldErrors } from '@/shared/http/httpClient'
 import { Alert, Button, SelectField, TextField } from '@/shared/ui'
 import { registrationDemoEnabled, registrationService } from '../services/registrationService'
 import { RegistrationCard } from './RegistrationCard'
-import { callingCodes, passwordMeetsRules, phoneDigits, validateEmail } from './rules'
+import { callingCodes, passwordMeetsRules, toE164, validateEmail, validatePhone } from './rules'
 import styles from './RegisterForm.module.css'
 
 const initialFields = {
@@ -32,8 +32,9 @@ function validate(values: typeof initialFields): FieldErrors {
   const emailError = validateEmail(values.email)
   if (emailError) errors.email = emailError
   if (!dialCodes.includes(values.dialCode)) errors.dialCode = 'Choose a calling code.'
-  if (!/^\d{1,12}$/.test(phoneDigits(values.phoneNumber))) {
-    errors.phoneNumber = 'Enter 1 to 12 digits after the calling code.'
+  else {
+    const phoneError = validatePhone(values.dialCode, values.phoneNumber)
+    if (phoneError) errors.phoneNumber = phoneError
   }
   if (!passwordMeetsRules(values.password)) {
     errors.password =
@@ -91,7 +92,7 @@ export function RegisterForm() {
         address: values.address.trim(),
         countryCode: values.countryCode,
         email,
-        phone: values.dialCode + phoneDigits(values.phoneNumber),
+        phone: toE164(values.dialCode, values.phoneNumber),
         password: values.password,
         repeatPassword: values.repeatPassword,
       },
