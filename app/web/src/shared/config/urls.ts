@@ -11,7 +11,9 @@ export const urls = {
     login: '/auth/login',
     refresh: '/auth/refresh',
     logout: '/auth/logout',
-    register: '/auth/registration',
+    register: '/auth/register/local',
+    activation: '/auth/activate',
+    resendActivation: '/auth/activation/resend',
     // Country of residence list (PP-REG-S04); the account service serves it (PR #89).
     countries: '/auth/countries',
     // Google sign-in: the service sends the browser back to /auth/callback?ticket=…, the page swaps the ticket.

@@ -20,6 +20,10 @@ the Partner network subscription, which is kept for the session because paying l
 the browser console, then reload:
 
 - `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no branches, rooms or packages.
+- Open `/register` for the sample registration and follow the activation link on the confirmation screen.
+  Use `reception@sakurastay.jp` to see duplicate-email feedback or `/activate?token=expired-sample` to see
+  expired-link feedback. Generated links work in the current tab until reload. Sign in with the demo
+  account above.
 - `sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'ending' | 'expired')` and
   `sessionStorage.removeItem('mock-partner-network')`: Partner network states.
 - `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (no password).
@@ -107,7 +111,8 @@ src/
 | Route | Screen (module) | Status |
 |---|---|---|
 | `/sign-in` | F-01 Sign in, email or phone + password, Continue with Google (auth) | built |
-| `/register` | F-02 Register (auth) | placeholder |
+| `/register` | F-02 Register (auth) | Account REST and a local demo fixture |
+| `/activate` | F-03 Activate account (auth) | Account REST and a local demo fixture |
 | `/bookings`, `/bookings/:id` | W-01 Bookings tabs and search, W-02 booking panel: approve, cancel, archive (bookings) | built |
 | `/branches` | W-03 Branches, D-07 add branch (catalogue) | built |
 | `/branches/:id` | W-04 Branch rooms, D-07 edit branch, D-04 archive room (catalogue) | built |
@@ -128,7 +133,7 @@ src/
 
 | Module | Services call | Notes |
 |---|---|---|
-| `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/countries`, Google sign-in address, `/auth/sso/exchange`, `/auth/sso/register` | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 429 too many requests, 5xx unavailable. Email, phone and password rules (PP-REG-M01 to M03) in `ui/rules.ts` with tests; `PasswordRules` checklist |
+| `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/countries`, `/auth/register/local`, `/auth/activate`, `/auth/activation/resend`, Google sign-in address, `/auth/sso/exchange`, `/auth/sso/register` | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 429 too many requests, 5xx unavailable. Email, phone and password rules (PP-REG-M01 to M03) in `ui/rules.ts` with tests; `PasswordRules` checklist |
 | `bookings` | `/bookings` (paged, by tab, search, branch), counts, approve, cancel, archive | Payment states: held, paid to you, refund pending / failed / refunded |
 | `catalogue` | `/branches`, `/cities`, rooms (paged), archive, archived rooms, photos, `/search/rooms`, `/search/providers/:id` | Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
 | `discounts` | `/discount-packages` (paged; active list), one, create, update, end, room choices | One package per room; the room form takes active packages from here |
