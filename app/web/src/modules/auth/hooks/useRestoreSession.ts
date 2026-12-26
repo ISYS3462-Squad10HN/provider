@@ -1,8 +1,10 @@
 import { useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isFinalAnswer } from '@/shared/http/temporary'
+import { pendingSignOut } from '@/shared/stores/pendingSignOut'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService } from '../services/authService'
+import { endServerSession } from './endServerSession'
 import { identifyProvider } from './identifyProvider'
 
 /**
@@ -19,6 +21,11 @@ export function useRestoreSession() {
   const query = useQuery({
     queryKey: ['session', 'restore'],
     queryFn: async () => {
+      // Signed out earlier without the server knowing: tell it now, and stay signed out either way.
+      if (pendingSignOut.isSet()) {
+        await endServerSession()
+        return false
+      }
       try {
         if (!restored.current) {
           const { accessToken } = await authService.restore()
