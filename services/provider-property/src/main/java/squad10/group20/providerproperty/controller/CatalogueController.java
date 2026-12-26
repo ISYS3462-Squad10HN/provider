@@ -146,6 +146,8 @@ public class CatalogueController {
             @RequestParam(value="caption", required=false) String caption) throws IOException {
         if (caption != null && caption.length() > 500) throw new org.springframework.web.server.ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Caption is too long.");
+        if (caption != null && caption.indexOf('\0') >= 0) throw new org.springframework.web.server.ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Caption contains a character that can't be saved.");
         return service.addImage(country, service.syncProvider(country, owner), id, new ImageUpload(file.getBytes(), file.getContentType(), caption));
     }
 

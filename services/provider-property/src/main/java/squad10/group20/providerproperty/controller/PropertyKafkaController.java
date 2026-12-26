@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
@@ -17,6 +18,7 @@ import squad10.group20.providerproperty.service.PropertyService;
 
 @Component
 public class PropertyKafkaController {
+    private static final Error UNAVAILABLE = new Error("ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
     private final PropertyService service;
     private final ObjectMapper json;
     private final KafkaTemplate<String, String> kafka;
@@ -36,8 +38,16 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.search-request}")
     public void search(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, searchReply);
-        if (!service.bindRequest("search", headers.idempotencyKey(), record.value())) {
-            send(record, headers, new SearchReply(null, "FAILURE", java.util.List.of(), null, false,
+        String mode = recognizedMode(record.value());
+        boolean ours;
+        try {
+            ours = service.bindRequest("search", headers.idempotencyKey(), record.value());
+        } catch (DataAccessException down) {
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE));
+            return;
+        }
+        if (!ours) {
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
                     new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.")));
             return;
         }
@@ -46,7 +56,7 @@ public class PropertyKafkaController {
             request = json.readValue(record.value(), SearchRequest.class);
             if (request == null) throw new IllegalArgumentException("Empty request");
         } catch (RuntimeException exception) {
-            send(record, headers, new SearchReply(null, "FAILURE", java.util.List.of(), null, false,
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
                     new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
             return;
         }
@@ -56,14 +66,31 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.rooms-request}")
     public void rooms(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, roomsReply);
-        if (!service.bindRequest("rooms", headers.idempotencyKey(), record.value())) {
-            throw new IllegalArgumentException("Request key was reused");
-        }
         RoomsRequest request = json.readValue(record.value(), RoomsRequest.class);
         if (request == null || request.providerId() == null || request.providerId().isBlank()) {
             throw new IllegalArgumentException("Missing provider ID");
         }
+        boolean ours;
+        try {
+            ours = service.bindRequest("rooms", headers.idempotencyKey(), record.value());
+        } catch (DataAccessException down) {
+            send(record, headers, new RoomsReply("FAILURE", request.providerId(), null, null, java.util.List.of(), UNAVAILABLE));
+            return;
+        }
+        if (!ours) {
+            throw new IllegalArgumentException("Request key was reused");
+        }
         send(record, headers, service.rooms(request));
+    }
+
+    /** The agreed mode goes back in every answer, also when the rest of the request can't be read or looked up. */
+    private String recognizedMode(String value) {
+        try {
+            var request = json.readTree(value);
+            return request != null && "EXACT".equals(request.path("matchMode").stringValue(null)) ? "EXACT" : null;
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
     }
 
     private RequestHeaders headers(ConsumerRecord<String, String> record, String expectedReply) {

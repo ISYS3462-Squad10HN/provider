@@ -2,6 +2,7 @@ package squad10.group20.providerproperty.controller;
 
 import java.util.List;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -60,7 +61,7 @@ public class CatalogueErrors {
                         : List.of(new FieldError(exception.field(), exception.getMessage()))));
     }
 
-    @ExceptionHandler(DataAccessException.class)
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
     public ResponseEntity<Error> unavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new Error("Catalogue unavailable."));
     }
