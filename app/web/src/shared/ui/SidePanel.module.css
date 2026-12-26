@@ -40,6 +40,11 @@
   border-top: 1px solid var(--line);
 }
 
+/* A save error sits on its own line above the buttons. */
+.actions > [role='alert'] {
+  flex: 1 0 100%;
+}
+
 /* Tablets (761–1100px): slides over from the right, above a dimmed page. */
 @media (max-width: 1100px) {
   .backdrop {

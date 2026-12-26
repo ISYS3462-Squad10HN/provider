@@ -104,5 +104,18 @@ export const reconnect = () =>
     window.dispatchEvent(new Event('online'))
   })
 
+/**
+ * Where the save error is: true when it sits right above the form's buttons, after every field, so the person who
+ * pressed Save sees it wherever the form is scrolled.
+ */
+export function errorIsAtTheButtons(message: string | RegExp, button: string | RegExp) {
+  const error = screen.getByText(message)
+  const pressed = screen.getAllByRole('button', { name: button }).at(-1)!
+  const fields = pressed.closest('form')!.querySelectorAll('input, select, textarea')
+  const isAfter = (a: Element, b: Element) =>
+    Boolean(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
+  return isAfter(error, fields[fields.length - 1]) && isAfter(pressed, error)
+}
+
 /** The open dialog with this title. */
 export const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name })

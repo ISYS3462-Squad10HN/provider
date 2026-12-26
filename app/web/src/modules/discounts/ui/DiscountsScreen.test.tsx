@@ -1,7 +1,16 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { dialog, Failure, press, renderScreen, signIn, stubServer, type } from '@/test/screen'
+import {
+  dialog,
+  errorIsAtTheButtons,
+  Failure,
+  press,
+  renderScreen,
+  signIn,
+  stubServer,
+  type,
+} from '@/test/screen'
 import type { DiscountPackage, RoomChoice } from '../services/discountService'
 import { DiscountsScreen } from './DiscountsScreen'
 
@@ -106,6 +115,7 @@ describe('W-07 new package', () => {
     press('Add package')
 
     expect(await screen.findByText(message)).toBeTruthy()
+    expect(errorIsAtTheButtons(message, 'Add package')).toBe(true)
     expect((screen.getByLabelText(/Package name/) as HTMLInputElement).value).toBe('Winter 10%')
     expect(router.state.location.pathname).toBe('/discounts/new')
   })

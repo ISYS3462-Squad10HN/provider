@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import {
   dialog,
+  errorIsAtTheButtons,
   Failure,
   press,
   reconnect,
@@ -150,6 +151,17 @@ describe('W-05 save', () => {
       ],
     })
     expect(await screen.findByText('Saved just now')).toBeTruthy()
+  })
+
+  it('says the save failed next to the button, and keeps what was typed', async () => {
+    const { server } = open()
+    server.answer(SAVE, new Failure(503))
+    await screen.findByLabelText(/Room name/)
+    await renameAndSave()
+    await screen.findByRole('alert')
+    const message = /not responding/
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(errorIsAtTheButtons(message, 'Save changes')).toBe(true)
   })
 
   it('sends nothing with a wrong field, and puts the cursor on it', async () => {

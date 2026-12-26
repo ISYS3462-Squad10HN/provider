@@ -1,6 +1,7 @@
 /*
  * Sample backend for development without the gateway (npm run dev:mock).
  * It answers the same paths as the gateway, so every screen, hook and service runs unchanged.
+ * With VITE_LIVE_API (npm run dev:live) the addresses listed there go to the real services instead.
  * Loaded only when VITE_MOCK_API is "true" in a development build; never part of a production build.
  * Sign in with reception@sakurastay.jp / sakura-demo (any other password shows the wrong-password message).
  * To see a new provider's empty catalogue, run sessionStorage.setItem('mock-api-empty', '1') and reload.
@@ -71,13 +72,14 @@ const profile: Profile = {
   companyName: 'Sakura Stay Co.',
   category: 'HOTEL',
   email: google() ? 'sakura.stay.osaka@gmail.com' : DEMO_EMAIL,
-  dialCode: '+81',
-  phoneNumber: '9012345678',
+  phone: '+819012345678',
   address: '2-14-7 Namba, Chuo-ku, Osaka 542-0076',
   countryCode: 'JP',
   logoUrl: null,
-  authMethod: google() ? 'GOOGLE' : 'LOCAL',
+  authMethod: google() ? 'SSO' : 'LOCAL',
 }
+// When the country can change again (two months after the last change).
+let nextMoveAt: Date | null = null
 
 // Country of residence: every country (the account service lists all ISO countries, PR #89).
 const countryList = callingCodes
@@ -91,30 +93,49 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
       ? new Reply(503, { detail: 'Account service unavailable' })
       : new Reply(200, profile)
   if (method === 'PUT' && path === '/providers/me') {
-    const update = body as ProfileUpdate
-    if (profile.authMethod === 'GOOGLE') update.email = profile.email
-    if (update.email.toLowerCase() === 'taken@sakurastay.jp')
+    const { companyName, category, phone, address, ...other } = body as ProfileUpdate
+    const invalid = (field: string) =>
+      new Reply(400, { detail: 'Invalid request', errors: [{ field, message: 'Invalid value' }] })
+    // Anything else, such as the email, is refused.
+    if (Object.keys(other).length) return invalid('request')
+    if (!/^\+[1-9][0-9]{1,14}$/.test(phone)) return invalid('phone')
+    if (phone === '+819000000000')
       return new Reply(409, {
-        detail: 'An account already uses this email.',
-        errors: [{ field: 'email', message: 'Another account already uses this email.' }],
+        detail: 'Profile could not be updated',
+        errors: [{ field: 'phone', message: 'Already in use' }],
       })
-    Object.assign(profile, update)
+    Object.assign(profile, {
+      companyName,
+      category: category ?? profile.category,
+      phone,
+      address,
+    })
     return new Reply(200, profile)
   }
   if (method === 'POST' && path === '/providers/me/logo') {
     // 'mock-fail' = '/providers/me/logo': the fields save, then the logo fails.
     if (sessionStorage.getItem('mock-fail') === path)
       return new Reply(503, { detail: 'Logo storage unavailable' })
-    const file = (body as FormData).get('logo') as File
+    const file = (body as FormData).get('file') as File
     profile.logoUrl = URL.createObjectURL(file)
     return new Reply(200, profile)
   }
   if (method === 'DELETE' && path === '/providers/me/logo') {
     profile.logoUrl = null
-    return new Reply(200, profile)
+    return new Reply(204)
   }
-  if (method === 'POST' && path === '/providers/me/country') {
-    profile.countryCode = (body as { countryCode: string }).countryCode
+  if (method === 'PUT' && path === '/providers/me/country') {
+    const { countryCode } = body as { countryCode: string }
+    if (countryCode === profile.countryCode) return new Reply(200, profile)
+    if (nextMoveAt)
+      return new Reply(409, {
+        detail: 'Country of residence can only be changed once every two months',
+        code: 'COUNTRY_CHANGE_COOLDOWN',
+        nextAllowedAt: nextMoveAt.toISOString(),
+      })
+    nextMoveAt = new Date()
+    nextMoveAt.setMonth(nextMoveAt.getMonth() + 2)
+    profile.countryCode = countryCode
     return new Reply(200, profile)
   }
   if (method === 'POST' && path === '/providers/me/password') {
@@ -122,7 +143,7 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
       currentPassword: string
       newPassword: string
     }
-    if (profile.authMethod === 'GOOGLE')
+    if (profile.authMethod === 'SSO')
       return new Reply(403, { detail: 'This account signs in with Google and has no password.' })
     if (currentPassword !== demoPassword)
       return new Reply(422, {
@@ -1021,21 +1042,16 @@ function ssoRegister(body: unknown): Reply {
   if (r.phone === '+819000000000')
     return new Reply(409, { detail: 'Registration could not be completed' })
   usedTickets.add(r.ticket)
-  const dial = callingCodes
-    .map((c) => c.code)
-    .filter((code) => r.phone.startsWith(code))
-    .sort((a, b) => b.length - a.length)[0]
   Object.assign(profile, {
     id: 'prov-google-new',
     companyName: r.companyName,
     category: null,
     email: r.email ?? 'aiko.tanaka@gmail.com',
-    dialCode: dial,
-    phoneNumber: r.phone.slice(dial.length),
+    phone: r.phone,
     address: r.address,
     countryCode: r.countryCode,
     logoUrl: null,
-    authMethod: 'GOOGLE',
+    authMethod: 'SSO',
   })
   sessionStorage.setItem(SESSION_KEY, '1')
   return new Reply(200, ssoTokens())
@@ -1454,8 +1470,14 @@ class Reply {
 const inTab = (b: Booking, tab: BookingTab) =>
   tab === 'ARCHIVED' ? b.archived : !b.archived && b.status === tab
 
+// Addresses the real services answer, e.g. "/auth,/providers/me".
+const live = (import.meta.env.VITE_LIVE_API ?? '').split(',').filter(Boolean) as string[]
+const isLive = (path: string) =>
+  live.some((start) => path === start || path.startsWith(`${start}/`))
+
 function route(method: string, path: string, params: URLSearchParams, body: unknown): Reply {
-  const signedIn = sessionStorage.getItem(SESSION_KEY) === '1'
+  // With real sign-in, the account service keeps the session; the app asks for sample data only when signed in.
+  const signedIn = isLive('/auth') || sessionStorage.getItem(SESSION_KEY) === '1'
   // Tokens only, as the account service answers (PR #89); the app then asks /providers/me.
   const session = () => new Reply(200, ssoTokens())
 
@@ -1692,6 +1714,8 @@ export function installMockApi() {
     )
     if (url.origin !== location.origin || !url.pathname.startsWith(API_BASE))
       return realFetch(input, init)
+    const path = url.pathname.slice(API_BASE.length)
+    if (isLive(path)) return realFetch(input, init)
 
     const method = (init?.method ?? 'GET').toUpperCase()
     const raw = init?.body
@@ -1700,7 +1724,6 @@ export function installMockApi() {
     const latency = Number(sessionStorage.getItem('mock-latency')) || LATENCY_MS
     await new Promise((resolve) => setTimeout(resolve, latency))
 
-    const path = url.pathname.slice(API_BASE.length)
     // sessionStorage 'mock-down' (an address start) answers 503, as when a service or its breaker is down.
     const down = sessionStorage.getItem('mock-down')
     const reply =

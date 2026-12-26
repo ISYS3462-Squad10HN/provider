@@ -12,6 +12,7 @@ cp .env.example .env      # set VITE_GATEWAY_URL if the gateway is not on localh
 npm install
 npm run dev               # http://localhost:5173, /api goes to the gateway
 npm run dev:mock          # http://localhost:5173, a sample backend in the browser answers /api (no gateway)
+npm run dev:live          # sign-in and profile from the account service on localhost:8081, sample backend for the rest
 ```
 
 Sample backend (`dev:mock`): sign in with `reception@sakurastay.jp` / `sakura-demo`. Data resets on reload, except
@@ -21,15 +22,15 @@ the browser console, then reload:
 - `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no branches, rooms or packages.
 - `sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'ending' | 'expired')` and
   `sessionStorage.removeItem('mock-partner-network')`: Partner network states.
-- `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (email read-only, no password).
+- `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (no password).
 - `sessionStorage.setItem('mock-latency', '4000')`: every answer takes 4 s, to look at loading states.
 - `sessionStorage.setItem('mock-fail', '/providers/me')`: the profile fails to load, to look at the error state.
 - `sessionStorage.setItem('mock-down', '/bookings')`: every address starting with this answers 503, to look at the
   "Back in a moment" state (`/search` for room search, `/auth/login` for sign-in).
 - `sessionStorage.setItem('mock-search-partial', '1')`: room search says some results are missing.
 - `sessionStorage.removeItem('mock-api-signed-in')` while signed in, then open another page: the session has run out.
-- On Profile, the email `taken@sakurastay.jp` gets the "already used" answer; the current password for Change
-  password is the demo password.
+- On Profile, the phone number `+81 90 0000 0000` gets the "already used" answer; a second
+  country change is refused for two months; the current password for Change password is the demo password.
 - Continue with Google opens `/dev/google`, which stands in for Google: pick a known account, or a new one to finish
   signing up. The phone number `+81 90 0000 0000` gets the "already used" answer.
 
@@ -132,7 +133,7 @@ src/
 | `catalogue` | `/branches`, `/cities`, rooms (paged), archive, archived rooms, photos, `/search/rooms`, `/search/providers/:id` | Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
 | `discounts` | `/discount-packages` (paged; active list), one, create, update, end, room choices | One package per room; the room form takes active packages from here |
 | `subscription` | `/subscriptions/partner-network`, payments, checkout, checkout result | Renewal reminder from 30 days before the end; renewing adds a year after the current end |
-| `profile` | `/providers/me` (get, save), logo (upload, remove), country (moves the account's shard), password | One Save for fields, logo and country (a country change asks first, then moves the account); password is a dialog of its own; Google accounts: email read-only, no password. Shows the Partner network summary from `subscription` |
+| `profile` | `/providers/me` (get, save), logo (upload, remove), country (moves the account's shard), password | One Save for fields, logo and country (a country change asks first, then moves the account); password is a dialog of its own; The email can't be changed; Google accounts have no password. Shows the Partner network summary from `subscription` |
 | `ratings` | not yet | |
 
 API paths are guesses until the backend agrees them; the sample backend (`dev/mockApi.ts`) answers all of them.

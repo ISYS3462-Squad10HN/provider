@@ -10,12 +10,11 @@ import {
   ADDRESS_MAX,
   check,
   COMPANY_MAX,
-  toE164,
   type Errors,
   type Field,
   type Values,
 } from './completeSignUpRules'
-import { callingCodes, EMAIL_MAX } from './rules'
+import { callingCodes, EMAIL_MAX, toE164 } from './rules'
 import signIn from './SignInForm.module.css'
 import styles from './CompleteSignUpForm.module.css'
 
@@ -194,8 +193,6 @@ function Form({
           <p>You signed in with Google. We need a few details Google doesn’t share.</p>
         </div>
 
-        {problem ? <Alert tone="error">{problem}</Alert> : null}
-
         {askEmail ? (
           <TextField
             label="Email"
@@ -290,6 +287,7 @@ function Form({
           />
         </fieldset>
 
+        {problem ? <Alert tone="error">{problem}</Alert> : null}
         <Button type="submit" variant="accent" busy={complete.isPending}>
           Save and continue
         </Button>
