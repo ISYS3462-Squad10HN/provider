@@ -101,7 +101,10 @@ async function readBody(response: Response): Promise<unknown> {
 
 async function send(method: Method, path: string, options: RequestOptions): Promise<Response> {
   const headers = new Headers({ Accept: 'application/json' })
-  const token = useSessionStore.getState().accessToken
+  // The /auth/ calls are open to everyone, but the service refuses even those when the token sent along has expired,
+  // and they get no refresh. So they go without it; only sign-out sends it, to have it revoked.
+  const isOpen = path.startsWith('/auth/') && path !== urls.auth.logout
+  const token = isOpen ? null : useSessionStore.getState().accessToken
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
   let body: BodyInit | undefined

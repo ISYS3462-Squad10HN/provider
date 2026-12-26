@@ -86,6 +86,16 @@ export function validatePhone(dialCode: string, number: string): string | undefi
   return undefined
 }
 
+/**
+ * What was typed at sign-in, without the spaces and hyphens of a phone number: "+81 90-1234-5678" → "+819012345678".
+ * The account service compares it character by character with the number it stored. That number can have a 0 after
+ * the calling code, so a typed 0 is sent as it is. An email is only trimmed.
+ */
+export function signInIdentifier(typed: string): string {
+  const identifier = typed.trim()
+  return identifier.startsWith('+') ? phoneDigits(identifier) : identifier
+}
+
 export interface PasswordCheck {
   label: string
   met: boolean

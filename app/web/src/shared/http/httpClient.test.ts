@@ -38,6 +38,32 @@ describe('httpClient when the refresh is refused', () => {
   })
 })
 
+describe('httpClient and the /auth/ calls', () => {
+  it('sends them without the access token, which may have expired, but signs out with it', async () => {
+    useSessionStore
+      .getState()
+      .signIn('old-token', { id: 'p-1', email: 'a@b.jp', companyName: 'Sakura' })
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => reply(204))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await httpClient.get('/auth/countries')
+    await httpClient.post('/auth/login', {})
+    await httpClient.post('/auth/logout')
+    await httpClient.get('/providers/me')
+
+    const sent = fetchMock.mock.calls.map(([url, init]) => [
+      url,
+      new Headers(init?.headers).get('Authorization'),
+    ])
+    expect(sent).toEqual([
+      ['/api/auth/countries', null],
+      ['/api/auth/login', null],
+      ['/api/auth/logout', 'Bearer old-token'],
+      ['/api/providers/me', 'Bearer old-token'],
+    ])
+  })
+})
+
 describe('httpClient when the refresh fails for a moment', () => {
   const signIn = () =>
     useSessionStore
