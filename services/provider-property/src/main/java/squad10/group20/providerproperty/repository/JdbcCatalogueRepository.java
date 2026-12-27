@@ -167,10 +167,18 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
                         VALUES (?,?,?,?,?,?)
                         """, key, owner, input.name(), input.address(), input.cityCode(), currency);
             } else {
+                String previousCity = db(country).queryForList("SELECT city_code FROM property_branch WHERE branch_id=? AND provider_id=? AND NOT archived",
+                        String.class, id, owner).stream().findFirst().orElseThrow(JdbcCatalogueRepository::missing);
                 changed(db(country).update("""
                         UPDATE property_branch SET branch_name=?,address=?,city_code=?
                         WHERE branch_id=? AND provider_id=? AND NOT archived
                         """, input.name(), input.address(), input.cityCode(), id, owner));
+                if (!input.cityCode().equals(previousCity)) {
+                    db(country).update("""
+                            INSERT INTO room_policy_history(room_id,policy_id,city_code)
+                            SELECT room_id,policy_id,? FROM property_room WHERE branch_id=? AND NOT archived
+                            """, input.cityCode(), id);
+                }
                 currency = db(country).queryForObject("SELECT currency FROM property_branch WHERE branch_id=?",
                         String.class, id);
             }
@@ -276,9 +284,7 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             if (policy != null && !policy.equals(previous)) {
                 Integer count = db(country).queryForObject("""
                         SELECT count(*) FROM discount_policy WHERE policy_id=? AND provider_id=? AND active
-                        AND (starts_on IS NULL OR starts_on <= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
-                        AND (ends_on IS NULL OR ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
-                        """, Integer.class, policy, owner, zone(country), zone(country));
+                        """, Integer.class, policy, owner);
                 if (count == null || count == 0) throw conflict("Policy is unavailable.");
             }
             String key = id == null ? id() : id;
@@ -307,6 +313,12 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
                         listed_quantity=?,max_guests=?,nightly_amount=?,currency=?,policy_id=? WHERE room_id=? AND NOT archived
                         """, input.name(), input.roomType(), input.description(), input.sharedOnPartnerSites(),
                         input.listedQuantity(), input.maxGuests(), input.nightlyPrice(), currency, policy, id));
+            }
+            if (id == null || !java.util.Objects.equals(previous, policy)) {
+                db(country).update("""
+                        INSERT INTO room_policy_history(room_id,policy_id,city_code)
+                        SELECT ?,?,city_code FROM property_branch WHERE branch_id=?
+                        """, key, policy, branch);
             }
             db(country).update("DELETE FROM room_amenity WHERE room_id=?", key);
             for (String amenity : input.amenities().stream().distinct().toList()) {
@@ -343,7 +355,7 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
         return new Policy(rs.getString("policy_id"), rs.getString("package_name"), rs.getString("description"),
                 rs.getBigDecimal("percentage"), rs.getObject("starts_on", LocalDate.class),
                 rs.getObject("ends_on", LocalDate.class), rs.getBoolean("active"),
-                rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("ended_at") == null ? null : rs.getTimestamp("ended_at").toInstant());
+                rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("ended_at") == null ? null : rs.getTimestamp("ended_at").toInstant(), rs.getLong("revision"));
     }
 
     @Override
@@ -359,13 +371,76 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             } else {
                 changed(db(country).update("""
                         UPDATE discount_policy SET package_name=?,description=?,percentage=?,starts_on=?,ends_on=?,active=?,
-                        ended_at=CASE WHEN ? THEN NULL ELSE COALESCE(ended_at,now()) END
-                        WHERE policy_id=? AND provider_id=?
+                        ended_at=CASE WHEN ? THEN NULL ELSE COALESCE(ended_at,clock_timestamp()) END,
+                        revision=revision+1
+                        WHERE policy_id=? AND provider_id=? AND active
                         """, input.packageName(), input.description(), input.discountPercentage(), input.startsOn(),
                         input.endsOn(), input.active(), input.active(), id, owner));
             }
+            db(country).update("""
+                    INSERT INTO discount_policy_revision(policy_id,revision,provider_id,package_name,description,percentage,starts_on,ends_on,active,effective_at)
+                    SELECT policy_id,revision,provider_id,package_name,description,percentage,starts_on,ends_on,active,clock_timestamp()
+                    FROM discount_policy WHERE policy_id=? ON CONFLICT DO NOTHING
+                    """, key);
             return db(country).queryForObject("SELECT * FROM discount_policy WHERE policy_id=?",
                     (rs, row) -> policy(rs), key);
+        });
+    }
+
+    @Override
+    public java.util.Optional<RoomPolicy> roomPolicy(String country, String roomId, java.time.Instant at) {
+        return shards.get(country).transaction().execute(status -> {
+            db(country).queryForList("""
+                    SELECT p.provider_id FROM property_provider p JOIN property_branch b ON b.provider_id=p.provider_id
+                    JOIN property_room r ON r.branch_id=b.branch_id WHERE r.room_id=? FOR SHARE OF p
+                    """, String.class, roomId);
+            return db(country).query("""
+                SELECT r.room_id,COALESCE(h.city_code,b.city_code) city_code,p.provider_id,h.policy_id,d.revision,d.package_name,
+                       d.percentage,d.starts_on,d.ends_on,d.active,r.nightly_amount,r.currency
+                FROM property_room r
+                JOIN property_branch b ON b.branch_id=r.branch_id
+                JOIN property_provider p ON p.provider_id=b.provider_id
+                LEFT JOIN LATERAL (
+                    SELECT policy_id,city_code FROM room_policy_history WHERE room_id=r.room_id AND effective_at<=?
+                    ORDER BY effective_at DESC,history_id DESC LIMIT 1
+                ) h ON true
+                LEFT JOIN LATERAL (
+                    SELECT * FROM discount_policy_revision WHERE policy_id=h.policy_id AND effective_at<=?
+                    ORDER BY revision DESC LIMIT 1
+                ) d ON true
+                WHERE r.room_id=? AND NOT r.archived AND NOT b.archived AND NOT p.archived
+                """, (rs, row) -> new RoomPolicy(rs.getString("room_id"), rs.getString("provider_id"),
+                rs.getString("city_code"), rs.getString("policy_id"), (Long) rs.getObject("revision"),
+                rs.getString("package_name"), rs.getBigDecimal("percentage"),
+                rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class),
+                rs.getBoolean("active"), null, rs.getBigDecimal("nightly_amount"), rs.getString("currency")), java.sql.Timestamp.from(at), java.sql.Timestamp.from(at), roomId)
+                .stream().findFirst();
+        });
+    }
+
+    @Override
+    public java.util.Optional<HistoricalPolicy> historicalPolicy(String country, String roomId, java.time.Instant at) {
+        return shards.get(country).transaction().execute(status -> {
+            db(country).queryForList("""
+                    SELECT p.provider_id FROM property_provider p JOIN discount_policy d ON d.provider_id=p.provider_id
+                    JOIN room_policy_history h ON h.policy_id=d.policy_id WHERE h.room_id=? FOR SHARE OF p
+                    """, String.class, roomId);
+            return db(country).query("""
+                    SELECT h.city_code,d.policy_id,d.revision,d.provider_id,d.percentage,d.starts_on,d.ends_on,d.active
+                    FROM (
+                        SELECT * FROM room_policy_history WHERE room_id=? AND effective_at<=?
+                        ORDER BY effective_at DESC,history_id DESC LIMIT 1
+                    ) h
+                    JOIN LATERAL (
+                        SELECT * FROM discount_policy_revision WHERE policy_id=h.policy_id AND effective_at<=?
+                        ORDER BY revision DESC LIMIT 1
+                    ) d ON true
+                    WHERE NOT EXISTS (SELECT 1 FROM property_room_archive a WHERE a.room_id=? AND a.archived_at<=?)
+                    """, (rs, row) -> new HistoricalPolicy(rs.getString("policy_id"), rs.getLong("revision"),
+                    rs.getString("provider_id"), rs.getString("city_code"), rs.getBigDecimal("percentage"),
+                    rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class),
+                    rs.getBoolean("active"), null), roomId, java.sql.Timestamp.from(at), java.sql.Timestamp.from(at),
+                    roomId, java.sql.Timestamp.from(at)).stream().findFirst();
         });
     }
 

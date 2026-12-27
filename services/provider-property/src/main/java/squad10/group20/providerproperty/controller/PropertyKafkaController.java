@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
@@ -36,24 +37,35 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.search-request}")
     public void search(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, searchReply);
-        SearchRequest request;
+        SearchRequest request = null;
         String mode = null;
         try {
             var body = json.readTree(record.value());
-            mode = SearchRequest.recognizedMode(body.path("matchMode").asString());
-            request = json.treeToValue(body, SearchRequest.class);
-            if (request == null) throw new IllegalArgumentException("Empty request");
+            var requestedMode = body == null ? null : body.get("matchMode");
+            if (requestedMode != null && requestedMode.isString()
+                    && ("EXACT".equals(requestedMode.asText()) || "FULL_TEXT_V1".equals(requestedMode.asText()))) {
+                mode = requestedMode.asText();
+            }
+            request = json.readValue(record.value(), SearchRequest.class);
         } catch (RuntimeException exception) {
-            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
-                    new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
-            return;
+            // Keep a readable mode even if another request field cannot be decoded.
         }
-        if (!service.bindRequest("search", headers.idempotencyKey(), record.value())) {
-            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
-                    new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.")));
-            return;
+        SearchReply reply;
+        try {
+            if (record.value() != null && !service.bindRequest("search", headers.idempotencyKey(), record.value())) {
+                reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
+                        new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused."));
+            } else if (request == null) {
+                reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
+                        new Error("ERR_INVALID_REQUEST", "Invalid search request."));
+            } else {
+                reply = service.search(request);
+            }
+        } catch (DataAccessException exception) {
+            reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
+                    new Error("ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable."));
         }
-        send(record, headers, service.search(request));
+        send(record, headers, reply);
     }
 
     @KafkaListener(topics = "${property.kafka.rooms-request}")

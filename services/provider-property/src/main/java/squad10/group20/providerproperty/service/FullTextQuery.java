@@ -9,12 +9,16 @@ record FullTextQuery(List<String> phrases, boolean punctuationOnly) {
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+(?:-[\\p{L}\\p{M}\\p{N}]+)*");
     private static final Map<String,String> DICTIONARY = Map.of(
             "free wi-fi","wifi","free wifi","wifi","wi-fi","wifi","wifi","wifi",
-            "single bed","twin","single twin bed","twin","twin","twin",
-            "tokyo lotus","tokyo lotus","cedar suite","cedar suite","maple view","maple view");
+            "single bed","twin","single twin bed","twin","twin","twin");
 
-    static FullTextQuery parse(String raw) {
+    static FullTextQuery parse(String raw, List<Listing> listings) {
         List<String> words = words(raw == null ? "" : raw);
-        return new FullTextQuery(List.copyOf(phrases(words)),raw!=null && !raw.matches("(?U)\\s*") && words.isEmpty());
+        var names = new HashSet<String>();
+        for (var room : listings) {
+            addPhrase(names,room.providerName());
+            addPhrase(names,room.roomName());
+        }
+        return new FullTextQuery(List.copyOf(phrases(words,names)),raw!=null && !raw.matches("(?U)\\s*") && words.isEmpty());
     }
 
     private static List<String> words(String text) {
@@ -22,12 +26,17 @@ record FullTextQuery(List<String> phrases, boolean punctuationOnly) {
                         .replace("wi‑fi","wi-fi")).results().map(match -> match.group()).toList();
     }
 
-    private static Set<String> phrases(List<String> words) {
+    private static void addPhrase(Set<String> names, String value) {
+        var tokens = words(value);
+        if (!tokens.isEmpty()) names.add(String.join(" ",tokens));
+    }
+
+    private static Set<String> phrases(List<String> words, Set<String> names) {
         Set<String> phrases = new LinkedHashSet<>();
         for (int start=0; start<words.size();) {
-            int end = Math.min(words.size(),start+3);
+            int end = words.size();
             String phrase = String.join(" ",words.subList(start,end));
-            while (end>start+1 && !DICTIONARY.containsKey(phrase)) {
+            while (end>start+1 && !DICTIONARY.containsKey(phrase) && !names.contains(phrase)) {
                 end--;
                 phrase = String.join(" ",words.subList(start,end));
             }
@@ -51,6 +60,7 @@ record FullTextQuery(List<String> phrases, boolean punctuationOnly) {
     private static void addName(Set<String> facts, String name) {
         var words = words(name);
         facts.addAll(words);
-        facts.addAll(phrases(words));
+        facts.addAll(phrases(words,Set.of()));
+        if (!words.isEmpty()) facts.add(String.join(" ",words));
     }
 }

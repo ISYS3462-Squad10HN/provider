@@ -23,7 +23,7 @@ public class Reservations {
     public record Stay(String providerId, String roomId, LocalDate checkIn, LocalDate checkOut, int quantity) {}
     public record Offer(String country, String branchId, String branchName, String roomName, String providerName,
             String photo, int maxGuests, int available, BigDecimal nightlyPrice, String discountId,
-            String discountName, BigDecimal discountPercentage) {}
+            String discountName, BigDecimal discountPercentage, Long discountRevision) {}
     public record Terms(Stay stay, int adults, int children, String membershipTier, Instant membershipValidUntil) {}
     public record Quote(String quoteId, Terms terms, Offer offer, long amountMinor, long discountAmountMinor,
                         String discountId, Instant expiresAt, Instant issuedAt) {}
@@ -152,8 +152,7 @@ public class Reservations {
             if (offer.discountId() != null && terms.membershipValidUntil() != null
                     && terms.membershipValidUntil().isAfter(issued)) {
                 discountId = offer.discountId();
-                discount = BigDecimal.valueOf(subtotal).multiply(offer.discountPercentage()).movePointLeft(2)
-                        .setScale(0,RoundingMode.HALF_UP).longValueExact();
+                discount = squad10.group20.booking.service.Discounts.amount(subtotal,offer.discountPercentage());
             }
             Instant expires = issued.plusSeconds(600);
             if (discountId != null && terms.membershipValidUntil().isBefore(expires)) expires = terms.membershipValidUntil();
