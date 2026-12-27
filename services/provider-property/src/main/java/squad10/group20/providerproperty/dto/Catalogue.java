@@ -33,18 +33,7 @@ public final class Catalogue {
             @NotNull @DecimalMin(value="0", inclusive=false) @DecimalMax("100") @Digits(integer=3, fraction=4)
             BigDecimal discountPercentage, LocalDate startsOn, LocalDate endsOn, @NotNull Boolean active) {}
     public record Policy(String policyId, String packageName, String description, BigDecimal discountPercentage,
-            LocalDate startsOn, LocalDate endsOn, boolean active, Instant createdAt, Instant endedAt, long revision) {}
-
-    public record DiscountEvidence(String country, String roomId, String providerId, String policyId, Long revision,
-            BigDecimal percentage, String timeZone, String membershipTier, Instant membershipValidUntil, Instant sentAt,
-            Long subtotalMinor, Long discountMinor, Long totalMinor) {}
-
-    public record HistoricalPolicy(String policyId, long revision, String providerId, String cityCode,
-            BigDecimal percentage, LocalDate startsOn, LocalDate endsOn, boolean active, String timeZone) {}
-
-    public record RoomPolicy(String roomId, String providerId, String cityCode, String policyId,
-            Long revision, String packageName, BigDecimal percentage, LocalDate startsOn, LocalDate endsOn,
-            boolean active, String timeZone, BigDecimal nightlyPrice, String currency) {}
+            LocalDate startsOn, LocalDate endsOn, boolean active, Instant createdAt, Instant endedAt) {}
 
     public record ArchivedRoom(String roomId, String name, String branchId, String branchName,
             int listedQuantity, String coverPhoto, Instant archivedAt) {}

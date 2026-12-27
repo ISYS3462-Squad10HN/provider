@@ -1,15 +1,3 @@
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT FROM information_schema.columns
-        WHERE table_schema=current_schema() AND table_name='booking_outbox' AND column_name='booking_id'
-    ) THEN
-        ALTER TABLE booking_outbox RENAME TO booking_draft_outbox;
-        ALTER TABLE booking_draft_outbox RENAME CONSTRAINT booking_outbox_pkey TO booking_draft_outbox_pkey;
-    END IF;
-END;
-$$;;
-
 CREATE TABLE IF NOT EXISTS booking_room (
     provider_id text NOT NULL,
     room_id text NOT NULL,
@@ -89,17 +77,4 @@ CREATE TABLE IF NOT EXISTS booking_payment_action (
     revision bigint NOT NULL DEFAULT 0,
     payload jsonb,
     FOREIGN KEY(origin,order_id) REFERENCES reservation_order(origin,order_id)
-);;
-
-CREATE TABLE IF NOT EXISTS booking_draft (
-    booking_id varchar(64) PRIMARY KEY,
-    customer_id varchar(128) NOT NULL,
-    order_id varchar(64) NOT NULL,
-    payload text NOT NULL,
-    UNIQUE(customer_id, order_id)
-);;
-CREATE TABLE IF NOT EXISTS booking_draft_outbox (
-    booking_id varchar(64) PRIMARY KEY REFERENCES booking_draft(booking_id),
-    payload text NOT NULL,
-    published boolean NOT NULL DEFAULT false
 );;

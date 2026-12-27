@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import squad10.group20.providerproperty.service.CatalogueException;
 
-@RestControllerAdvice(assignableTypes={CatalogueController.class, CatalogueMediaController.class, RoomSearchController.class, PortalCatalogueController.class, BookingInventoryController.class, InternalPolicyController.class})
+@RestControllerAdvice(assignableTypes={CatalogueController.class, CatalogueMediaController.class, RoomSearchController.class, PortalCatalogueController.class, BookingInventoryController.class})
 public class CatalogueErrors {
     public record FieldError(String field, String message) {}
     public record Error(String message, List<FieldError> errors) {

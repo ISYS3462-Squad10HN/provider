@@ -22,7 +22,7 @@ public class BookingInventoryController {
     public record Stay(String providerId, String roomId, LocalDate checkIn, LocalDate checkOut, int quantity) {}
     public record Offer(String country, String branchId, String branchName, String roomName, String providerName,
             String photo, int maxGuests, int available, BigDecimal nightlyPrice, String discountId,
-            String discountName, BigDecimal discountPercentage, Long discountRevision) {}
+            String discountName, BigDecimal discountPercentage) {}
     public record Hold(String allocationId, String country, Stay stay) {}
     public record Release(String allocationId, String country) {}
 
@@ -70,7 +70,7 @@ public class BookingInventoryController {
                     room.photos().isEmpty() ? null : room.photos().getFirst().url(), room.maxGuests(),
                     room.availableQuantity(), prices.convert(room.price(), room.currency()),
                     policy == null ? null : policy.policyId(), policy == null ? null : policy.packageName(),
-                    policy == null ? null : policy.discountPercentage(), policy == null ? null : policy.revision());
+                    policy == null ? null : policy.discountPercentage());
         }
         if (offer == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Room is not listed.");
         return offer;

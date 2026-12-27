@@ -25,39 +25,11 @@ public class CatalogueServiceImpl implements CatalogueService {
     }
 
     private void country(String country) {
-        if (country == null || !Set.of("JP", "KR").contains(country)) throw invalid("Unsupported country.");
+        if (!Set.of("JP", "KR").contains(country)) throw invalid("Unsupported country.");
     }
 
     private CatalogueException invalid(String message) { return new CatalogueException(CatalogueException.Kind.INVALID, message); }
     private CatalogueException missing() { return new CatalogueException(CatalogueException.Kind.MISSING, "Catalogue item not found."); }
-
-    public boolean verifyDiscount(DiscountEvidence evidence) {
-        if (evidence == null || evidence.sentAt() == null || evidence.sentAt().isAfter(java.time.Instant.now()))
-            throw invalid("Invalid discount evidence.");
-        HistoricalPolicy policy = historicalPolicy(evidence.country(), evidence.roomId(), evidence.sentAt());
-        return PolicyVerification.matches(policy, evidence);
-    }
-
-    public HistoricalPolicy historicalPolicy(String country, String roomId, java.time.Instant at) {
-        country(country);
-        if (roomId == null || roomId.isBlank() || roomId.length() > 64 || at == null || at.isAfter(java.time.Instant.now()))
-            throw invalid("Invalid historical policy lookup.");
-        HistoricalPolicy p = catalogue.historicalPolicy(country, roomId, at).orElseThrow(this::missing);
-        String zone = property.market(country, p.cityCode()).orElseThrow(this::missing).timeZone();
-        return new HistoricalPolicy(p.policyId(), p.revision(), p.providerId(), p.cityCode(), p.percentage(),
-                p.startsOn(), p.endsOn(), p.active(), zone);
-    }
-
-    public RoomPolicy roomPolicy(String country, String roomId, java.time.Instant at) {
-        country(country);
-        if (roomId == null || roomId.isBlank() || roomId.length() > 64 || at == null || at.isAfter(java.time.Instant.now()))
-            throw invalid("Invalid room policy lookup.");
-        RoomPolicy p = catalogue.roomPolicy(country, roomId, at).orElseThrow(this::missing);
-        String zone = property.market(country, p.cityCode()).orElseThrow(this::missing).timeZone();
-        java.time.ZoneId.of(zone);
-        return new RoomPolicy(p.roomId(), p.providerId(), p.cityCode(), p.policyId(), p.revision(),
-                p.packageName(), p.percentage(), p.startsOn(), p.endsOn(), p.active(), zone, p.nightlyPrice(), p.currency());
-    }
 
     public ProviderView saveProvider(String country, Provider owner, ProviderInput input) {
         country(country);
