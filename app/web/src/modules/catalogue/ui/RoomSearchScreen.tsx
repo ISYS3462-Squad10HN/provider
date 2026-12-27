@@ -16,6 +16,7 @@ import {
 } from '@/shared/ui'
 import { useRoomSearch, useSearchCities, useToday } from '../hooks/useRoomSearch'
 import { RoomSearchForm } from './RoomSearchForm'
+import { usePartnerRatings } from '../hooks/useRoomSearch'
 import styles from './RoomSearchScreen.module.css'
 import { draftFromParams, draftToParams, filterCount, toQuery } from './searchRules'
 import { SearchResultCard } from './SearchResultCard'
@@ -89,6 +90,8 @@ function Results({ query, ranked }: { query: Query; ranked: boolean }) {
   const ownId = useSessionStore((s) => s.provider?.id)
   const location = useLocation()
   const items = useMemo(() => search.data?.pages.flatMap((page) => page.items) ?? [], [search.data])
+  const ratings = usePartnerRatings((search.data?.pages ?? []).map(page =>
+    page.items.filter(item => item.rating === undefined).map(item => item.providerId)))
   const partial = search.data?.pages.some((page) => page.partial) ?? false
   useKeepScroll(location.key, items.length > 0)
 
@@ -179,7 +182,7 @@ function Results({ query, ranked }: { query: Query; ranked: boolean }) {
             {items.map((item) => (
               <li key={`${item.providerId}-${item.city}`}>
                 <SearchResultCard
-                  result={item}
+                  result={item.rating === undefined ? { ...item, rating: ratings[item.providerId] } : item}
                   isYou={item.providerId === ownId}
                   to={`/room-search/providers/${encodeURIComponent(item.providerId)}${sharedPath}`}
                 />

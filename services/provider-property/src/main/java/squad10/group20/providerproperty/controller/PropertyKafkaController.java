@@ -36,18 +36,21 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.search-request}")
     public void search(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, searchReply);
-        if (!service.bindRequest("search", headers.idempotencyKey(), record.value())) {
-            send(record, headers, new SearchReply(null, "FAILURE", java.util.List.of(), null, false,
-                    new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.")));
-            return;
-        }
         SearchRequest request;
+        String mode = null;
         try {
-            request = json.readValue(record.value(), SearchRequest.class);
+            var body = json.readTree(record.value());
+            mode = SearchRequest.recognizedMode(body.path("matchMode").asString());
+            request = json.treeToValue(body, SearchRequest.class);
             if (request == null) throw new IllegalArgumentException("Empty request");
         } catch (RuntimeException exception) {
-            send(record, headers, new SearchReply(null, "FAILURE", java.util.List.of(), null, false,
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
                     new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
+            return;
+        }
+        if (!service.bindRequest("search", headers.idempotencyKey(), record.value())) {
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
+                    new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.")));
             return;
         }
         send(record, headers, service.search(request));

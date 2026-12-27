@@ -6,6 +6,7 @@ import squad10.group20.providerproperty.config.ProviderAccess.Provider;
 import squad10.group20.providerproperty.dto.Catalogue.*;
 
 public interface CatalogueRepository {
+    <T> T withOwnerLock(String country, String owner, java.util.function.Supplier<T> work);
     ProviderView saveProvider(String country, Provider owner, ProviderInput input);
     void syncProvider(String country, Provider owner);
     List<ArchivedRoom> archivedRooms(String country, String owner);

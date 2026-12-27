@@ -16,7 +16,10 @@ public class CatalogueServiceImpl implements CatalogueService {
     private final CatalogueRepository catalogue;
     private final PropertyRepository property;
 
-    public CatalogueServiceImpl(CatalogueRepository catalogue, PropertyRepository property) {
+    private final BookingRoomGuard booking;
+
+    public CatalogueServiceImpl(CatalogueRepository catalogue, PropertyRepository property, BookingRoomGuard booking) {
+        this.booking = booking;
         this.catalogue = catalogue;
         this.property = property;
     }
@@ -64,7 +67,15 @@ public class CatalogueServiceImpl implements CatalogueService {
 
     public void archiveBranch(String country, String owner, String id) {
         country(country);
-        catalogue.archiveBranch(country, owner, id);
+        var rooms = catalogue.rooms(country, owner, id).stream().map(Room::roomId).toList();
+        booking.close(owner, rooms);
+        catalogue.withOwnerLock(country, owner, () -> {
+            var liveRooms = catalogue.rooms(country, owner, id).stream().map(Room::roomId).collect(java.util.stream.Collectors.toSet());
+            if (!liveRooms.equals(java.util.Set.copyOf(rooms)))
+                throw new CatalogueException(CatalogueException.Kind.CONFLICT,"Branch rooms changed. Retry the archive.");
+            catalogue.archiveBranch(country, owner, id);
+            return null;
+        });
     }
 
     public List<Room> rooms(String country, String owner, String branchId) {
@@ -112,6 +123,8 @@ public class CatalogueServiceImpl implements CatalogueService {
 
     public void archiveRoom(String country, String owner, String id) {
         country(country);
+        catalogue.room(country, owner, id);
+        booking.close(owner, List.of(id));
         catalogue.archiveRoom(country, owner, id);
     }
 
@@ -151,6 +164,24 @@ public class CatalogueServiceImpl implements CatalogueService {
     public void removeImage(String country, String owner, String roomId, String imageId) {
         country(country);
         catalogue.removeImage(country, owner, roomId, imageId);
+    }
+
+    public Room savePortalRoom(String country, String owner, String branchId, String roomId, RoomInput input,
+            List<ImageOrder> photos) {
+        return catalogue.withOwnerLock(country, owner, () -> {
+            var saved = saveRoom(country, owner, branchId, roomId, input);
+            if (photos == null) return saved;
+            var keep = photos.stream().map(ImageOrder::imageId).collect(java.util.stream.Collectors.toSet());
+            for (var existing : saved.images())
+                if (!keep.contains(existing.imageId())) removeImage(country, owner, roomId, existing.imageId());
+            orderImages(country, owner, roomId, photos);
+            return room(country, owner, roomId);
+        });
+    }
+
+    public List<Image> addPortalImages(String country, String owner, String roomId, List<ImageUpload> uploads) {
+        return catalogue.withOwnerLock(country, owner, () -> uploads.stream()
+                .map(image -> addImage(country, owner, roomId, image)).toList());
     }
 
     public Media media(String country, String imageId) {

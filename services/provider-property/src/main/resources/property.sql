@@ -96,3 +96,16 @@ SELECT room_id,to_jsonb(r) FROM property_room r WHERE archived ON CONFLICT DO NO
 DELETE FROM property_room WHERE archived;
 ALTER TABLE room_image ALTER COLUMN image_url DROP NOT NULL;
 UPDATE room_image SET image_url=NULL WHERE content IS NOT NULL AND image_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS room_allocation (
+    allocation_id text PRIMARY KEY,
+    provider_id varchar(64) NOT NULL,
+    room_id varchar(64) NOT NULL REFERENCES property_room_identity(room_id),
+    check_in date NOT NULL,
+    check_out date NOT NULL CHECK(check_out > check_in),
+    quantity integer NOT NULL CHECK(quantity > 0),
+    released boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS room_allocation_active ON room_allocation(room_id,check_in,check_out) WHERE NOT released;
+
+CREATE TABLE IF NOT EXISTS room_allocation_release (allocation_id text PRIMARY KEY);

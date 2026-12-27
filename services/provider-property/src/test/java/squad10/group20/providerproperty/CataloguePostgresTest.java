@@ -19,6 +19,8 @@ import squad10.group20.providerproperty.repository.JdbcCatalogueRepository;
 import squad10.group20.providerproperty.repository.JdbcPropertyRepository;
 import squad10.group20.providerproperty.service.CatalogueException;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @EnabledIfEnvironmentVariable(named="PROPERTY_TEST_JDBC_URL", matches=".+")
 class CataloguePostgresTest {
@@ -52,6 +54,40 @@ class CataloguePostgresTest {
     private RoomInput input(String policy, int quantity) {
         return new RoomInput("Double", "DOUBLE_BED", null, false, quantity, 2,
                 new BigDecimal("12000"), "JPY", List.of("FREE_WIFI"), policy);
+    }
+
+    @Test void portalRoomIsSearchableOnlyInItsMarketAndForAnEligibleStay() throws Exception {
+        var services = new squad10.group20.providerproperty.service.CatalogueServiceImpl(catalogue, property,
+                org.mockito.Mockito.mock(squad10.group20.providerproperty.service.BookingRoomGuard.class));
+        var search = new squad10.group20.providerproperty.service.PropertyServiceImpl(property,
+                new squad10.group20.providerproperty.service.UsdPrices(new BigDecimal("150"), new BigDecimal("1350")));
+        db.update("INSERT INTO market VALUES ('JP','JP-TYO','Tokyo','Asia/Tokyo') ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO market VALUES ('KR','KR-SEL','Seoul','Asia/Seoul') ON CONFLICT DO NOTHING");
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var portal = new squad10.group20.providerproperty.controller.PortalCatalogueController(services, factory.getValidator());
+            var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(portal,
+                    new squad10.group20.providerproperty.controller.RoomSearchController(search, services)).build();
+            String branch = mvc.perform(post("/api/branches").requestAttr("catalogueProvider", owner)
+                    .contentType("application/json").content("""
+                    {"name":"Tokyo test","address":"Street","cityId":"JP-TYO","countryCode":"JP"}
+                    """)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            var json = new tools.jackson.databind.ObjectMapper();
+            String id = json.readTree(branch).get("id").asString();
+            mvc.perform(post("/api/branches/{id}/rooms", id).requestAttr("catalogueProvider", owner)
+                    .contentType("application/json").content("""
+                    {"name":"Observatory","description":"Moonlight","type":"DOUBLE_BED","count":3,
+                    "maxGuests":2,"nightlyPrice":12000,"amenities":["FREE_WIFI"],"onPartnerSites":false}
+                    """)).andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("Observatory"));
+            var stay = java.time.LocalDate.now().plusDays(1);
+            for (String city : List.of("JP-TYO","KR-SEL")) {
+                var response = mvc.perform(get("/api/search/rooms").param("country",city.substring(0,2))
+                        .param("city",city).param("checkIn",stay.toString()).param("checkOut",stay.plusDays(1).toString())
+                        .param("adults","2").param("children","0").param("rooms","1").param("q","MOONLIGHT"))
+                        .andExpect(status().isOk());
+                if (city.equals("JP-TYO")) response.andExpect(jsonPath("$.items[0].fromPrice").value(80));
+                else response.andExpect(jsonPath("$.items").isEmpty());
+            }
+        }
     }
 
     @Test void firstBranchUsesCategoryFromAccount() {

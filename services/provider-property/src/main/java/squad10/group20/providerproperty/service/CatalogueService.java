@@ -7,6 +7,8 @@ import squad10.group20.providerproperty.dto.Catalogue.*;
 import squad10.group20.providerproperty.dto.PropertyMessages.Market;
 
 public interface CatalogueService {
+    Room savePortalRoom(String country, String owner, String branchId, String roomId, RoomInput input, List<ImageOrder> photos);
+    List<Image> addPortalImages(String country, String owner, String roomId, List<ImageUpload> uploads);
     ProviderView saveProvider(String country, Provider owner, ProviderInput input);
     String syncProvider(String country, Provider owner);
     List<ArchivedRoom> archivedRooms(String country, String owner);

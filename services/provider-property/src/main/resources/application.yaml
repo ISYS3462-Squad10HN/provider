@@ -22,6 +22,7 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       properties:
         allow.auto.create.topics: false
+        max.block.ms: 2000
         acks: all
         enable.idempotence: true
     listener:

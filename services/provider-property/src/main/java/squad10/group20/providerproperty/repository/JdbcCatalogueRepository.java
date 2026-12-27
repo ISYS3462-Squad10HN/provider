@@ -54,6 +54,43 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
         });
     }
 
+    @Override
+    public <T> T withOwnerLock(String country, String owner, Supplier<T> work) {
+        return write(country, owner, false, work);
+    }
+
+    public boolean holdInventory(String country, String id, String provider, String room, LocalDate in, LocalDate out,
+            int quantity, Supplier<Boolean> available) {
+        lockAllocation(country,id);
+        if (Boolean.TRUE.equals(db(country).queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM room_allocation_release WHERE allocation_id=?)",Boolean.class,id)))
+            return false;
+        var prior = db(country).queryForList("""
+                SELECT NOT released AND provider_id=? AND room_id=? AND check_in=? AND check_out=? AND quantity=?
+                FROM room_allocation WHERE allocation_id=?
+                """, Boolean.class, provider, room, in, out, quantity, id);
+        if (!prior.isEmpty()) return prior.getFirst();
+        if (!available.get()) return false;
+        db(country).update("""
+                INSERT INTO room_allocation(allocation_id,provider_id,room_id,check_in,check_out,quantity)
+                VALUES (?,?,?,?,?,?)
+                """,id,provider,room,in,out,quantity);
+        return true;
+    }
+
+    public void releaseInventory(String country, String id) {
+        shards.get(country).transaction().executeWithoutResult(status -> {
+            lockAllocation(country,id);
+            db(country).update("INSERT INTO room_allocation_release VALUES (?) ON CONFLICT DO NOTHING",id);
+            db(country).update("UPDATE room_allocation SET released=true WHERE allocation_id=?",id);
+        });
+    }
+
+    private void lockAllocation(String country,String id) {
+        db(country).query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",
+                (org.springframework.jdbc.core.RowCallbackHandler) ignored -> {},id);
+    }
+
     private static String id() {
         long time = System.currentTimeMillis() & 0xffffffffffffL;
         long high = (time << 16) | 0x7000L | (RANDOM.nextInt(4096));
@@ -212,6 +249,11 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             if (days.stream().anyMatch(d -> d.availableQuantity() > capacity))
                 throw conflict("Availability exceeds the listed quantity.");
             for (InventoryDay day : days) {
+                Long reserved = db(country).queryForObject("""
+                        SELECT coalesce(sum(quantity),0) FROM room_allocation
+                        WHERE room_id=? AND NOT released AND check_in<=? AND check_out>?
+                        """,Long.class,roomId,day.date(),day.date());
+                if (day.availableQuantity()<reserved) throw conflict("Availability is below reserved quantity.");
                 db(country).update("""
                         INSERT INTO room_inventory_day(room_id,stay_date,available_quantity) VALUES (?,?,?)
                         ON CONFLICT (room_id,stay_date) DO UPDATE SET available_quantity=EXCLUDED.available_quantity
@@ -252,6 +294,14 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
                         SELECT count(*) FROM room_inventory_day WHERE room_id=? AND available_quantity>? AND stay_date >= ?
                         """, Integer.class, id, input.listedQuantity(), java.time.LocalDate.now(java.time.ZoneId.of(zone(country))));
                 if (excess != null && excess > 0) throw conflict("Update daily availability before reducing quantity.");
+                Long reserved = db(country).queryForObject("""
+                        SELECT coalesce(max(reserved),0) FROM (
+                            SELECT sum(quantity) AS reserved FROM room_allocation
+                            CROSS JOIN LATERAL generate_series(greatest(check_in,?::date),check_out-1,interval '1 day') AS n(day)
+                            WHERE room_id=? AND NOT released GROUP BY n.day
+                        ) active
+                        """,Long.class,LocalDate.now(java.time.ZoneId.of(zone(country))),id);
+                if (input.listedQuantity()<reserved) throw conflict("Room quantity is below existing reservations.");
                 changed(db(country).update("""
                         UPDATE property_room SET room_name=?,room_type=?,description=?,shared_on_partner_sites=?,
                         listed_quantity=?,max_guests=?,nightly_amount=?,currency=?,policy_id=? WHERE room_id=? AND NOT archived

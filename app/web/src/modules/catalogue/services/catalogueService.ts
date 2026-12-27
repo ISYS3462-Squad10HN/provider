@@ -157,7 +157,7 @@ export interface SearchResult {
   fromPrice: number
   currency: string
   /** Null until a customer has rated the provider. */
-  rating: RatingSummary | null
+  rating?: RatingSummary | null
 }
 
 export interface SearchPage extends Page<SearchResult> {
@@ -182,9 +182,9 @@ export interface ProviderRoom {
 
 /** The three criteria customers rate (PP-RATE), each out of 5. */
 export interface ProviderRatings extends RatingSummary {
-  service: number
-  friendliness: number
-  room: number
+  service: number | null
+  friendliness: number | null
+  room: number | null
 }
 
 export interface RatingComment {
@@ -202,8 +202,8 @@ export interface ProviderRooms {
   city: string
   countryCode: CountryCode
   rooms: ProviderRoom[]
-  ratings: ProviderRatings | null
-  comments: RatingComment[]
+  ratings?: ProviderRatings | null
+  comments?: RatingComment[]
 }
 
 /** The stay W-13 shows rooms for: W-12's dates and guests. */
@@ -243,6 +243,27 @@ export const catalogueService = {
 
   updateRoom: (branchId: string, roomId: string, update: RoomUpdate, asProvider?: string | null) =>
     httpClient.put<Room>(urls.branches.room(branchId, roomId), update, { asProvider }),
+
+  comments: (id: string, cursor: string | null) =>
+    httpClient.get<{ items: { comment?: string | null; createdAt: string }[]; nextCursor?: string | null }>(
+      urls.search.provider(id) + '/comments', { query: { cursor } },
+    ),
+
+  ratings: async (ids: string[]): Promise<Record<string, ProviderRatings | null>> => {
+    const rows = await httpClient.get<{
+      providerId: string
+      overallRating?: number | null
+      overallRatingCount: number
+      subcategories?: { category: string; averageScore?: number | null }[]
+    }[]>('/search/ratings', { query: { providerIds: ids.join(',') } })
+    return Object.fromEntries(rows.map(row => {
+      const score = (name: string) => row.subcategories?.find(c => c.category === name)?.averageScore ?? null
+      return [row.providerId, row.overallRating == null ? null : {
+        overall: row.overallRating, count: row.overallRatingCount, service: score('SERVICE'),
+        friendliness: score('FRIENDLINESS'), room: score('ROOM'),
+      }]
+    }))
+  },
 
   searchRooms: (query: RoomSearchQuery, cursor: string | null) =>
     httpClient.get<SearchPage>(urls.search.rooms, {

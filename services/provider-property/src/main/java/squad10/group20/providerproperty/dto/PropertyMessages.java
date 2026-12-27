@@ -15,7 +15,11 @@ public final class PropertyMessages {
     public record SearchRequest(String matchMode, String q, String city, String country, String cityCode,
             List<String> roomTypes, List<String> categories, List<String> amenities,
             LocalDate checkInDate, LocalDate checkOutDate, Integer roomQuantity,
-            Integer adults, Integer children, String cursor, Integer limit) {}
+            Integer adults, Integer children, String cursor, Integer limit) {
+        public static String recognizedMode(String mode) {
+            return "EXACT".equals(mode) || "FULL_TEXT_V1".equals(mode) ? mode : null;
+        }
+    }
 
     @JsonInclude(NON_NULL)
     public record SearchReply(String matchMode, String status, List<ProviderSummary> items,
@@ -51,8 +55,15 @@ public final class PropertyMessages {
 
     public record Market(String countryCode, String cityCode, String name, String timeZone) {}
 
+    public record Photo(String url, String description) {}
+    public record AvailableRoom(String id, String name, String type, List<String> amenities,
+            int freeCount, int totalCount, BigDecimal nightlyPrice, String currency, List<Photo> photos,
+            String branchAddress) {}
+    public record ProviderDetail(String providerId, String providerName, String category,
+            @JsonInclude(ALWAYS) String logoUrl, String city, String countryCode, List<AvailableRoom> rooms) {}
+
     public record Listing(String providerId, String providerName, String category, String logoUrl,
             String branchId, String address, String cityCode, String roomId, String roomName,
             String roomType, int listedQuantity, int availableQuantity, int maxGuests,
-            BigDecimal price, String currency, List<String> amenities, List<String> images, DiscountPolicy policy) {}
+            BigDecimal price, String currency, List<String> amenities, List<Photo> photos, DiscountPolicy policy) {}
 }

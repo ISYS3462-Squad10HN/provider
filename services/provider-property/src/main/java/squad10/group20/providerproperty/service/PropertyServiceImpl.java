@@ -41,24 +41,46 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     public SearchReply search(SearchRequest r) {
-        String mode = r != null && "EXACT".equals(r.matchMode()) ? "EXACT" : null;
+        String mode = r == null ? null : SearchRequest.recognizedMode(r.matchMode());
         if (!validSearch(r)) return failure(mode, "ERR_INVALID_REQUEST", "Invalid search criteria.");
         try {
             var market = repository.market(r.country(), r.cityCode());
             if (market.isEmpty()) return failure(mode, "ERR_INVALID_LOCATION", "Unknown or mismatched market.");
-            String scope = scope(r);
+            var full = "FULL_TEXT_V1".equals(mode) ? FullTextQuery.parse(r.q()) : null;
+            String scope = scope(r,full);
             String after = null;
             if (r.cursor() != null) {
                 after = decodeCursor(r.cursor(), scope);
                 if (after == null) return failure(mode, "ERR_INVALID_CURSOR", "Search cursor is invalid.");
             }
+            if (full!=null && full.punctuationOnly()) {
+                if (after!=null) return failure(mode,"ERR_INVALID_CURSOR","Search cursor is no longer valid.");
+                return new SearchReply(mode,"SUCCESS",List.of(),null,false,null);
+            }
+            String term = r.q() == null ? "" : r.q().trim();
+            Map<String, Integer> keywords = mode == null && !term.isEmpty()
+                    ? repository.keywordScores(r.country(), r.cityCode(), term) : Map.of();
             var grouped = new LinkedHashMap<String, List<Listing>>();
-            repository.listings(r.country(), r.cityCode(), null, null, r.checkInDate(), r.checkOutDate()).stream()
-                    .filter(l -> eligible(l, r))
-                    .filter(l -> matches(l, r))
-                    .sorted(Comparator.comparing((Listing l) -> lower(l.providerName())).thenComparing(Listing::providerId))
-                    .forEach(l -> grouped.computeIfAbsent(l.providerId(), ignored -> new ArrayList<>()).add(l));
+            var providerHits = new java.util.HashMap<String,Set<String>>();
+            var eligible = repository.listings(r.country(),r.cityCode(),null,null,r.checkInDate(),r.checkOutDate())
+                    .stream().filter(l -> eligible(l,r));
+            if (full==null) {
+                eligible.filter(l -> matches(l,r,keywords))
+                        .sorted(Comparator.comparingInt((Listing l) -> score(l,r,keywords)).reversed()
+                                .thenComparing(l -> lower(l.providerName())).thenComparing(Listing::providerId))
+                        .forEach(l -> grouped.computeIfAbsent(l.providerId(),ignored -> new ArrayList<>()).add(l));
+            } else {
+                eligible.filter(l -> explicitFilters(l,r)).forEach(l -> {
+                    var hits = full.phrases().isEmpty() ? Set.<String>of() : full.hits(l);
+                    if (full.phrases().isEmpty() || !hits.isEmpty()) {
+                        grouped.computeIfAbsent(l.providerId(),ignored -> new ArrayList<>()).add(l);
+                        providerHits.computeIfAbsent(l.providerId(),ignored -> new java.util.HashSet<>()).addAll(hits);
+                    }
+                });
+            }
             List<String> ids = new ArrayList<>(grouped.keySet());
+            if (full!=null) ids.sort(Comparator.<String>comparingInt(id -> providerHits.get(id).size()).reversed()
+                    .thenComparing(Comparator.naturalOrder()));
             int start = 0;
             if (after != null) {
                 int index = ids.indexOf(after);
@@ -107,18 +129,42 @@ public class PropertyServiceImpl implements PropertyService {
             List<Room> rooms = listings.stream().filter(l -> l.availableQuantity() >= quantity)
                     .sorted(Comparator.comparing(Listing::roomId))
                     .map(l -> new Room(l.roomId(), l.branchId(), l.address(), l.roomName(), l.roomType(),
-                            l.availableQuantity(), prices.convert(l.price(), l.currency()), l.amenities(), l.images(), l.policy())).toList();
+                            l.availableQuantity(), prices.convert(l.price(), l.currency()), l.amenities(), l.photos().stream().map(Photo::url).toList(), l.policy())).toList();
             return new RoomsReply("SUCCESS", r.providerId(), first.providerName(), first.category(), rooms, null);
         } catch (DataAccessException | IllegalArgumentException exception) {
             return roomsFailure(r.providerId(), "FAILURE", "ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
         }
     }
 
+    @Override
+    public ProviderDetail providerDetail(String providerId, String city, LocalDate checkIn, LocalDate checkOut,
+            int adults, int children, int rooms) {
+        long guests = (long) adults + children;
+        if (providerId.isBlank() || providerId.length() > 64 || !city.matches("[A-Z]{2}-[A-Z]{3}")
+                || checkIn == null || !validDates(checkIn, checkOut)
+                || adults < 1 || children < 0 || rooms < 1 || rooms > guests)
+            throw new CatalogueException(CatalogueException.Kind.INVALID, "Invalid provider room request.");
+        String country = city.substring(0, 2);
+        var market = repository.market(country, city).orElseThrow(() ->
+                new CatalogueException(CatalogueException.Kind.MISSING, "Unknown market."));
+        var listings = repository.listings(country, city, providerId, null, checkIn, checkOut);
+        if (listings.isEmpty())
+            throw new CatalogueException(CatalogueException.Kind.MISSING, "Provider has no listings in this city.");
+        var provider = listings.getFirst();
+        var available = listings.stream().filter(l -> fitsStay(l, rooms, guests))
+                .sorted(Comparator.comparing(Listing::roomId))
+                .map(l -> new AvailableRoom(l.roomId(), l.roomName(), l.roomType(), l.amenities(),
+                        l.availableQuantity(), l.listedQuantity(), prices.convert(l.price(), l.currency()),
+                        "USD", l.photos(), l.address())).toList();
+        return new ProviderDetail(provider.providerId(), provider.providerName(), provider.category(),
+                provider.logoUrl(), market.name(), country, available);
+    }
+
     private boolean validSearch(SearchRequest r) {
         return r != null && r.city() != null && r.city().length() <= 100 && r.country() != null
                 && r.country().matches("[A-Z]{2}") && r.cityCode() != null
                 && r.cityCode().matches("[A-Z]{2}-[A-Z]{3}")
-                && (r.matchMode() == null || r.matchMode().equals("EXACT"))
+                && (r.matchMode() == null || SearchRequest.recognizedMode(r.matchMode()) != null)
                 && (r.q() == null || r.q().length() <= 128)
                 && r.limit() != null && r.limit() >= 1 && r.limit() <= 50
                 && validList(r.roomTypes(), TYPES) && validList(r.categories(), CATEGORIES)
@@ -141,31 +187,45 @@ public class PropertyServiceImpl implements PropertyService {
     private boolean eligible(Listing l, SearchRequest r) {
         int quantity = r.roomQuantity() == null ? 1 : r.roomQuantity();
         long guests = (r.adults() == null ? 0L : r.adults()) + (r.children() == null ? 0L : r.children());
+        return fitsStay(l, quantity, guests);
+    }
+
+    private boolean fitsStay(Listing l, int quantity, long guests) {
         return l.availableQuantity() >= quantity && guests <= (long) l.maxGuests() * quantity;
     }
 
-    private boolean matches(Listing l, SearchRequest r) {
+    private boolean matches(Listing l, SearchRequest r, Map<String, Integer> keywords) {
         String q = lower(r.q() == null ? "" : r.q().trim());
-        boolean types = empty(r.roomTypes()) || r.roomTypes().contains(l.roomType());
-        boolean categories = empty(r.categories()) || r.categories().contains(l.category());
-        boolean amenities = empty(r.amenities()) || l.amenities().containsAll(r.amenities());
-        if ("EXACT".equals(r.matchMode())) {
-            return (q.isEmpty() || lower(l.providerName()).contains(q)) && types && categories && amenities;
-        }
+        if ("EXACT".equals(r.matchMode()))
+            return (q.isEmpty() || lower(l.providerName()).contains(q)) && explicitFilters(l,r);
         boolean noFilters = q.isEmpty() && empty(r.roomTypes()) && empty(r.categories()) && empty(r.amenities());
-        String text = lower(l.providerName() + " " + l.roomName() + " " + l.roomType() + " " + l.category()
-                + " " + String.join(" ", l.amenities())).replace('_', ' ');
-        boolean textMatch = !q.isEmpty() && java.util.Arrays.stream(q.split("\\s+")).anyMatch(text::contains);
-        return noFilters || textMatch || (!empty(r.roomTypes()) && types)
-                || (!empty(r.categories()) && categories)
-                || (!empty(r.amenities()) && r.amenities().stream().anyMatch(l.amenities()::contains));
+        return noFilters || score(l, r, keywords) > 0;
+    }
+
+    private boolean explicitFilters(Listing l,SearchRequest r) {
+        return (empty(r.roomTypes()) || r.roomTypes().contains(l.roomType()))
+                && (empty(r.categories()) || r.categories().contains(l.category()))
+                && (empty(r.amenities()) || l.amenities().containsAll(r.amenities()));
+    }
+
+    private int score(Listing l, SearchRequest r, Map<String, Integer> keywords) {
+        if ("EXACT".equals(r.matchMode())) return 0;
+        int score = keywords.getOrDefault(l.roomId(), 0);
+        if (!empty(r.roomTypes()) && r.roomTypes().contains(l.roomType())) score++;
+        if (!empty(r.categories()) && r.categories().contains(l.category())) score++;
+        if (!empty(r.amenities())) {
+            for (String amenity : r.amenities()) if (l.amenities().contains(amenity)) score++;
+        }
+        return score;
     }
 
     private boolean empty(List<?> list) { return list == null || list.isEmpty(); }
     private String lower(String value) { return value.toLowerCase(Locale.ROOT); }
 
-    private String scope(SearchRequest r) {
-        return hash(String.join("|", String.valueOf(r.matchMode()), lower(r.q() == null ? "" : r.q().trim()),
+    private String scope(SearchRequest r, FullTextQuery full) {
+        String term = full == null ? lower(r.q() == null ? "" : r.q().trim())
+                : full.punctuationOnly() ? "punctuation-only" : "phrases:" + String.join(",",full.phrases());
+        return hash(String.join("|", String.valueOf(r.matchMode()), term,
                 r.country(), r.cityCode(), sorted(r.roomTypes()), sorted(r.categories()), sorted(r.amenities()),
                 String.valueOf(r.checkInDate()), String.valueOf(r.checkOutDate()), String.valueOf(r.roomQuantity()),
                 String.valueOf(r.adults()), String.valueOf(r.children()), String.valueOf(r.limit())));
