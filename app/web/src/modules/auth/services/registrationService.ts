@@ -23,7 +23,7 @@ export interface RegistrationReceipt {
 
 // Only the development mock can expose a preview link.
 export const registrationDemoEnabled =
-  import.meta.env.DEV && import.meta.env.VITE_MOCK_API === 'true'
+  import.meta.env.DEV && import.meta.env.VITE_MOCK_API === 'true' && !import.meta.env.VITE_LIVE_API
 
 export const registrationService = {
   countries: () => httpClient.get<RegistrationCountry[]>(urls.auth.countries),

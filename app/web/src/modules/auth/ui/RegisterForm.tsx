@@ -2,8 +2,9 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { fieldErrors } from '@/shared/http/httpClient'
-import { Alert, Button, SelectField, TextField } from '@/shared/ui'
+import { Alert, Button, MailPicture, MessagePage, SelectField, TextField } from '@/shared/ui'
 import { registrationDemoEnabled, registrationService } from '../services/registrationService'
+import { PasswordRules } from './PasswordRules'
 import { RegistrationCard } from './RegistrationCard'
 import { callingCodes, passwordMeetsRules, toE164, validateEmail, validatePhone } from './rules'
 import styles from './RegisterForm.module.css'
@@ -13,27 +14,23 @@ const initialFields = {
   address: '',
   countryCode: '',
   email: '',
-  dialCode: '',
+  dialCountry: '',
   phoneNumber: '',
   password: '',
   repeatPassword: '',
 }
 type Field = keyof typeof initialFields
 type FieldErrors = Partial<Record<Field, string>>
-const dialCodes = [...new Set(callingCodes.map(({ code }) => code))].sort(
-  (left, right) => Number(left) - Number(right),
-)
-
-function validate(values: typeof initialFields): FieldErrors {
+function validate(values: typeof initialFields, dialCode: string): FieldErrors {
   const errors: FieldErrors = {}
   if (!values.companyName.trim()) errors.companyName = 'Enter your company name.'
   if (!values.address.trim()) errors.address = 'Enter your address.'
   if (!values.countryCode) errors.countryCode = 'Choose your country of residence.'
   const emailError = validateEmail(values.email)
   if (emailError) errors.email = emailError
-  if (!dialCodes.includes(values.dialCode)) errors.dialCode = 'Choose a calling code.'
+  if (!dialCode) errors.dialCountry = 'Choose a country calling code.'
   else {
-    const phoneError = validatePhone(values.dialCode, values.phoneNumber)
+    const phoneError = validatePhone(dialCode, values.phoneNumber)
     if (phoneError) errors.phoneNumber = phoneError
   }
   if (!passwordMeetsRules(values.password)) {
@@ -79,7 +76,8 @@ export function RegisterForm() {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (register.isPending || !countries.data) return
-    const found = validate(values)
+    const dialCode = callingCodes.find(({ country }) => country === values.dialCountry)?.code ?? ''
+    const found = validate(values, dialCode)
     setErrors(found)
     if (Object.keys(found).length) {
       setAttempts((count) => count + 1)
@@ -92,7 +90,7 @@ export function RegisterForm() {
         address: values.address.trim(),
         countryCode: values.countryCode,
         email,
-        phone: toE164(values.dialCode, values.phoneNumber),
+        phone: toE164(dialCode, values.phoneNumber),
         password: values.password,
         repeatPassword: values.repeatPassword,
       },
@@ -120,8 +118,7 @@ export function RegisterForm() {
 
   if (receipt) {
     return (
-      <RegistrationCard title="Check your email">
-        <p>Activation is required before signing in with {receipt.email}.</p>
+      <MessagePage picture={<MailPicture size={64} />} title="Check your email" focusTitle>
         {registrationDemoEnabled && receipt.previewToken ? (
           <Link
             to={{
@@ -132,10 +129,9 @@ export function RegisterForm() {
             Open sample activation link
           </Link>
         ) : (
-          <p>Open the activation link sent to your email to finish registration.</p>
+          <p>Open the activation link sent to {receipt.email} before signing in.</p>
         )}
-        <Link to="/sign-in">Back to sign in</Link>
-      </RegistrationCard>
+      </MessagePage>
     )
   }
 
@@ -178,12 +174,12 @@ export function RegisterForm() {
             <SelectField
               label="Calling code"
               autoComplete="tel-country-code"
-              {...field('dialCode')}
+              {...field('dialCountry')}
             >
               <option value="">Select code</option>
-              {dialCodes.map((code) => (
-                <option key={code} value={code}>
-                  {code}
+              {callingCodes.map(({ country, name, code }) => (
+                <option key={country} value={country}>
+                  {name} ({code})
                 </option>
               ))}
             </SelectField>
@@ -198,7 +194,7 @@ export function RegisterForm() {
             label="Password"
             type="password"
             autoComplete="new-password"
-            hint="At least 8 characters, one number, one capital and one special character."
+            below={<PasswordRules password={values.password} />}
             {...field('password')}
           />
           <TextField

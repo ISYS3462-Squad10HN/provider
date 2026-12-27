@@ -2,7 +2,15 @@ import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { HttpError } from '@/shared/http/httpClient'
-import { Alert, Button, TextField } from '@/shared/ui'
+import {
+  Alert,
+  BrokenLinkPicture,
+  Button,
+  MailDonePicture,
+  MessagePage,
+  TextField,
+  buttonClassName,
+} from '@/shared/ui'
 import { registrationService } from '../services/registrationService'
 import { RegistrationCard } from './RegistrationCard'
 import { validateEmail } from './rules'
@@ -19,45 +27,69 @@ export function ActivationForm() {
 
   if (activate.isSuccess) {
     return (
-      <RegistrationCard title="Account activated">
-        <Alert tone="success">Your account is ready to use.</Alert>
-        <Link to="/sign-in">Continue to sign in</Link>
-      </RegistrationCard>
+      <MessagePage
+        picture={<MailDonePicture size={64} />}
+        title="Your account is ready"
+        focusTitle
+        action={
+          <Link className={buttonClassName('accent')} to="/sign-in">
+            Sign in
+          </Link>
+        }
+      >
+        You can now sign in to the Provider Portal.
+      </MessagePage>
     )
+  }
+
+  if (invalid || expired || rejected) {
+    const message = rejected
+      ? 'This activation link is invalid or has expired.'
+      : expired
+        ? 'This activation link has expired.'
+        : 'This activation link is invalid.'
+    return <ActivationRejected message={message} />
   }
 
   return (
     <RegistrationCard title="Activate your account">
-      {invalid || expired || rejected ? (
-        <>
-          <Alert tone="error">
-            {rejected
-              ? 'This activation link is invalid or has expired.'
-              : expired
-                ? 'This activation link has expired.'
-                : 'This activation link is invalid.'}
-          </Alert>
-          <Link to="/register">Back to registration</Link>
-          <ResendActivation />
-        </>
-      ) : (
-        <>
-          {activate.isError ? (
-            <Alert tone="error">Activation couldn’t be completed. Try again.</Alert>
-          ) : null}
-          <Button
-            variant="accent"
-            busy={activate.isPending}
-            onClick={() => {
-              if (token) activate.mutate(token)
-            }}
-          >
-            {activate.isError ? 'Try again' : 'Activate account'}
-          </Button>
-        </>
-      )}
+      {activate.isError ? (
+        <Alert tone="error">Activation couldn’t be completed. Try again.</Alert>
+      ) : null}
+      <Button
+        variant="accent"
+        busy={activate.isPending}
+        onClick={() => {
+          if (token) activate.mutate(token)
+        }}
+      >
+        {activate.isError ? 'Try again' : 'Activate account'}
+      </Button>
       <Link to="/sign-in">Back to sign in</Link>
     </RegistrationCard>
+  )
+}
+
+function ActivationRejected({ message }: { message: string }) {
+  const [showResend, setShowResend] = useState(false)
+  return (
+    <MessagePage
+      picture={<BrokenLinkPicture size={64} />}
+      title="This activation link doesn’t work"
+      focusTitle
+      action={
+        showResend ? (
+          <ResendActivation />
+        ) : (
+          <Button variant="accent" onClick={() => setShowResend(true)}>
+            Send a new link
+          </Button>
+        )
+      }
+    >
+      <p>{message}</p>
+      <Link to="/register">Back to registration</Link>
+    </MessagePage>
   )
 }
 
@@ -85,6 +117,7 @@ function ResendActivation() {
         label="Email address"
         type="email"
         autoComplete="email"
+        autoFocus
         value={email}
         disabled={send.isPending}
         error={error}

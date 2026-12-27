@@ -35,9 +35,11 @@ async function fillForm(email = 'desk@sample.jp') {
   })
   fireEvent.change(screen.getByLabelText(/country of residence/i), { target: { value: 'KR' } })
   fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: email } })
-  fireEvent.change(screen.getByLabelText(/calling code/i), { target: { value: '+81' } })
+  fireEvent.change(screen.getByLabelText(/calling code/i), { target: { value: 'JP' } })
   fireEvent.change(screen.getByLabelText(/phone number/i), { target: { value: '090 1234-5678' } })
-  fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'Sample1!' } })
+  fireEvent.change(screen.getByLabelText(/^password/i, { selector: 'input[name="password"]' }), {
+    target: { value: 'Sample1!' },
+  })
   fireEvent.change(screen.getByLabelText(/repeat password/i), { target: { value: 'Sample1!' } })
 }
 
@@ -76,8 +78,9 @@ describe('provider registration and activation fixture', () => {
     const href = preview.getAttribute('href') ?? ''
     fireEvent.click(preview)
     fireEvent.click(await screen.findByRole('button', { name: 'Activate account' }))
-    expect(await screen.findByRole('heading', { name: 'Account activated' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('link', { name: 'Continue to sign in' }))
+    const ready = await screen.findByRole('heading', { name: 'Your account is ready' })
+    expect(document.activeElement).toBe(ready)
+    fireEvent.click(screen.getByRole('link', { name: 'Sign in' }))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
 
     const token = new URL(href, 'http://localhost').searchParams.get('token') ?? ''
@@ -92,12 +95,18 @@ describe('provider registration and activation fixture', () => {
     expect(document.activeElement).toBe(screen.getByLabelText(/company name/i))
     await fillForm('bad@email')
     fireEvent.change(screen.getByLabelText(/phone number/i), { target: { value: '1234567890123' } })
-    fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'weak' } })
+    fireEvent.change(screen.getByLabelText(/^password/i, { selector: 'input[name="password"]' }), {
+      target: { value: 'weak' },
+    })
     submitRegistration()
     expect(screen.getByText(/enter an email like/i)).toBeTruthy()
     expect(screen.getByText('Enter 4 to 12 digits after the calling code.')).toBeTruthy()
     expect(screen.getByText('Repeat the same password.')).toBeTruthy()
-    expect(screen.getByLabelText(/^password/i).getAttribute('aria-invalid')).toBe('true')
+    expect(
+      screen
+        .getByLabelText(/^password/i, { selector: 'input[name="password"]' })
+        .getAttribute('aria-invalid'),
+    ).toBe('true')
     expect(register).not.toHaveBeenCalled()
   })
 
@@ -189,9 +198,10 @@ describe('Account REST registration contract', () => {
       '/api/auth/activate',
       expect.objectContaining({ method: 'POST', body: '{"activationToken":"expired"}' }),
     )
-    fireEvent.change(screen.getByLabelText('Email address'), {
-      target: { value: 'desk@sample.jp' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
+    const email = screen.getByLabelText('Email address')
+    expect(document.activeElement).toBe(email)
+    fireEvent.change(email, { target: { value: 'desk@sample.jp' } })
     fireEvent.click(screen.getByRole('button', { name: 'Request a new activation link' }))
     await screen.findByText(/a new link has been requested/)
     expect(fetch).toHaveBeenNthCalledWith(
