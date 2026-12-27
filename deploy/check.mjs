@@ -1,11 +1,14 @@
 // Checks the running setup from outside, over HTTPS like a browser. Run it after the sample data is in.
 // "node check.mjs --failover" also stops one web container for a moment.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { request } from 'node:https'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+
+import { providers } from './seed/data.mjs'
 
 const folder = fileURLToPath(new URL('.', import.meta.url))
 const settings = Object.fromEntries(
@@ -62,6 +65,69 @@ function call(path, { method = 'GET', json, token, cookie } = {}) {
 }
 const signIn = (identifier, secret = password) =>
   call('/api/auth/login', { method: 'POST', json: { identifier, password: secret } })
+
+/** Asks property for rooms over Kafka, as the Customer Portal does, and returns the answers in the same order. */
+function searchRooms(searches) {
+  const script = (name) => ['compose', 'exec', '-T', 'kafka', `/opt/kafka/bin/${name}.sh`]
+  const server = ['--bootstrap-server', 'kafka:9092']
+  const reply = 'rs.pp.cp.room-search.reply'
+  const ids = searches.map(() => randomUUID())
+  const lines = searches.map((search, i) => {
+    const headers = {
+      correlationId: ids[i],
+      idempotencyKey: randomUUID(),
+      replyTo: reply,
+      sentAt: new Date().toISOString(),
+    }
+    const written = Object.entries(headers).map(([name, value]) => `${name}:${value}`)
+    return `${written.join(',')}\t${JSON.stringify({ matchMode: 'EXACT', limit: 20, ...search })}\n`
+  })
+  const topic = ['--topic', 'rs.cp.pp.room-search.request']
+  execFileSync(
+    'docker',
+    [...script('kafka-console-producer'), ...server, ...topic, '--property', 'parse.headers=true'],
+    { cwd: folder, input: lines.join(''), stdio: ['pipe', 'ignore', 'pipe'] },
+  )
+  // Reads everything there is, also answers of earlier runs, and stops after 6 quiet seconds.
+  const read = [...script('kafka-console-consumer'), ...server, '--topic', reply]
+  const { stdout } = spawnSync(
+    'docker',
+    [...read, '--from-beginning', '--timeout-ms', '6000', '--property', 'print.headers=true'],
+    { cwd: folder, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  )
+  const answers = stdout.split('\n')
+  return ids.map((id, i) => {
+    const line = answers.find((answer) => answer.includes(`correlationId:${id}`))
+    assert.ok(line, `no answer for ${searches[i].city}`)
+    return JSON.parse(line.slice(line.indexOf('{')))
+  })
+}
+
+const cities = {
+  'JP-TYO': 'Tokyo',
+  'JP-KYO': 'Kyoto',
+  'JP-OSA': 'Osaka',
+  'JP-SPK': 'Sapporo',
+  'JP-FUK': 'Fukuoka',
+  'JP-NRA': 'Nara',
+  'KR-SEL': 'Seoul',
+  'KR-PUS': 'Busan',
+  'KR-CJU': 'Jeju',
+  'KR-ICN': 'Incheon',
+  'KR-TAE': 'Daegu',
+}
+const inCity = (cityCode) => ({ cityCode, city: cities[cityCode], country: cityCode.slice(0, 2) })
+/** The sample providers with a branch in the city, by name. */
+const expectedIn = (cityCode) =>
+  providers
+    .filter(({ countries = {} }) =>
+      Object.values(countries).some(({ branches }) =>
+        branches.some((branch) => branch.cityCode === cityCode),
+      ),
+    )
+    .map(({ companyName }) => companyName)
+    .sort()
+const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
 
 const checks = {
   'HTTPS serves the web app': async () => {
@@ -129,20 +195,25 @@ const checks = {
     assert.equal((await signIn('office@jejuresort.example')).status, 401)
   },
 
-  'property listens for the Customer Portal on Kafka': () => {
-    const group = compose(
-      'exec',
-      '-T',
-      'kafka',
-      '/opt/kafka/bin/kafka-consumer-groups.sh',
-      '--bootstrap-server',
-      'kafka:9092',
-      '--describe',
-      '--group',
-      'pp-property',
-    )
-    for (const topic of ['rs.cp.pp.room-search.request', 'rs.cp.pp.provider-rooms.request'])
-      assert.ok(group.includes(topic), `nobody reads ${topic}`)
+  'a Customer Portal search over Kafka finds the rooms of every city': () => {
+    const codes = Object.keys(cities)
+    const answers = searchRooms(codes.map(inCity))
+    codes.forEach((code, i) => {
+      assert.equal(answers[i].status, 'SUCCESS', cities[code])
+      const found = answers[i].items.map((item) => item.providerName).sort()
+      assert.deepEqual(found, expectedIn(code), cities[code])
+    })
+  },
+
+  'a search leaves out rooms that are taken on those days': () => {
+    // The Garden suite is the only double room in Kyoto and sold out from day 10 to 16.
+    const suite = { ...inCity('JP-KYO'), roomTypes: ['DOUBLE_BED'] }
+    const [always, taken] = searchRooms([
+      suite,
+      { ...suite, checkInDate: inDays(12), checkOutDate: inDays(14) },
+    ])
+    assert.equal(always.items.length, 1)
+    assert.deepEqual([taken.status, taken.items.length], ['SUCCESS', 0])
   },
 }
 
