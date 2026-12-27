@@ -1,0 +1,90 @@
+# Deployment
+
+The whole Provider Portal on one computer: web app, gateway, registry, account, property, their databases, Kafka and HTTPS. Splitting it over the squad's machines (DEP-U01 to DEP-U05) comes next (#114), and booking joins when it is merged.
+
+## Start
+
+You need Docker with Compose 2.24 or newer, about 4 GB of memory for it, and Node.js 24. In this folder:
+
+```sh
+node setup.mjs                          # once: writes .env with new passwords
+docker compose up -d --build --wait     # the first time takes several minutes
+docker compose run --rm seed            # adds the sample data
+```
+
+On a computer with little memory, build one image at a time first: `docker compose build account`, then `property`, `gateway`, `discovery` and `web`.
+
+| Address | What |
+| --- | --- |
+| <https://localhost:8443> | The web app |
+| <http://localhost:8026> | Test mailbox: activation emails arrive here instead of being sent |
+| <http://localhost:8761> | Registry page. User `roomscanner`, password `EUREKA_PASSWORD` from `.env` |
+
+The browser warns about the certificate, because it comes from our own authority. Continue anyway, or trust that authority once: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .`, then add the file to your browser's or system's trusted authorities.
+
+## Sample accounts
+
+The password of all of them is `SEED_PASSWORD` in `.env`.
+
+| Email | What it shows |
+| --- | --- |
+| `reception@sakurastay.example` | A hotel with branches in Japan and South Korea, rooms, photos and packages. Account database `shard-0` |
+| `hello@haneulhouse.example` | A homestay in Busan. Account database `shard-1` |
+| `welcome@fujihostel.example` | A new provider with nothing added yet |
+| `office@jejuresort.example` | Signed up but not activated: it can't sign in until its link in the mailbox is opened |
+
+The data is in [`seed/data.mjs`](seed/data.mjs). The script adds it through the gateway, so it follows the same rules as the web app. Running it again adds only what is missing. Google accounts can't be made this way.
+
+## Check
+
+```sh
+node check.mjs              # HTTPS, both shards, session cookie, photos, Kafka
+node check.mjs --failover   # also stops one web container for a moment
+```
+
+Run it after the sample data is in. CI runs the same on every change here or in a service ([`deploy.yml`](../.github/workflows/deploy.yml)).
+
+## Everyday commands
+
+| To | Run |
+| --- | --- |
+| See what runs | `docker compose ps` |
+| Read a service's log | `docker compose logs -f account` |
+| Restart one service | `docker compose restart property` |
+| Update to the latest code | `git pull`, then `docker compose up -d --build --wait` |
+| Go back to an earlier version | `git checkout <commit>`, then `docker compose up -d --build --wait` |
+| Stop, keep the data | `docker compose down` |
+| Stop and **delete all data** | `docker compose down -v` |
+
+Going back doesn't undo changes that a newer version made to the databases.
+
+## Settings
+
+They are in `.env`, with a comment for each in [`.env.example`](.env.example). `.env` is never committed.
+
+- **Another address:** change `PUBLIC_URL`, `SITE_NAME` and `HTTPS_PORT` together. The services refuse requests from any address but `PUBLIC_URL`. For other computers to reach it, also set `BIND_ADDRESS=0.0.0.0`.
+- **Google sign-in** needs a real `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Without them only the Google button fails. Account reads Google's settings when it starts, so it needs an internet connection either way.
+- **Database passwords** are used when a database is first created. Changing them later in `.env` alone locks the service out.
+- **A port is taken:** change `HTTPS_PORT` (and `PUBLIC_URL`), `MAILBOX_PORT` or `REGISTRY_PORT`.
+
+## How it fits together
+
+```
+browser ──HTTPS──▶ caddy ──▶ web (two) ──▶ gateway ──▶ account ──▶ directory, shard-0, shard-1
+                                              │    └──▶ property ─▶ directory, Japan, South Korea
+                                              │                └──▶ kafka
+                                              └──▶ redis (shared with account), discovery
+```
+
+- **Only caddy is open to the browser.** The databases have no port on the computer, and only their own service can reach them.
+- **Two web containers:** caddy skips one that has stopped.
+- **Services register under their name** (`account`, `property`), not their address, because each is in two Docker networks.
+- **Kafka has no login here**, since it can only be reached inside this setup. The shared broker needs one (#99).
+- **All clients can look like one address** in Docker Desktop, so they share the gateway's limit of 20 sign-ins a minute.
+
+## Add a service
+
+1. Copy the `property` block in [`compose.yaml`](compose.yaml), with its databases, and give them their own network.
+2. Add its topics to `kafka-topics`.
+3. Add its passwords to `.env.example` with an empty value. `setup.mjs` fills them in for a new `.env`; add them by hand to an existing one.
+4. Add its route to the [gateway](../services/gateway/README.md#routes) and its sample data to `seed/`.

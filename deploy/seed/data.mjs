@@ -1,0 +1,214 @@
+// The sample data. Names are how seed.mjs recognises what is already there, so renaming something adds it again.
+// Prices are in the currency of the country. Photos are files in app/web/src/dev/photos.
+const wifi = 'FREE_WIFI'
+const kitchen = 'KITCHEN'
+const washer = 'WASHING_MACHINE'
+const pets = 'PETS_ALLOWED'
+
+export const providers = [
+  {
+    // Lives in Japan: account shard 0. Has branches in both countries.
+    email: 'reception@sakurastay.example',
+    phone: '+819012345678',
+    countryCode: 'JP',
+    companyName: 'Sakura Stay Co.',
+    address: '2-14-7 Namba, Chuo-ku, Osaka 542-0076',
+    category: 'HOTEL',
+    countries: {
+      JP: {
+        packages: [
+          { packageName: 'Winter 10%', discountPercentage: 10 },
+          { packageName: 'Long stay 15%', discountPercentage: 15 },
+          { packageName: 'Autumn 8%', discountPercentage: 8, ended: true },
+        ],
+        branches: [
+          {
+            name: 'Osaka Namba',
+            cityCode: 'JP-OSA',
+            address: '2-14-7 Namba, Chuo-ku',
+            rooms: [
+              {
+                name: 'Deluxe twin',
+                roomType: 'SINGLE_TWIN_BED',
+                description:
+                  'Quiet room on a high floor with two single beds and a view over Namba.',
+                listedQuantity: 10,
+                maxGuests: 2,
+                nightlyPrice: 16000,
+                amenities: [wifi, washer],
+                package: 'Winter 10%',
+                shared: true,
+                photos: ['room-1.jpg', 'room-2.jpg'],
+              },
+              {
+                name: 'Standard double',
+                roomType: 'DOUBLE_BED',
+                description: 'Double bed and a small desk, two minutes from the station.',
+                listedQuantity: 14,
+                maxGuests: 2,
+                nightlyPrice: 11500,
+                amenities: [wifi],
+                shared: true,
+                photos: ['room-3.jpg'],
+              },
+              {
+                name: 'Family room with kitchen',
+                roomType: 'DOUBLE_BED',
+                description:
+                  'Two double beds, a kitchen and a washing machine. Small pets are welcome.',
+                listedQuantity: 4,
+                maxGuests: 4,
+                nightlyPrice: 28900,
+                amenities: [wifi, kitchen, washer, pets],
+                package: 'Long stay 15%',
+                photos: ['room-2.jpg'],
+              },
+              {
+                name: 'Bunk room',
+                roomType: 'BUNK_BED',
+                description: 'Four bunk beds and a shared kitchen.',
+                listedQuantity: 6,
+                maxGuests: 4,
+                nightlyPrice: 3600,
+                amenities: [wifi, kitchen],
+              },
+              {
+                name: 'Economy single',
+                roomType: 'SINGLE_TWIN_BED',
+                description: 'No longer offered.',
+                listedQuantity: 6,
+                maxGuests: 1,
+                nightlyPrice: 6200,
+                amenities: [wifi],
+                archived: true,
+              },
+            ],
+          },
+          {
+            name: 'Kyoto Gion',
+            cityCode: 'JP-KYO',
+            address: '570-8 Gionmachi Minamigawa, Higashiyama-ku',
+            rooms: [
+              {
+                name: 'Japanese-style room',
+                roomType: 'SINGLE_TWIN_BED',
+                description: 'Tatami room with futons, for up to three guests.',
+                listedQuantity: 8,
+                maxGuests: 3,
+                nightlyPrice: 15800,
+                amenities: [wifi],
+                shared: true,
+              },
+              {
+                name: 'Garden suite',
+                roomType: 'DOUBLE_BED',
+                description: 'Suite with a private garden and a kitchen.',
+                listedQuantity: 2,
+                maxGuests: 3,
+                nightlyPrice: 42000,
+                amenities: [wifi, kitchen],
+                package: 'Winter 10%',
+                photos: ['room-3.jpg', 'room-1.jpg'],
+              },
+            ],
+          },
+        ],
+      },
+      KR: {
+        packages: [{ packageName: 'Winter 10%', discountPercentage: 10 }],
+        branches: [
+          {
+            name: 'Seoul Gangnam',
+            cityCode: 'KR-SEL',
+            address: '152 Teheran-ro, Gangnam-gu',
+            rooms: [
+              {
+                name: 'Standard double',
+                roomType: 'DOUBLE_BED',
+                description: 'Double bed, close to Gangnam station.',
+                listedQuantity: 12,
+                maxGuests: 2,
+                nightlyPrice: 103000,
+                amenities: [wifi, washer],
+                shared: true,
+                photos: ['room-1.jpg'],
+              },
+              {
+                name: 'Executive king',
+                roomType: 'DOUBLE_BED',
+                description: 'King bed and a city view from the upper floors.',
+                listedQuantity: 4,
+                maxGuests: 2,
+                nightlyPrice: 189000,
+                amenities: [wifi],
+                package: 'Winter 10%',
+                photos: ['room-2.jpg'],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  },
+  {
+    // Lives in South Korea: account shard 1.
+    email: 'hello@haneulhouse.example',
+    phone: '+821023456789',
+    countryCode: 'KR',
+    companyName: 'Haneul House',
+    address: '264 Haeundaehaebyeon-ro, Haeundae-gu, Busan',
+    category: 'HOMESTAY',
+    countries: {
+      KR: {
+        packages: [{ packageName: 'Seaside 12%', discountPercentage: 12 }],
+        branches: [
+          {
+            name: 'Busan Haeundae',
+            cityCode: 'KR-PUS',
+            address: '264 Haeundaehaebyeon-ro, Haeundae-gu',
+            rooms: [
+              {
+                name: 'Ocean view double',
+                roomType: 'DOUBLE_BED',
+                description: 'Double bed facing the beach.',
+                listedQuantity: 3,
+                maxGuests: 2,
+                nightlyPrice: 128000,
+                amenities: [wifi, kitchen],
+                package: 'Seaside 12%',
+                shared: true,
+                photos: ['room-3.jpg'],
+              },
+              {
+                name: 'Ondol room',
+                roomType: 'SINGLE_TWIN_BED',
+                description: 'Heated floor with bedding for three, breakfast with the family.',
+                listedQuantity: 2,
+                maxGuests: 3,
+                nightlyPrice: 89000,
+                amenities: [wifi, kitchen, washer],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  },
+  {
+    // A new provider: signed in for the first time, nothing added yet.
+    email: 'welcome@fujihostel.example',
+    phone: '+819034567890',
+    countryCode: 'JP',
+    companyName: 'Fuji Hostel',
+    address: '3-9-1 Honcho, Fujiyoshida, Yamanashi',
+  },
+  {
+    // Signed up but never opened the activation link.
+    email: 'office@jejuresort.example',
+    phone: '+821045678901',
+    countryCode: 'KR',
+    companyName: 'Jeju Resort',
+    address: '72 Jungmungwangwang-ro, Seogwipo',
+    activated: false,
+  },
+]

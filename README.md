@@ -60,6 +60,7 @@ provider/
 ├── .github/workflows/     ← checks that run on every push and pull request
 ├── app/web/               ← web app for receptionists (React, TypeScript, Vite)
 ├── services/              ← backend services (Spring Boot), one folder each
+├── deploy/                ← starts everything together with Docker Compose, with sample data
 └── doc/
     ├── Milestone 1/       ← submitted design: diagrams, data model, charter
     └── Milestone 2/       ← design decisions, data model of the PMS shared with Squad 9
@@ -83,6 +84,8 @@ Sign in with `reception@sakurastay.jp` / `sakura-demo` (sample data only).
 
 To use a real gateway instead, copy `.env.example` to `.env`, set `VITE_GATEWAY_URL` and run `npm run dev`.
 
+To run everything together (web app, gateway, services and databases behind HTTPS), see [Deployment](deploy/README.md).
+
 The checks to run before a pull request are in the [web app README](app/web/README.md#run-and-check).
 
 ### Backend services
@@ -94,7 +97,7 @@ The checks to run before a pull request are in the [web app README](app/web/READ
 
 Each README lists the settings and the commands to start the service with Docker Compose. `provider-property` also needs a Kafka broker.
 
-The gateway, the other services and the deployment steps will be added here as they are merged.
+The [`gateway`](services/gateway/README.md) (port 8080) and the [`discovery`](services/discovery/README.md) registry (port 8761) connect them. Booking and the other services will be added here as they are merged.
 
 ## Milestone 1 design documents
 

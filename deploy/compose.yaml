@@ -1,0 +1,359 @@
+# The whole Provider Portal on one computer. How to use it: README.md in this folder.
+#
+#   browser ──HTTPS──▶ caddy ──▶ web (two) ──▶ gateway ──▶ account, property
+#
+# Only caddy, the test mailbox and the registry page are reachable from outside, on this computer alone by default.
+name: roomscanner-provider
+
+x-java: &java
+  restart: unless-stopped
+  mem_limit: 512m
+
+x-java-env: &java-env # The heap follows the container's limit instead of the computer's memory.
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60 -XX:+UseSerialGC
+  EUREKA_HOST: discovery:8761
+  EUREKA_PASSWORD: ${EUREKA_PASSWORD:?run "node setup.mjs" first}
+
+# Services are in more than one network, so they register under their name: an address could be from the wrong one.
+x-register: &register
+  EUREKA_ENABLED: 'true'
+  EUREKA_INSTANCE_PREFER_IP_ADDRESS: 'false'
+
+x-postgres: &postgres
+  image: postgres:17-alpine
+  restart: unless-stopped
+  mem_limit: 192m
+  healthcheck:
+    # Over TCP: while it creates the database, PostgreSQL only listens on its socket.
+    test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+    interval: 5s
+    timeout: 5s
+    retries: 24
+
+x-account-db: &account-db
+  <<: *postgres
+  networks: [account-data]
+
+x-account-db-env: &account-db-env
+  POSTGRES_USER: account
+  POSTGRES_PASSWORD: ${ACCOUNT_DB_PASSWORD:?run "node setup.mjs" first}
+
+x-property-db: &property-db
+  <<: *postgres
+  networks: [property-data]
+
+x-property-db-env: &property-db-env
+  POSTGRES_USER: property
+  POSTGRES_PASSWORD: ${PROPERTY_DB_PASSWORD:?run "node setup.mjs" first}
+
+services:
+  # --- What the browser reaches ---
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    mem_limit: 96m
+    networks: [front]
+    ports:
+      - '${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8443}:443'
+    environment:
+      SITE_NAME: ${SITE_NAME:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Keeps the certificate authority, so browsers that trust it still do after a restart.
+      - caddy_data:/data
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '443']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      web:
+        condition: service_healthy
+
+  web:
+    build: ../app/web
+    image: roomscanner-provider/web
+    restart: unless-stopped
+    mem_limit: 64m
+    networks: [front, app]
+    # Two, so the app stays reachable when one stops.
+    deploy:
+      replicas: 2
+    environment:
+      GATEWAY_URL: http://gateway:8080
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # --- Our services ---
+  gateway:
+    <<: *java
+    build: ../services/gateway
+    image: roomscanner-provider/gateway
+    networks: [app]
+    environment:
+      <<: *java-env
+      ACCOUNT_JWE_KEY: ${ACCOUNT_JWE_KEY:?run "node setup.mjs" first}
+      ACCOUNT_REDIS_HOST: redis
+      ACCOUNT_REDIS_PASSWORD: ${ACCOUNT_REDIS_PASSWORD:?run "node setup.mjs" first}
+      # Every private address. Safe because only web can reach the gateway, and caddy starts the list of addresses
+      # itself instead of keeping what the browser sent.
+      GATEWAY_TRUSTED_PROXIES: '10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*'
+    healthcheck: &java-ready # The image has no curl. The port opens once the service has started.
+      test: ['CMD', 'bash', '-c', '</dev/tcp/127.0.0.1/8080']
+      interval: 5s
+      timeout: 3s
+      retries: 36
+    depends_on:
+      discovery:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  discovery:
+    <<: *java
+    build: ../services/discovery
+    image: roomscanner-provider/discovery
+    networks: [app]
+    ports:
+      - '127.0.0.1:${REGISTRY_PORT:-8761}:8761'
+    environment:
+      <<: *java-env
+    healthcheck:
+      <<: *java-ready
+      test: ['CMD', 'bash', '-c', '</dev/tcp/127.0.0.1/8761']
+
+  account:
+    <<: *java
+    build: ../services/account
+    image: roomscanner-provider/account
+    networks: [app, account-data]
+    environment:
+      <<: [*java-env, *register]
+      EUREKA_INSTANCE_HOSTNAME: account
+      ACCOUNT_PUBLIC_URL: ${PUBLIC_URL:-https://localhost:8443}
+      ACCOUNT_FRONTEND_ORIGIN: ${PUBLIC_URL:-https://localhost:8443}
+      ACCOUNT_FRONTEND_CALLBACK: ${PUBLIC_URL:-https://localhost:8443}/auth/callback
+      ACCOUNT_ACTIVATION_URL: ${PUBLIC_URL:-https://localhost:8443}/activate
+      ACCOUNT_SESSION_COOKIE_SECURE: 'true'
+      ACCOUNT_JWE_KEY: ${ACCOUNT_JWE_KEY}
+      ACCOUNT_DIRECTORY_JDBC_URL: jdbc:postgresql://account-directory:5432/account_directory
+      ACCOUNT_SHARD_0_JDBC_URL: jdbc:postgresql://account-shard-0:5432/provider_account
+      ACCOUNT_SHARD_1_JDBC_URL: jdbc:postgresql://account-shard-1:5432/provider_account
+      ACCOUNT_POSTGRES_USER: account
+      ACCOUNT_POSTGRES_PASSWORD: ${ACCOUNT_DB_PASSWORD}
+      ACCOUNT_REDIS_HOST: redis
+      ACCOUNT_REDIS_PASSWORD: ${ACCOUNT_REDIS_PASSWORD}
+      # It doesn't start without a Google client. Any text works, then only the Google button fails.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-not-set}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-not-set}
+      ACCOUNT_MAIL_FROM: no-reply@roomscanner.example
+      ACCOUNT_SMTP_HOST: mailbox
+      ACCOUNT_SMTP_PORT: 1025
+      SPRING_DOCKER_COMPOSE_ENABLED: 'false'
+    healthcheck:
+      <<: *java-ready
+      test: ['CMD', 'bash', '-c', '</dev/tcp/127.0.0.1/8081']
+    depends_on:
+      account-directory:
+        condition: service_healthy
+      account-shard-0:
+        condition: service_healthy
+      account-shard-1:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      discovery:
+        condition: service_healthy
+
+  property:
+    <<: *java
+    build: ../services/provider-property
+    image: roomscanner-provider/property
+    networks: [app, property-data]
+    environment:
+      <<: [*java-env, *register]
+      EUREKA_INSTANCE_HOSTNAME: property
+      PROPERTY_ACCOUNT_URL: http://account:8081
+      PROPERTY_PUBLIC_URL: ${PUBLIC_URL:-https://localhost:8443}
+      PROPERTY_FRONTEND_ORIGIN: ${PUBLIC_URL:-https://localhost:8443}
+      PROPERTY_DIRECTORY_JDBC_URL: jdbc:postgresql://property-directory:5432/property_directory
+      PROPERTY_JP_JDBC_URL: jdbc:postgresql://property-jp:5432/property_jp
+      PROPERTY_KR_JDBC_URL: jdbc:postgresql://property-kr:5432/property_kr
+      PROPERTY_DB_USER: property
+      PROPERTY_DB_PASSWORD: ${PROPERTY_DB_PASSWORD}
+      PROPERTY_JPY_PER_USD: ${PROPERTY_JPY_PER_USD:-150}
+      PROPERTY_KRW_PER_USD: ${PROPERTY_KRW_PER_USD:-1350}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+    healthcheck:
+      <<: *java-ready
+      test: ['CMD', 'bash', '-c', '</dev/tcp/127.0.0.1/8082']
+    depends_on:
+      property-directory:
+        condition: service_healthy
+      property-jp:
+        condition: service_healthy
+      property-kr:
+        condition: service_healthy
+      kafka-topics:
+        condition: service_completed_successfully
+      discovery:
+        condition: service_healthy
+
+  # --- Databases: each service has its own, and only that service can reach them ---
+  account-directory:
+    <<: *account-db
+    environment:
+      <<: *account-db-env
+      POSTGRES_DB: account_directory
+    volumes: [account_directory:/var/lib/postgresql/data]
+
+  account-shard-0:
+    <<: *account-db
+    environment:
+      <<: *account-db-env
+      POSTGRES_DB: provider_account
+    volumes: [account_shard_0:/var/lib/postgresql/data]
+
+  account-shard-1:
+    <<: *account-db
+    environment:
+      <<: *account-db-env
+      POSTGRES_DB: provider_account
+    volumes: [account_shard_1:/var/lib/postgresql/data]
+
+  property-directory:
+    <<: *property-db
+    environment:
+      <<: *property-db-env
+      POSTGRES_DB: property_directory
+    volumes: [property_directory:/var/lib/postgresql/data]
+
+  property-jp:
+    <<: *property-db
+    environment:
+      <<: *property-db-env
+      POSTGRES_DB: property_jp
+    volumes: [property_jp:/var/lib/postgresql/data]
+
+  property-kr:
+    <<: *property-db
+    environment:
+      <<: *property-db-env
+      POSTGRES_DB: property_kr
+    volumes: [property_kr:/var/lib/postgresql/data]
+
+  # Sessions, the sign-out list and the request counts. Shared by account and the gateway.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 96m
+    networks: [app]
+    environment:
+      REDIS_PASSWORD: ${ACCOUNT_REDIS_PASSWORD}
+    # Written to disk, so a signed-out token stays signed out after a restart.
+    command: ['sh', '-c', 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    volumes: [redis:/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # --- Messages with the Customer Portal ---
+  kafka:
+    # The version the Customer Portal uses.
+    image: apache/kafka:4.1.1
+    restart: unless-stopped
+    mem_limit: 768m
+    networks: [app]
+    environment:
+      CLUSTER_ID: cm9vbXNjYW5uZXItcHAtMQ
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx384m
+    volumes: [kafka:/var/lib/kafka/data]
+    healthcheck:
+      test: ['CMD', 'bash', '-c', '</dev/tcp/127.0.0.1/9092']
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  # Creates the topics and stops. A new service adds its topics to the list.
+  kafka-topics:
+    image: apache/kafka:4.1.1
+    mem_limit: 256m
+    networks: [app]
+    environment:
+      KAFKA_HEAP_OPTS: -Xmx128m
+    entrypoint: ['bash', '-ec']
+    command:
+      - |
+        for topic in \
+          rs.cp.pp.room-search.request rs.pp.cp.room-search.reply rs.cp.pp.room-search.request.dlq \
+          rs.cp.pp.provider-rooms.request rs.pp.cp.provider-rooms.reply rs.cp.pp.provider-rooms.request.dlq
+        do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$topic" --partitions 3 --replication-factor 1 --config retention.ms=604800000
+        done
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # Receives the activation emails instead of sending them. Read them at http://localhost:8026
+  mailbox:
+    image: axllent/mailpit:v1.35
+    restart: unless-stopped
+    mem_limit: 64m
+    networks: [app]
+    ports:
+      - '127.0.0.1:${MAILBOX_PORT:-8026}:8025'
+
+  # Adds the sample data: docker compose run --rm seed
+  seed:
+    image: node:24-alpine
+    profiles: [seed]
+    networks: [app]
+    working_dir: /seed
+    command: ['node', 'seed.mjs']
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      MAILBOX_URL: http://mailbox:8025
+      SEED_PASSWORD: ${SEED_PASSWORD:?run "node setup.mjs" first}
+      PHOTOS: /photos
+    volumes:
+      - ./seed:/seed:ro
+      - ../app/web/src/dev/photos:/photos:ro
+
+networks:
+  front:
+  app:
+  account-data:
+    internal: true
+  property-data:
+    internal: true
+
+volumes:
+  caddy_data:
+  account_directory:
+  account_shard_0:
+  account_shard_1:
+  property_directory:
+  property_jp:
+  property_kr:
+  redis:
+  kafka:
