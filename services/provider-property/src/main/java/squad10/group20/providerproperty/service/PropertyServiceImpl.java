@@ -46,9 +46,10 @@ public class PropertyServiceImpl implements PropertyService {
         try {
             var market = repository.market(r.country(), r.cityCode());
             if (market.isEmpty()) return failure(mode, "ERR_INVALID_LOCATION", "Unknown or mismatched market.");
-            String scope = scope(r);
+            boolean fullText = "FULL_TEXT_V1".equals(r.matchMode());
+            String scope = fullText ? null : scope(r, null);
             String after = null;
-            if (r.cursor() != null) {
+            if (!fullText && r.cursor() != null) {
                 after = decodeCursor(r.cursor(), scope);
                 if (after == null) return failure(mode, "ERR_INVALID_CURSOR", "Search cursor is invalid.");
             }
@@ -59,22 +60,34 @@ public class PropertyServiceImpl implements PropertyService {
                     .sorted(Comparator.comparing((Listing l) -> lower(l.providerName())).thenComparing(Listing::providerId))
                     .forEach(l -> grouped.computeIfAbsent(l.providerId(), ignored -> new ArrayList<>()).add(l));
             List<String> ids = new ArrayList<>(grouped.keySet());
-            if ("FULL_TEXT_V1".equals(r.matchMode())) {
-                FullTextQuery query = fullTextQuery(r.q());
+            if (fullText) {
+                var namePhrases = new java.util.HashSet<String>();
+                for (var rooms : grouped.values()) {
+                    for (Listing listing : rooms) {
+                        addNamePhrase(namePhrases, listing.providerName());
+                        addNamePhrase(namePhrases, listing.roomName());
+                    }
+                }
+                FullTextQuery query = fullTextQuery(r.q(), namePhrases);
+                scope = scope(r, query);
+                if (r.cursor() != null) {
+                    after = decodeCursor(r.cursor(), scope);
+                    if (after == null) return failure(mode, "ERR_INVALID_CURSOR", "Search cursor is invalid.");
+                }
                 Map<String, Long> scores = new java.util.HashMap<>();
                 for (String id : ids) {
                     var facts = new java.util.HashSet<String>();
                     for (Listing listing : grouped.get(id)) {
                         addNameFacts(facts, listing.providerName());
                         addNameFacts(facts, listing.roomName());
-                        facts.add(lower(listing.category()));
+                        addLabelFacts(facts, listing.category());
                         facts.addAll(typeFacts(listing.roomType()));
                         if (listing.amenities().contains("FREE_WIFI")) facts.add("wifi");
-                        listing.amenities().forEach(a -> facts.add(lower(a).replace('_', ' ')));
+                        listing.amenities().forEach(a -> addLabelFacts(facts, a));
                     }
                     scores.put(id, query.terms().stream().filter(facts::contains).count());
                 }
-                ids.removeIf(id -> query.noMatch() || (!query.terms().isEmpty() && scores.get(id) == 0));
+                if (query.noMatch() || !query.terms().isEmpty()) ids.removeIf(id -> scores.get(id) == 0);
                 ids.sort(Comparator.<String>comparingLong(scores::get).reversed().thenComparing(id -> id));
             }
             int start = 0;
@@ -172,8 +185,7 @@ public class PropertyServiceImpl implements PropertyService {
             Map.entry("free wi-fi", "wifi"), Map.entry("free wifi", "wifi"),
             Map.entry("wi-fi", "wifi"), Map.entry("wifi", "wifi"),
             Map.entry("single bed", "twin"), Map.entry("single twin bed", "twin"),
-            Map.entry("twin", "twin"), Map.entry("tokyo lotus", "tokyo lotus"),
-            Map.entry("cedar suite", "cedar suite"), Map.entry("maple view", "maple view"));
+            Map.entry("twin", "twin"));
 
     private record FullTextQuery(List<String> terms, boolean noMatch) {}
 
@@ -185,21 +197,42 @@ public class PropertyServiceImpl implements PropertyService {
     }
 
     private FullTextQuery fullTextQuery(String raw) {
+        return fullTextQuery(raw, Set.of());
+    }
+
+    private FullTextQuery fullTextQuery(String raw, Set<String> namePhrases) {
         List<String> words = words(raw);
-        var terms = new java.util.LinkedHashSet<String>();
+        var terms = new ArrayList<String>();
         for (int i = 0; i < words.size();) {
-            int end = Math.min(words.size(), i + 3);
-            while (end > i + 1 && !PHRASES.containsKey(String.join(" ", words.subList(i, end)))) end--;
+            int end = words.size();
+            while (end > i + 1) {
+                String candidate = String.join(" ", words.subList(i, end));
+                if (PHRASES.containsKey(candidate) || namePhrases.contains(candidate)) break;
+                end--;
+            }
             String phrase = String.join(" ", words.subList(i, end));
             terms.add(PHRASES.getOrDefault(phrase, phrase));
             i = end;
         }
-        return new FullTextQuery(List.copyOf(terms), raw != null && !raw.isBlank() && terms.isEmpty());
+        boolean blank = raw == null || raw.codePoints().allMatch(c -> c <= 0x20 || Character.isWhitespace(c) || Character.isSpaceChar(c) || c == 0x85);
+        return new FullTextQuery(terms.stream().distinct().toList(), !blank && terms.isEmpty());
     }
 
     private void addNameFacts(Set<String> facts, String name) {
         facts.addAll(words(name));
         facts.addAll(fullTextQuery(name).terms());
+        facts.add(String.join(" ", words(name)));
+    }
+
+    private void addNamePhrase(Set<String> phrases, String name) {
+        List<String> words = words(name);
+        if (words.size() > 1) phrases.add(String.join(" ", words));
+    }
+
+    private void addLabelFacts(Set<String> facts, String label) {
+        List<String> words = words(label.replace('_', ' '));
+        facts.addAll(words);
+        facts.add(String.join(" ", words));
     }
 
     private Set<String> typeFacts(String type) {
@@ -231,8 +264,8 @@ public class PropertyServiceImpl implements PropertyService {
     private boolean empty(List<?> list) { return list == null || list.isEmpty(); }
     private String lower(String value) { return value.toLowerCase(Locale.ROOT); }
 
-    private String scope(SearchRequest r) {
-        String query = "FULL_TEXT_V1".equals(r.matchMode()) ? fullTextQuery(r.q()).toString()
+    private String scope(SearchRequest r, FullTextQuery fullText) {
+        String query = "FULL_TEXT_V1".equals(r.matchMode()) ? fullText.toString()
                 : lower(r.q() == null ? "" : r.q().trim());
         return hash(String.join("|", String.valueOf(r.matchMode()), query,
                 r.country(), r.cityCode(), sorted(r.roomTypes()), sorted(r.categories()), sorted(r.amenities()),
