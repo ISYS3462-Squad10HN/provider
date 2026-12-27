@@ -29,6 +29,7 @@ the browser console, then reload:
 - `sessionStorage.setItem('mock-down', '/bookings')`: every address starting with this answers 503, to look at the
   "Back in a moment" state (`/search` for room search, `/auth/login` for sign-in).
 - `sessionStorage.setItem('mock-search-partial', '1')`: room search says some results are missing.
+- `sessionStorage.setItem('mock-ratings', 'empty' | 'unavailable')`: try the Ratings no-data or retry state in sample mode.
 - `sessionStorage.removeItem('mock-api-signed-in')` while signed in, then open another page: the session has run out.
 - On Profile, the phone number `+81 90 0000 0000` gets the "already used" answer; a second
   country change is refused for two months; the current password for Change password is the demo password.
@@ -118,7 +119,7 @@ src/
 | `/subscription` | W-10 Partner network (subscription) | built |
 | `/subscription/return` | W-11 Payment result (subscription) | built |
 | `/profile` | W-09 Profile with D-08 change password (profile); a country change is confirmed at Save | built |
-| `/ratings` | W-08 Ratings (ratings) | placeholder |
+| `/ratings` | W-08 Ratings (ratings) | sample mode only pending the live adapter (#35) |
 | `/room-search` | W-12 Room search across all providers; the search is kept in the address (catalogue) | built |
 | `/room-search/providers/:providerId` | W-13 One provider's rooms, ratings and comments (catalogue) | built |
 | `/auth/callback`, `/register/complete` | Return from Google, F-05 Complete Google sign-up (auth) | built |

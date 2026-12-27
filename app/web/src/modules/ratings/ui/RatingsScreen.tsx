@@ -106,7 +106,11 @@ export function RatingsRequest({
 
 export function RatingsScreen() {
   const providerId = useSessionStore((session) => session.provider?.id)
-  if (import.meta.env.DEV && import.meta.env.VITE_MOCK_API === 'true' && providerId) {
+  const demo =
+    import.meta.env.DEV &&
+    import.meta.env.VITE_MOCK_API === 'true' &&
+    !import.meta.env.VITE_LIVE_API
+  if (demo && providerId) {
     return <RatingsRequest key={providerId} providerId={providerId} load={loadSampleRatings} />
   }
   return (
