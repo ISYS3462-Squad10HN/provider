@@ -71,7 +71,7 @@ const mailTo = async (email) => {
   return (await response.json()).messages
 }
 
-/** Runs `send` and returns the token from the activation email it causes. */
+/** Runs `send` and returns the token from the activation email it causes, or null when none arrives. */
 async function activationToken(email, send) {
   const before = new Set((await mailTo(email)).map((message) => message.ID))
   await send()
@@ -85,7 +85,7 @@ async function activationToken(email, send) {
     }
     await sleep(500)
   }
-  throw new Error(`No activation email for ${email} arrived`)
+  return null
 }
 
 async function signIn(email) {
@@ -101,26 +101,27 @@ async function account({ email, phone, countryCode, companyName, address, activa
   const existing = await signIn(email)
   if (existing) return existing
 
-  let conflict = false
-  const register = async () => {
+  /** False when somebody already signed up with this email or phone, activated or not. */
+  const signUp = async () => {
     const { status } = await call('POST', '/api/auth/register/local', {
       json: { email, phone, countryCode, companyName, address, password, repeatPassword: password },
       accept: [200, 409],
     })
-    conflict = status === 409
-    if (conflict && activated)
-      throw new Error(
-        `${email} exists with another password. Was SEED_PASSWORD changed after the first run?`,
-      )
+    return status === 200
   }
   if (!activated) {
-    // Signing up again while an account waits for activation only renews its link, so it stays one account.
-    await register()
-    console.log(conflict ? '  Already activated by someone' : '  Waits for activation')
+    console.log((await signUp()) ? '  Waits for activation' : '  Already signed up')
     return null
   }
-  const activationLink = await activationToken(email, register)
-  await call('POST', '/api/auth/activate', { json: { activationToken: activationLink } })
+  const link = await activationToken(email, async () => {
+    // Signed up in a run that stopped before activating: ask for a new link. Only a waiting account gets one.
+    if (!(await signUp())) await call('POST', '/api/auth/activation/resend', { json: { email } })
+  })
+  if (!link)
+    throw new Error(
+      `${email} can't sign in and got no activation email. Was SEED_PASSWORD changed after the first run?`,
+    )
+  await call('POST', '/api/auth/activate', { json: { activationToken: link } })
   added('account, activated')
   const token = await signIn(email)
   if (!token) throw new Error(`${email} can't sign in after activation`)

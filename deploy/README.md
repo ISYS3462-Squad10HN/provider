@@ -4,7 +4,7 @@ The whole Provider Portal on one computer: web app, gateway, registry, account, 
 
 ## Start
 
-You need Docker with Compose 2.24 or newer, about 4 GB of memory for it, and Node.js 24. In this folder:
+You need Docker with Compose 2.24 or newer, 3 GB of memory for it (right after the start it uses about 2 GB), and Node.js 24. In this folder:
 
 ```sh
 node setup.mjs                          # once: writes .env with new passwords
