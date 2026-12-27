@@ -37,3 +37,10 @@ spring:
       sasl.jaas.config: ${KAFKA_SASL_JAAS_CONFIG:}
       ssl.truststore.location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
       ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+
+booking:
+  drafts-enabled: ${BOOKING_DRAFTS_ENABLED:false}
+  membership-url: ${BOOKING_MEMBERSHIP_URL:}
+  draft-policy-url: ${BOOKING_DRAFT_POLICY_URL:}
+  property-token: ${PROPERTY_INTERNAL_TOKEN:}
+  submission-topic: ${BOOKING_SUBMISSION_TOPIC:rs.pp.pms.booking.create}

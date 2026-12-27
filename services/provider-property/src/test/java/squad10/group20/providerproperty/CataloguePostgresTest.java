@@ -124,4 +124,26 @@ class CataloguePostgresTest {
         assertTrue(property.listings("JP", "JP-TYO", owner.id(), room.roomId(), today, today.plusDays(1)).isEmpty());
         assertThrows(CatalogueException.class, () -> catalogue.room("JP", owner.id(), room.roomId()));
     }
+    @Test void policyAndAssignmentHistorySurviveEditsCancellationAndArchive() {
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("History", "Street", "JP-TYO"));
+        var policy = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("History saver", null, BigDecimal.TEN, null, null, true));
+        var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(policy.policyId(), 2));
+        var before = java.time.Instant.now();
+        var edited = catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                new PolicyInput("History saver", null, new BigDecimal("20"), null, null, true));
+        var afterEdit = java.time.Instant.now();
+        assertEquals(policy.revision() + 1, edited.revision());
+        assertEquals(0, catalogue.historicalPolicy("JP", room.roomId(), before).orElseThrow()
+                .percentage().compareTo(BigDecimal.TEN));
+        assertEquals(edited.revision(), catalogue.historicalPolicy("JP", room.roomId(), afterEdit).orElseThrow().revision());
+        catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                new PolicyInput("History saver", null, new BigDecimal("20"), null, null, false));
+        var afterCancel = java.time.Instant.now();
+        assertFalse(catalogue.historicalPolicy("JP", room.roomId(), afterCancel).orElseThrow().active());
+        catalogue.archiveRoom("JP", owner.id(), room.roomId());
+        assertTrue(catalogue.historicalPolicy("JP", room.roomId(), before).orElseThrow().active());
+        assertTrue(catalogue.historicalPolicy("JP", room.roomId(), java.time.Instant.now()).isEmpty());
+    }
+
 }

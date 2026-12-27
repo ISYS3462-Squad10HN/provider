@@ -46,7 +46,8 @@ public class PropertyServiceImpl implements PropertyService {
         try {
             var market = repository.market(r.country(), r.cityCode());
             if (market.isEmpty()) return failure(mode, "ERR_INVALID_LOCATION", "Unknown or mismatched market.");
-            var full = "FULL_TEXT_V1".equals(mode) ? FullTextQuery.parse(r.q()) : null;
+            var listings = repository.listings(r.country(),r.cityCode(),null,null,r.checkInDate(),r.checkOutDate());
+            var full = "FULL_TEXT_V1".equals(mode) ? FullTextQuery.parse(r.q(), listings) : null;
             String scope = scope(r,full);
             String after = null;
             if (r.cursor() != null) {
@@ -62,8 +63,7 @@ public class PropertyServiceImpl implements PropertyService {
                     ? repository.keywordScores(r.country(), r.cityCode(), term) : Map.of();
             var grouped = new LinkedHashMap<String, List<Listing>>();
             var providerHits = new java.util.HashMap<String,Set<String>>();
-            var eligible = repository.listings(r.country(),r.cityCode(),null,null,r.checkInDate(),r.checkOutDate())
-                    .stream().filter(l -> eligible(l,r));
+            var eligible = listings.stream().filter(l -> eligible(l,r));
             if (full==null) {
                 eligible.filter(l -> matches(l,r,keywords))
                         .sorted(Comparator.comparingInt((Listing l) -> score(l,r,keywords)).reversed()
