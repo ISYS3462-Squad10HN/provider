@@ -7,6 +7,9 @@ import squad10.group20.providerproperty.dto.Catalogue.*;
 import squad10.group20.providerproperty.dto.PropertyMessages.Market;
 
 public interface CatalogueService {
+    boolean verifyDiscount(DiscountEvidence evidence);
+    HistoricalPolicy historicalPolicy(String country, String roomId, java.time.Instant at);
+    RoomPolicy roomPolicy(String country, String roomId, java.time.Instant at);
     ProviderView saveProvider(String country, Provider owner, ProviderInput input);
     String syncProvider(String country, Provider owner);
     List<ArchivedRoom> archivedRooms(String country, String owner);

@@ -40,7 +40,11 @@ public final class PropertyMessages {
             List<String> images, @JsonInclude(ALWAYS) DiscountPolicy discountPolicy) {}
 
     public record DiscountPolicy(String policyId, String packageName, BigDecimal discountPercentage,
-            String eligibleMembership) {}
+            String eligibleMembership, long revision, LocalDate startsOn, LocalDate endsOn, String timeZone) {
+        public DiscountPolicy(String policyId, String packageName, BigDecimal discountPercentage, String eligibleMembership) {
+            this(policyId, packageName, discountPercentage, eligibleMembership, 1, null, null, null);
+        }
+    }
 
     public record Error(String errorCode, String message) {}
 
