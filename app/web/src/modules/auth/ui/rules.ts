@@ -102,3 +102,11 @@ export function passwordChecks(password: string): PasswordCheck[] {
 }
 
 export const passwordMeetsRules = (password: string) => passwordChecks(password).every((c) => c.met)
+
+export function splitPhone(phone: string, residence?: string) {
+  const code = callingCodes.find((c) => phone.startsWith(c.code))?.code ?? ''
+  return { country: countryForCode(code, residence) ?? '', dialCode: code, number: phone.slice(code.length).replace(/^\+/, '') }
+}
+
+export const toE164 = (dialCode: string, number: string) =>
+  dialCode + (dialCode === '+39' ? phoneDigits(number) : phoneDigits(number).replace(/^0/, ''))

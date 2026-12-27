@@ -12,6 +12,8 @@ export {
   passwordChecks,
   passwordMeetsRules,
   phoneDigits,
+  splitPhone,
+  toE164,
   validateEmail,
   validatePhone,
 } from './ui/rules'

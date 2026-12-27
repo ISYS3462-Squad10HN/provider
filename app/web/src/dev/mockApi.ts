@@ -69,13 +69,14 @@ const profile: Profile = {
   companyName: 'Sakura Stay Co.',
   category: 'HOTEL',
   email: google() ? 'sakura.stay.osaka@gmail.com' : DEMO_EMAIL,
-  dialCode: '+81',
-  phoneNumber: '9012345678',
+  phone: '+819012345678',
   address: '2-14-7 Namba, Chuo-ku, Osaka 542-0076',
   countryCode: 'JP',
   logoUrl: null,
-  authMethod: google() ? 'GOOGLE' : 'LOCAL',
+  authMethod: google() ? 'SSO' : 'LOCAL',
 }
+// When the country can change again (two months after the last change).
+let nextMoveAt: Date | null = null
 
 // Country of residence: every country (the account service lists all ISO countries, PR #89).
 const countryList = callingCodes
@@ -89,30 +90,49 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
       ? new Reply(503, { detail: 'Account service unavailable' })
       : new Reply(200, profile)
   if (method === 'PUT' && path === '/providers/me') {
-    const update = body as ProfileUpdate
-    if (profile.authMethod === 'GOOGLE') update.email = profile.email
-    if (update.email.toLowerCase() === 'taken@sakurastay.jp')
+    const { companyName, category, phone, address, ...other } = body as ProfileUpdate
+    const invalid = (field: string) =>
+      new Reply(400, { detail: 'Invalid request', errors: [{ field, message: 'Invalid value' }] })
+    // Anything else, such as the email, is refused.
+    if (Object.keys(other).length) return invalid('request')
+    if (!/^\+[1-9][0-9]{1,14}$/.test(phone)) return invalid('phone')
+    if (phone === '+819000000000')
       return new Reply(409, {
-        detail: 'An account already uses this email.',
-        errors: [{ field: 'email', message: 'Another account already uses this email.' }],
+        detail: 'Profile could not be updated',
+        errors: [{ field: 'phone', message: 'Already in use' }],
       })
-    Object.assign(profile, update)
+    Object.assign(profile, {
+      companyName,
+      category: category ?? profile.category,
+      phone,
+      address,
+    })
     return new Reply(200, profile)
   }
   if (method === 'POST' && path === '/providers/me/logo') {
     // 'mock-fail' = '/providers/me/logo': the fields save, then the logo fails.
     if (sessionStorage.getItem('mock-fail') === path)
       return new Reply(503, { detail: 'Logo storage unavailable' })
-    const file = (body as FormData).get('logo') as File
+    const file = (body as FormData).get('file') as File
     profile.logoUrl = URL.createObjectURL(file)
     return new Reply(200, profile)
   }
   if (method === 'DELETE' && path === '/providers/me/logo') {
     profile.logoUrl = null
-    return new Reply(200, profile)
+    return new Reply(204)
   }
-  if (method === 'POST' && path === '/providers/me/country') {
-    profile.countryCode = (body as { countryCode: string }).countryCode
+  if (method === 'PUT' && path === '/providers/me/country') {
+    const { countryCode } = body as { countryCode: string }
+    if (countryCode === profile.countryCode) return new Reply(200, profile)
+    if (nextMoveAt)
+      return new Reply(409, {
+        detail: 'Country of residence can only be changed once every two months',
+        code: 'COUNTRY_CHANGE_COOLDOWN',
+        nextAllowedAt: nextMoveAt.toISOString(),
+      })
+    nextMoveAt = new Date()
+    nextMoveAt.setMonth(nextMoveAt.getMonth() + 2)
+    profile.countryCode = countryCode
     return new Reply(200, profile)
   }
   if (method === 'POST' && path === '/providers/me/password') {
@@ -120,7 +140,7 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
       currentPassword: string
       newPassword: string
     }
-    if (profile.authMethod === 'GOOGLE')
+    if (profile.authMethod === 'SSO')
       return new Reply(403, { detail: 'This account signs in with Google and has no password.' })
     if (currentPassword !== demoPassword)
       return new Reply(422, {

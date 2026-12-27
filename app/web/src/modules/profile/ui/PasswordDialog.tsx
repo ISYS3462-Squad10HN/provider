@@ -96,7 +96,6 @@ function PasswordFields({
     <form ref={formRef} className={styles.form} onSubmit={onSubmit} noValidate>
       <h2 id="password-dialog-title">Change password</h2>
       <p className={styles.note}>Fields marked * are required.</p>
-      {error ? <Alert tone="error">{error}</Alert> : null}
 
       <TextField
         label="Current password"
@@ -130,6 +129,7 @@ function PasswordFields({
         required
       />
 
+      {error ? <Alert tone="error">{error}</Alert> : null}
       <div className="dialog__actions">
         <Button variant="ghost" type="button" onClick={close} disabled={changing}>
           Cancel
