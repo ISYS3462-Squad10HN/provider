@@ -4,7 +4,7 @@ import styles from './PasswordRules.module.css'
 
 /**
  * The four password rules (PP-REG-M01), ticked while the person types. Used under every new-password field
- * (D-08 now; sign-up and "set a new password" later).
+ * (sign-up).
  */
 export function PasswordRules({ password }: { password: string }) {
   return (

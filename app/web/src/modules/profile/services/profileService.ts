@@ -69,9 +69,5 @@ export const profileService = {
   changeCountry: async (countryCode: string, asProvider: string | null) =>
     toProfile(await httpClient.put(urls.profile.country, { countryCode }, { asProvider })),
 
-  /** Local accounts only; Google accounts have no password. */
-  changePassword: (currentPassword: string, newPassword: string, asProvider: string | null) =>
-    httpClient.post<void>(urls.profile.password, { currentPassword, newPassword }, { asProvider }),
-
   countries: () => httpClient.get<Country[]>(urls.auth.countries),
 }

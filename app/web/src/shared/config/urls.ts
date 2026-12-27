@@ -26,7 +26,6 @@ export const urls = {
     logo: '/providers/me/logo',
     // Moves the account to the shard for the new country (PP-PROFILE-U02).
     country: '/providers/me/country',
-    password: '/providers/me/password',
   },
   bookings: {
     list: '/bookings',

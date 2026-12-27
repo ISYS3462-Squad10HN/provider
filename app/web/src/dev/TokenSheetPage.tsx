@@ -1484,24 +1484,16 @@ export function TokenSheetPage() {
             <h2>Profile parts</h2>
             <span>
               W-09: logo field (the ImageUploader hook with one image; initials until there is a
-              logo), value box (password, a Google account's email), password rules ticked while
-              typing (D-08, later sign-up).
+              logo), value box (an email that can't be changed), password rules ticked while typing
+              (sign-up).
             </span>
           </div>
           <div className={styles.grid3}>
             <LogoField logoUrl={null} companyName="Sakura Stay Co." onChange={() => {}} />
             <LogoField logoUrl={room1} companyName="Sakura Stay Co." onChange={() => {}} />
-            <ValueBox
-              label="Password"
-              secret
-              hint="Value box: shown, not typed into here; always eight dots."
-              action={
-                <Button variant="quiet" size="small">
-                  <PencilIcon />
-                  Change
-                </Button>
-              }
-            />
+            <ValueBox label="Email" hint="Value box: shown, not typed into here.">
+              reception@sakurastay.jp
+            </ValueBox>
           </div>
           <div className={styles.grid3}>
             <PasswordRules password="" />

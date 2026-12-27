@@ -10,7 +10,6 @@ import {
   reconnect,
   renderScreen,
   signIn,
-  slowComputer,
   stubServer,
   type,
 } from '@/test/screen'
@@ -31,7 +30,6 @@ const sakura: Profile = {
 const SAVE = 'PUT /providers/me'
 const LOGO = 'POST /providers/me/logo'
 const COUNTRY = 'PUT /providers/me/country'
-const PASSWORD = 'POST /providers/me/password'
 
 async function open(profile: Partial<Profile> = {}) {
   const server = stubServer({
@@ -140,11 +138,17 @@ describe('W-09 save', () => {
     expect(screen.queryByRole('textbox', { name: /Email/ })).toBeNull()
   })
 
-  it('offers no password to a Google account', async () => {
-    await open({ authMethod: 'SSO' })
-    expect(screen.getByText(/From your Google account/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Change password' })).toBeNull()
-  })
+  it.each([
+    ['LOCAL', /You sign in with your email or phone number, and your password/],
+    ['SSO', /You sign in with Google/],
+  ] as const)(
+    'says how a %s account signs in, without a password change',
+    async (authMethod, text) => {
+      await open({ authMethod })
+      expect(screen.getByText(text)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /password/i })).toBeNull()
+    },
+  )
 
   it('goes back to the saved values on Cancel, after asking', async () => {
     const server = await open()
@@ -295,69 +299,5 @@ describe('D-05 country of residence', () => {
     server.answer(COUNTRY, OFFLINE)
     const question = await saveKorea()
     expect(await within(question).findByText(/can’t tell if your account moved/)).toBeTruthy()
-  })
-})
-
-describe('D-08 change password', () => {
-  async function openPassword() {
-    const server = await open()
-    press('Change password')
-    return { server, form: await dialog('Change password') }
-  }
-  const fill = (current: string, next: string, repeat = next) => {
-    type('Current password *', current)
-    type('New password *', next)
-    type('Repeat new password *', repeat)
-  }
-
-  it('changes it, closes, and says so without keeping the password on the page', async () => {
-    const { server, form } = await openPassword()
-    server.answer(PASSWORD, undefined)
-    fill('Old-pass1', 'New-pass1')
-    press('Change password', form)
-    expect(await screen.findByText('Password changed')).toBeTruthy()
-    expect(server.calls(PASSWORD)[0].body).toMatchObject({
-      currentPassword: 'Old-pass1',
-      newPassword: 'New-pass1',
-    })
-    expect(screen.queryByDisplayValue('New-pass1')).toBeNull()
-  })
-
-  it('sends nothing when the rules aren’t met or the two don’t match', async () => {
-    const { server, form } = await openPassword()
-    fill('Old-pass1', 'short', 'shorter')
-    press('Change password', form)
-    expect(within(form).getByText(/meets all four rules/)).toBeTruthy()
-    expect(within(form).getByText('The two new passwords don’t match.')).toBeTruthy()
-    expect(server.calls(PASSWORD)).toHaveLength(0)
-  })
-
-  it('marks the current password when it is wrong, and lets go once it is retyped', async () => {
-    slowComputer()
-    const { server, form } = await openPassword()
-    server.answer(
-      PASSWORD,
-      new Failure(400, { errors: [{ field: 'currentPassword', message: 'Invalid value' }] }),
-    )
-    fill('Wrong-pass1', 'New-pass1')
-    press('Change password', form)
-    expect(await within(form).findByText('That isn’t your current password.')).toBeTruthy()
-    await waitFor(() => expect(document.activeElement).toBe(field('Current password *')))
-    type('Current password *', 'Old-pass1')
-    expect(within(form).queryByText('That isn’t your current password.')).toBeNull()
-  })
-
-  it.each([
-    ['429', new Failure(429)],
-    ['503', new Failure(503)],
-    ['no connection', OFFLINE],
-  ])('doesn’t blame the current password for a brief failure (%s)', async (_, failure) => {
-    const { server, form } = await openPassword()
-    server.answer(PASSWORD, failure)
-    fill('Old-pass1', 'New-pass1')
-    press('Change password', form)
-    expect(await within(form).findByText(/Try again in a moment/)).toBeTruthy()
-    expect(errorIsAtTheButtons(/Try again in a moment/, 'Change password')).toBe(true)
-    expect(within(form).queryByText('That isn’t your current password.')).toBeNull()
   })
 })

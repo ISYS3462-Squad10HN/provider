@@ -12,8 +12,6 @@
 .box {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
   min-height: var(--control-height);
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
   border: 1px solid var(--line-strong);
@@ -25,10 +23,6 @@
 .value {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.dots {
-  letter-spacing: 0.2em;
 }
 
 .hint {

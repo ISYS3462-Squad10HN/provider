@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fieldErrors, HttpError, signedInProviderId as signedInId } from '@/shared/http/httpClient'
-import { isFinalAnswer, isTemporary } from '@/shared/http/temporary'
+import { isTemporary } from '@/shared/http/temporary'
 import { formatDate } from '@/shared/format'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { profileService, type Profile, type ProfileUpdate } from '../services/profileService'
@@ -198,37 +198,6 @@ export function useChangeCountry() {
         return await mutation.mutateAsync({ countryCode, providerId })
       } catch (error) {
         throw moveError(error, fieldsSaved)
-      }
-    },
-    changing: mutation.isPending,
-  }
-}
-
-/** D-08. Throws a message for the form; `wrongCurrent` marks the current-password field. */
-export function useChangePassword() {
-  const mutation = useMutation({
-    mutationFn: ({ current, next }: { current: string; next: string }) =>
-      profileService.changePassword(current, next, signedInId()),
-  })
-  return {
-    change: async (current: string, next: string) => {
-      try {
-        await mutation.mutateAsync({ current, next })
-      } catch (error) {
-        const fields = fieldErrors(error)
-        if (fields.newPassword) throw new Error(fields.newPassword)
-        if (
-          fields.currentPassword ||
-          (error instanceof HttpError && (error.status === 400 || error.status === 422))
-        )
-          throw Object.assign(new Error('That isn’t your current password.'), {
-            wrongCurrent: true,
-          })
-        throw new Error(
-          isFinalAnswer(error)
-            ? error.message
-            : 'The password wasn’t changed. Try again in a moment.',
-        )
       }
     },
     changing: mutation.isPending,
