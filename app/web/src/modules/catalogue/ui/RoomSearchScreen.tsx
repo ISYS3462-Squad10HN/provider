@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { plural } from '@/shared/format'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
@@ -14,6 +14,7 @@ import {
   PageMessage,
   SignpostPicture,
 } from '@/shared/ui'
+import { tabStorage } from '@/shared/stores/tabStorage'
 import { useRoomSearch, useSearchCities, useToday } from '../hooks/useRoomSearch'
 import { RoomSearchForm } from './RoomSearchForm'
 import styles from './RoomSearchScreen.module.css'
@@ -25,6 +26,8 @@ export function RoomSearchScreen() {
   const [params, setParams] = useSearchParams()
   const today = useToday()
   const cities = useSearchCities()
+  const results = useRef<HTMLDivElement>(null)
+  const justSearched = useRef(false)
   const draft = useMemo(() => draftFromParams(params, today), [params, today])
 
   const countryOf = (cityId: string) =>
@@ -33,6 +36,15 @@ export function RoomSearchScreen() {
   // A city in the URL that isn't in the list: the market isn't covered (ERR_INVALID_LOCATION).
   const unknownCity =
     !cities.isPending && !cities.isError && draft.cityId !== '' && !countryOf(draft.cityId)
+
+  // After pressing Search the answer comes into view and takes the focus: the filters can fill the whole window.
+  const onAnswer = useCallback(() => {
+    const area = results.current
+    if (!justSearched.current || !area) return
+    justSearched.current = false
+    area.focus({ preventScroll: true })
+    if (area.getBoundingClientRect().top > window.innerHeight * 0.6) area.scrollIntoView()
+  }, [])
 
   return (
     <div>
@@ -44,7 +56,10 @@ export function RoomSearchScreen() {
         cityGroups={cities.groups}
         citiesPending={cities.isPending}
         today={today}
-        onSearch={(next) => setParams(draftToParams(next))}
+        onSearch={(next) => {
+          justSearched.current = true
+          setParams(draftToParams(next))
+        }}
       />
       {cities.isError ? (
         <Alert
@@ -60,7 +75,13 @@ export function RoomSearchScreen() {
       ) : unknownCity ? (
         <NotCovered />
       ) : query ? (
-        <Results query={query} ranked={filterCount(draft) > 0 || draft.q.trim() !== ''} />
+        <div ref={results} className={styles.results} tabIndex={-1}>
+          <Results
+            query={query}
+            ranked={filterCount(draft) > 0 || draft.q.trim() !== ''}
+            onAnswer={onAnswer}
+          />
+        </div>
       ) : !draft.cityId ? (
         <EmptyState picture={<MagnifierPicture />} title="See what customers find">
           Choose a city and dates, then search. Your own rooms show too, marked “You”.
@@ -84,7 +105,15 @@ type Query = NonNullable<ReturnType<typeof toQuery>>
  * `ranked`: a term or filters were given. Any of them is enough to match (PP-SEARCH-M01 OR); providers that match
  * more of them come first (OPEN_POINTS F40).
  */
-function Results({ query, ranked }: { query: Query; ranked: boolean }) {
+function Results({
+  query,
+  ranked,
+  onAnswer,
+}: {
+  query: Query
+  ranked: boolean
+  onAnswer: () => void
+}) {
   const search = useRoomSearch(query)
   const ownId = useSessionStore((s) => s.provider?.id)
   const location = useLocation()
@@ -92,12 +121,19 @@ function Results({ query, ranked }: { query: Query; ranked: boolean }) {
   const partial = search.data?.pages.some((page) => page.partial) ?? false
   useKeepScroll(location.key, items.length > 0)
 
+  const answered = !search.isPending
+  useEffect(() => {
+    if (answered) onAnswer()
+  }, [answered, location.key, onAnswer])
+
   // Loads the next page as the end of the list comes into view (PP-SEARCH-M02); the button does the same.
   const more = useRef<HTMLDivElement>(null)
-  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = search
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, isRefetchError, fetchNextPage } =
+    search
   useEffect(() => {
     const target = more.current
-    if (!target || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return
+    if (!target || !hasNextPage || isFetchingNextPage || isFetchNextPageError || isRefetchError)
+      return
     if (typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(
       (entries) => {
@@ -107,11 +143,12 @@ function Results({ query, ranked }: { query: Query; ranked: boolean }) {
     )
     observer.observe(target)
     return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, isRefetchError, fetchNextPage])
 
   if (search.isPending) return <LoadingText>Searching…</LoadingText>
 
-  if (search.isError) {
+  // Only when nothing loaded: a failed next page or refresh keeps the results already shown (`isError` is true then too).
+  if (search.isLoadingError) {
     if (isUnavailable(search.error))
       return (
         <PageMessage
@@ -148,7 +185,20 @@ function Results({ query, ranked }: { query: Query; ranked: boolean }) {
       <h2 id="results-title" className="sr-only">
         Results
       </h2>
-      {partial ? (
+      {isRefetchError ? (
+        <div className={styles.partial}>
+          <Alert
+            tone="error"
+            action={
+              <Button variant="secondary" size="small" onClick={() => void search.refetch()}>
+                Try again
+              </Button>
+            }
+          >
+            The search didn't refresh. These results may be out of date.
+          </Alert>
+        </div>
+      ) : partial ? (
         <div className={styles.partial}>
           <Alert
             tone="warning"
@@ -231,13 +281,14 @@ function useKeepScroll(entryKey: string, ready: boolean) {
   useLayoutEffect(() => {
     // 'default' is the first page load, which every tab shares: nothing to come back to.
     if (!ready || navigationType !== 'POP' || entryKey === 'default') return
-    const saved = Number(sessionStorage.getItem(storageKey))
+    const saved = Number(tabStorage.get(storageKey))
     if (saved > 0) window.scrollTo(0, saved)
   }, [ready, storageKey, navigationType, entryKey])
 
-  useEffect(() => {
+  // Before the next page scrolls to its own top, or that would be saved as this page's place.
+  useLayoutEffect(() => {
     if (entryKey === 'default') return
-    const save = () => sessionStorage.setItem(storageKey, String(Math.round(window.scrollY)))
+    const save = () => tabStorage.set(storageKey, String(Math.round(window.scrollY)))
     window.addEventListener('scroll', save, { passive: true })
     return () => window.removeEventListener('scroll', save)
   }, [storageKey, entryKey])

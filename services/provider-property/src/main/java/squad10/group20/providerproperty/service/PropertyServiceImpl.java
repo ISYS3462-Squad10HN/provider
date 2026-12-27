@@ -72,7 +72,7 @@ public class PropertyServiceImpl implements PropertyService {
                 Listing first = rooms.getFirst();
                 List<String> types = rooms.stream().map(Listing::roomType).distinct().sorted().toList();
                 List<String> amenities = rooms.stream().flatMap(l -> l.amenities().stream()).distinct().sorted().toList();
-                int quantity = rooms.stream().mapToInt(Listing::availableQuantity).sum();
+                int quantity = (int) Math.min(Integer.MAX_VALUE, rooms.stream().mapToLong(Listing::availableQuantity).sum());
                 BigDecimal price = rooms.stream().map(l -> prices.convert(l.price(), l.currency()))
                         .min(BigDecimal::compareTo).orElseThrow();
                 items.add(new ProviderSummary(id, first.providerName(), first.category(), first.logoUrl(),

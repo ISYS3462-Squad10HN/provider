@@ -1,13 +1,43 @@
 // Field rules for the catalogue forms (room form W-05, branch dialog D-07). Pure functions, so they are unit-tested.
+import { fieldErrors, HttpError } from '@/shared/http/httpClient'
 
 export const NAME_MAX = 100
 export const DESCRIPTION_MAX = 1000
 export const ADDRESS_MAX = 200
 
 export type RoomFieldErrors = Partial<
-  Record<'name' | 'description' | 'count' | 'guests' | 'price', string>
+  Record<'name' | 'description' | 'count' | 'guests' | 'price' | 'package', string>
 >
 export type BranchFieldErrors = Partial<Record<'name' | 'city' | 'address', string>>
+
+/** What the service refused, under the field it is about. Empty when it isn't about one: then a message is shown. */
+export function refusedRoomFields(error: unknown): RoomFieldErrors {
+  const found = fieldErrors(error)
+  const errors: RoomFieldErrors = {}
+  if (found.name) errors.name = 'This name can’t be used. Check it.'
+  if (found.description) errors.description = 'This description can’t be used. Check it.'
+  if (found.listedQuantity) errors.count = 'This number can’t be used. Check it.'
+  if (found.maxGuests) errors.guests = 'This number can’t be used. Check it.'
+  if (found.nightlyPrice) errors.price = 'This price can’t be used. Check it.'
+  if (found.policyId) errors.package = 'This package can’t be used. Choose another one.'
+  // The service's two conflicts come without a field name.
+  if (error instanceof HttpError && error.status === 409) {
+    if (/policy|package/i.test(error.message))
+      errors.package = 'This package has ended. Choose another one, or no discount.'
+    else if (/already taken/i.test(error.message))
+      errors.count = 'More rooms than this are already booked on a coming day.'
+  }
+  return errors
+}
+
+export function refusedBranchFields(error: unknown): BranchFieldErrors {
+  const found = fieldErrors(error)
+  const errors: BranchFieldErrors = {}
+  if (found.name) errors.name = 'This name can’t be used. Check it.'
+  if (found.cityCode) errors.city = 'This city can’t be used. Choose another one.'
+  if (found.address) errors.address = 'This address can’t be used. Check it.'
+  return errors
+}
 
 /** "16,000" and "16 000" count as 16000. */
 export const digits = (value: string) => value.replace(/[\s,]/g, '')

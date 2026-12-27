@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fieldErrors, HttpError, signedInProviderId as signedInId } from '@/shared/http/httpClient'
 import { isFinalAnswer, isTemporary } from '@/shared/http/temporary'
+import { formatDate } from '@/shared/format'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { profileService, type Profile, type ProfileUpdate } from '../services/profileService'
-import { shrinkLogo } from './shrinkLogo'
+import { LOGO_MIN_PX, shrinkLogo } from './shrinkLogo'
 
 export const profileKeys = {
   // Kept per provider, so one account's profile is never shown to the next one signed in.
@@ -81,6 +82,8 @@ class LogoNotSaved extends Error {
 function logoMessage(error: unknown) {
   if (error instanceof HttpError && error.status === 413)
     return 'Your other changes are saved, but the logo is too large. It can be up to 5 MB.'
+  if (fieldErrors(error).file)
+    return `Your other changes are saved, but this logo can’t be used. Choose a JPG or PNG at least ${LOGO_MIN_PX} pixels on each side.`
   return 'Your other changes are saved, but the logo wasn’t. Try again.'
 }
 
@@ -106,7 +109,10 @@ export function useSaveProfile() {
       try {
         if (logo.kind === 'upload')
           return await profileService.uploadLogo(await shrinkLogo(logo.file), providerId)
-        if (logo.kind === 'remove') return await profileService.removeLogo(providerId)
+        if (logo.kind === 'remove') {
+          await profileService.removeLogo(providerId)
+          return { ...fields, logoUrl: null }
+        }
       } catch (error) {
         throw new LogoNotSaved(fields, error)
       }
@@ -136,6 +142,44 @@ export function useSaveProfile() {
   }
 }
 
+/** The country can't change yet: when it can, from the service's two-month rule. */
+function nextMoveDate(error: unknown) {
+  if (!(error instanceof HttpError) || error.status !== 409) return null
+  const { code, nextAllowedAt } = (error.body ?? {}) as { code?: unknown; nextAllowedAt?: unknown }
+  return code === 'COUNTRY_CHANGE_COOLDOWN' && typeof nextAllowedAt === 'string'
+    ? formatDate(nextAllowedAt)
+    : null
+}
+
+/** A move that failed; `refused` when trying again won't help, so it belongs under the Country field. */
+export type MoveError = Error & { refused?: boolean }
+
+function moveError(error: unknown, fieldsSaved: boolean): MoveError {
+  const also = fieldsSaved ? 'Your other changes are saved. ' : ''
+  const date = nextMoveDate(error)
+  if (date)
+    return Object.assign(
+      new Error(
+        `${also}You can change your country once every two months. The next change is possible on ${date}.`,
+      ),
+      { refused: true },
+    )
+  if (fieldErrors(error).countryCode)
+    return Object.assign(new Error(`${also}This country can’t be used. Choose another one.`), {
+      refused: true,
+    })
+  // No answer at all: the move may have gone through. The service does nothing if asked for the same country again.
+  if (!(error instanceof HttpError))
+    return new Error(
+      `${also}We didn’t hear back, so we can’t tell if your account moved. Try again; it won’t move twice.`,
+    )
+  return new Error(
+    fieldsSaved
+      ? 'Your other changes are saved, but your account wasn’t moved. Try again.'
+      : 'Your account wasn’t moved. Nothing changed; try again.',
+  )
+}
+
 /** D-05: the account moves to the new country's shard; the person stays signed in. */
 export function useChangeCountry() {
   const keepSaved = useKeepSaved()
@@ -145,12 +189,15 @@ export function useChangeCountry() {
     onSuccess: (profile, { providerId }) => keepSaved(providerId, profile),
   })
   return {
-    /** `providerId`: the provider who pressed Save; the move is never sent once they are signed out. */
-    change: async (countryCode: string, providerId: string | null) => {
+    /**
+     * `providerId`: the provider who pressed Save; the move is never sent once they are signed out.
+     * `fieldsSaved`: the same Save already stored other fields, so a failure says so.
+     */
+    change: async (countryCode: string, providerId: string | null, fieldsSaved = false) => {
       try {
         return await mutation.mutateAsync({ countryCode, providerId })
-      } catch {
-        throw new Error('Your account wasn’t moved. Nothing changed; try again.')
+      } catch (error) {
+        throw moveError(error, fieldsSaved)
       }
     },
     changing: mutation.isPending,

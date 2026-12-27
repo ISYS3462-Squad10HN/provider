@@ -21,8 +21,8 @@
   font-size: var(--type-h3);
 }
 
-/* Ended: no gold (it no longer gives Premium anything); an outline keeps it visible on a hovered row. */
-.ended {
+/* Scheduled or ended: no gold (it gives Premium nothing now); an outline keeps it visible on a hovered row. */
+.notRunning {
   background: var(--card);
   color: var(--sumi-2);
   box-shadow: inset 0 0 0 1px var(--line-strong);

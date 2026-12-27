@@ -1,3 +1,5 @@
+import { tabStorage } from '@/shared/stores/tabStorage'
+
 /**
  * Where to go after signing in. Password sign-in keeps it in the router state; Google sign-in leaves the app
  * (Google, then /auth/callback), which loses that state, so the address is kept in sessionStorage for the
@@ -11,14 +13,14 @@ const isInApp = (path: unknown): path is string =>
 
 /** Call just before leaving for Google. */
 export function rememberReturn(path: string | undefined) {
-  if (isInApp(path)) sessionStorage.setItem(KEY, path)
-  else sessionStorage.removeItem(KEY)
+  if (isInApp(path)) tabStorage.set(KEY, path)
+  else tabStorage.remove(KEY)
 }
 
 /** Call once signed in after Google: the kept address (used up), or Bookings. */
 export function takeReturn(): string {
-  const path = sessionStorage.getItem(KEY)
-  sessionStorage.removeItem(KEY)
+  const path = tabStorage.get(KEY)
+  tabStorage.remove(KEY)
   return isInApp(path) ? path : FALLBACK
 }
 

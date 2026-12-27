@@ -12,24 +12,26 @@ cp .env.example .env      # set VITE_GATEWAY_URL if the gateway is not on localh
 npm install
 npm run dev               # http://localhost:5173, /api goes to the gateway
 npm run dev:mock          # http://localhost:5173, a sample backend in the browser answers /api (no gateway)
+npm run dev:live          # sign-in and profile from the account service on localhost:8081, sample backend for the rest
+npm run dev:live-catalogue # the same, plus branches, rooms and discounts from the catalogue service on localhost:8082
 ```
 
 Sample backend (`dev:mock`): sign in with `reception@sakurastay.jp` / `sakura-demo`. Data resets on reload, except
 the Partner network subscription, which is kept for the session because paying leaves the page. Useful switches in
 the browser console, then reload:
 
-- `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no branches, rooms or packages.
+- `sessionStorage.setItem('mock-api-empty', '1')`: a new provider with no category, branches, rooms, packages or bookings.
 - `sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'ending' | 'expired')` and
   `sessionStorage.removeItem('mock-partner-network')`: Partner network states.
-- `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (email read-only, no password).
+- `sessionStorage.setItem('mock-google', '1')`: the profile of a Google account (no password).
 - `sessionStorage.setItem('mock-latency', '4000')`: every answer takes 4 s, to look at loading states.
 - `sessionStorage.setItem('mock-fail', '/providers/me')`: the profile fails to load, to look at the error state.
 - `sessionStorage.setItem('mock-down', '/bookings')`: every address starting with this answers 503, to look at the
   "Back in a moment" state (`/search` for room search, `/auth/login` for sign-in).
 - `sessionStorage.setItem('mock-search-partial', '1')`: room search says some results are missing.
 - `sessionStorage.removeItem('mock-api-signed-in')` while signed in, then open another page: the session has run out.
-- On Profile, the email `taken@sakurastay.jp` gets the "already used" answer; the current password for Change
-  password is the demo password.
+- On Profile, the phone number `+81 90 0000 0000` gets the "already used" answer; a second
+  country change is refused for two months; the current password for Change password is the demo password.
 - Continue with Google opens `/dev/google`, which stands in for Google: pick a known account, or a new one to finish
   signing up. The phone number `+81 90 0000 0000` gets the "already used" answer.
 
@@ -45,6 +47,26 @@ On Windows, if Git checks files out with CRLF line ends, `format:check` lists ev
 
 Design reference: `/dev/tokens` (development builds only) shows every colour with its contrast, type, control
 sizes, buttons by job, status marks, icons, fields, notices, full-page messages, empty states and shared parts.
+
+## Container
+
+The image builds the app and serves it with nginx, which also forwards `/api` and the Google sign-in addresses to the
+gateway. The gateway's address is read when the container starts, so one image fits every machine.
+
+```bash
+docker build -t provider-web app/web        # from the repository root
+docker run -p 8088:8080 -e GATEWAY_URL=http://192.168.1.14:8080 provider-web      # http://localhost:8088
+```
+
+- `GATEWAY_URL` has no slash at the end. Use an IP address or a DNS name: nginx doesn't read `/etc/hosts`, so Docker's
+  `extra_hosts` names don't work.
+- The HTTPS ingress in front must set `X-Forwarded-Proto` itself and keep the `Host` header. The account service builds
+  Google's return address from them, and its refresh cookie needs HTTPS (browsers also accept it on `localhost`).
+- `ACCOUNT_FRONTEND_ORIGIN` and `ACCOUNT_FRONTEND_CALLBACK` in the account service must use the address people open.
+- Files in `/assets` have a hash in their name and are cached for a year; every other address is checked on each visit.
+
+`node docker/check-image.mjs` (in `app/web`) runs the image next to a stand-in gateway and checks all of this. CI does
+the same on every change.
 
 ## How a request travels
 
@@ -87,7 +109,7 @@ src/
 |---|---|---|
 | `/sign-in` | F-01 Sign in, email or phone + password, Continue with Google (auth) | built |
 | `/register` | F-02 Register (auth) | placeholder |
-| `/bookings`, `/bookings/:id` | W-01 Bookings tabs and search, W-02 booking panel: approve, cancel, archive (bookings) | built |
+| `/bookings`, `/bookings/:id` | W-01 Bookings tabs and search, W-02 booking panel: approve, cancel, archive (bookings); getting-started list for a new provider (onboarding) | built |
 | `/branches` | W-03 Branches, D-07 add branch (catalogue) | built |
 | `/branches/:id` | W-04 Branch rooms, D-07 edit branch, D-04 archive room (catalogue) | built |
 | `/branches/:id/rooms/new`, `/branches/:id/rooms/:roomId/edit` | W-05 Room form (catalogue) | built |
@@ -109,10 +131,11 @@ src/
 |---|---|---|
 | `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/countries`, Google sign-in address, `/auth/sso/exchange`, `/auth/sso/register` | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 429 too many requests, 5xx unavailable. Email, phone and password rules (PP-REG-M01 to M03) in `ui/rules.ts` with tests; `PasswordRules` checklist |
 | `bookings` | `/bookings` (paged, by tab, search, branch), counts, approve, cancel, archive | Payment states: held, paid to you, refund pending / failed / refunded |
-| `catalogue` | `/branches`, `/cities`, rooms (paged), archive, archived rooms, photos, `/search/rooms`, `/search/providers/:id` | Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
-| `discounts` | `/discount-packages` (paged; active list), one, create, update, end, room choices | One package per room; the room form takes active packages from here |
+| `catalogue` | `/catalogue/{JP,KR}/…`: branches, cities (`markets`), rooms, archived rooms; photos (sample only, #131); `/search/rooms`, `/search/providers/:id` | The service keeps the countries apart: lists ask both and are joined, a branch's country is looked up from them. A branch's room numbers and cover come from its room list. Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
+| `discounts` | `/catalogue/{JP,KR}/policies` (list, create, update; ending is `active` false), `/policies/{id}/rooms`, and the branch and room lists | A package is for rooms in one country, one package per room. `PUT /policies/{id}/rooms` sets all its rooms at once. A name in use and a change to an ended package are refused (409). The room form takes the country's packages from here |
 | `subscription` | `/subscriptions/partner-network`, payments, checkout, checkout result | Renewal reminder from 30 days before the end; renewing adds a year after the current end |
-| `profile` | `/providers/me` (get, save), logo (upload, remove), country (moves the account's shard), password | One Save for fields, logo and country (a country change asks first, then moves the account); password is a dialog of its own; Google accounts: email read-only, no password. Shows the Partner network summary from `subscription` |
+| `onboarding` | none of its own: `bookings`, `profile` and `catalogue` | The getting-started list above Bookings for a new provider: category, first branch, rooms. Gone once they are done or a booking has come |
+| `profile` | `/providers/me` (get, save), logo (upload, remove), country (moves the account's shard), password | One Save for fields, logo and country (a country change asks first, then moves the account); password is a dialog of its own; The email can't be changed; Google accounts have no password. Shows the Partner network summary from `subscription` |
 | `ratings` | not yet | |
 
 API paths are guesses until the backend agrees them; the sample backend (`dev/mockApi.ts`) answers all of them.
@@ -126,6 +149,7 @@ Each is a hook with the behaviour plus a default component with our look; screen
 | `PagedTable` | Loads pages by cursor (`{ items, nextCursor }`), loads more at the end of the list; after a failed next page it stops loading on scroll and offers Try again under the rows; table on wide screens, cards on phones |
 | `ConfirmDialog` | Open, wait while the action runs, keep the error if it fails; native `<dialog>` |
 | `MultiSelect` | Filter, toggle, select all / clear; the caller keeps the chosen values |
+| `Combobox` | A search box for one choice from a very long list (cities): best matches first, 50 at a time, keyboard; typing lets go of the earlier choice |
 | `ImageUploader` | Pick, drag to order, cover, descriptions, size and type limits; `replace` for one-image use (the profile logo draws its own tile with the hook) |
 
 ## Shared UI (`shared/ui`)
@@ -154,6 +178,8 @@ Each is a hook with the behaviour plus a default component with our look; screen
   undone use `danger` and ask first, naming the thing ("Archive Deluxe twin?").
 - Cancel in a form is the underlined `ghost` button; leaving with unsaved typing asks "Discard your changes?".
 - Every status is a mark and a word; every notice, full-page message and empty state has a picture.
+- A page that crashes, or whose code can't be downloaded, shows `app/RouteError`. After a new release an open app
+  reloads itself once, because the files of the old release are gone (`app/latePage.ts`).
 - Every screen has its loading, empty and error states; errors say what to do next, and keep what was typed.
 - Text links in a sentence keep the text's weight; links that are the action are semi-bold; links to another page
   in the app are `PageLink` (chevron), links that leave the app show the new-tab icon.

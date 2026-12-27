@@ -4,6 +4,7 @@
   border: 0;
   display: grid;
   gap: var(--space-3);
+  align-content: start; /* beside a longer list, the rows keep their height */
   min-width: 0;
 }
 
@@ -59,7 +60,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
   gap: var(--space-1) var(--space-4);
   max-height: 20rem;
   overflow: auto;

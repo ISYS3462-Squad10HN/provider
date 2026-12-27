@@ -8,6 +8,7 @@ import squad10.group20.providerproperty.config.ProviderAccess;
 import squad10.group20.providerproperty.config.ProviderAccess.Provider;
 import squad10.group20.providerproperty.controller.CatalogueController;
 import squad10.group20.providerproperty.controller.CatalogueErrors;
+import squad10.group20.providerproperty.service.CatalogueException;
 import squad10.group20.providerproperty.service.CatalogueService;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -25,6 +26,30 @@ class CatalogueHttpTest {
         var error = assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> access.preHandle(actual, new MockHttpServletResponse(), new Object()));
         assertEquals(401, error.getStatusCode().value());
+    }
+
+    @Test void refusalNamesTheFieldItIsAbout() throws Exception {
+        var service = mock(CatalogueService.class);
+        when(service.savePolicy(any(), any(), any(), any())).thenThrow(new CatalogueException(
+                CatalogueException.Kind.CONFLICT, "Another package has this name.", "packageName"));
+        var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service)).setControllerAdvice(new CatalogueErrors()).build();
+        mvc.perform(post("/api/catalogue/JP/policies")
+                .requestAttr("catalogueProvider", new Provider("owner", "Name", "PROVIDER_RECEPTIONIST", "HOTEL", null))
+                .contentType("application/json").content("{\"packageName\":\"Winter\",\"discountPercentage\":10,\"active\":true}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("Another package has this name."))
+                .andExpect(jsonPath("$.errors[0].field").value("packageName"));
+    }
+
+    @Test void packageRoomsAreSavedTogether() throws Exception {
+        var service = mock(CatalogueService.class);
+        var owner = new Provider("owner", "Name", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+        when(service.syncProvider("JP", owner)).thenReturn("owner");
+        var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service)).setControllerAdvice(new CatalogueErrors()).build();
+        mvc.perform(put("/api/catalogue/JP/policies/p1/rooms").requestAttr("catalogueProvider", owner)
+                .contentType("application/json").content("{\"roomIds\":[\"r1\",\"r2\"]}")).andExpect(status().isNoContent());
+        verify(service).savePolicyRooms("JP", "owner", "p1", java.util.List.of("r1", "r2"));
+        mvc.perform(put("/api/catalogue/JP/policies/p1/rooms").requestAttr("catalogueProvider", owner)
+                .contentType("application/json").content("{}")).andExpect(status().isBadRequest());
     }
 
     @Test void validationAndAccessErrorsHaveMessages() throws Exception {

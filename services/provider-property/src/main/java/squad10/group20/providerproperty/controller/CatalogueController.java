@@ -133,6 +133,12 @@ public class CatalogueController {
         return service.savePolicy(country, service.syncProvider(country, owner), id, input);
     }
 
+    @PutMapping("/{country}/policies/{id}/rooms") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void savePolicyRooms(@PathVariable String country, @PathVariable String id,
+            @RequestAttribute("catalogueProvider") Provider owner, @Valid @RequestBody PolicyRooms input) {
+        service.savePolicyRooms(country, service.syncProvider(country, owner), id, input.roomIds());
+    }
+
     @PostMapping(value="/{country}/rooms/{id}/images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Image upload(@PathVariable String country, @PathVariable String id,
@@ -140,6 +146,8 @@ public class CatalogueController {
             @RequestParam(value="caption", required=false) String caption) throws IOException {
         if (caption != null && caption.length() > 500) throw new org.springframework.web.server.ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Caption is too long.");
+        if (caption != null && caption.indexOf('\0') >= 0) throw new org.springframework.web.server.ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Caption contains a character that can't be saved.");
         return service.addImage(country, service.syncProvider(country, owner), id, new ImageUpload(file.getBytes(), file.getContentType(), caption));
     }
 

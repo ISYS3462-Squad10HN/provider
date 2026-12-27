@@ -4,6 +4,9 @@ import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -12,6 +15,7 @@ import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -168,24 +172,40 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     @Override
     public List<Room> rooms(String country, String owner, String branchId) {
         branchCurrency(country, owner, branchId);
-        return db(country).query("""
+        return withDetails(country, db(country).query("""
                 SELECT * FROM property_room WHERE branch_id=? AND NOT archived ORDER BY room_name,room_id
-                """, (rs, row) -> room(country, rs), branchId);
+                """, (rs, row) -> room(rs), branchId));
     }
 
-    private Room room(String country, ResultSet rs) throws SQLException {
-        String id = rs.getString("room_id");
-        var amenities = db(country).queryForList("SELECT amenity FROM room_amenity WHERE room_id=? ORDER BY amenity",
-                String.class, id);
-        return new Room(id, rs.getString("branch_id"), rs.getString("room_name"), rs.getString("room_type"),
+    private static Room room(ResultSet rs) throws SQLException {
+        return new Room(rs.getString("room_id"), rs.getString("branch_id"), rs.getString("room_name"), rs.getString("room_type"),
                 rs.getString("description"), rs.getBoolean("shared_on_partner_sites"), rs.getInt("listed_quantity"),
                 rs.getInt("max_guests"), rs.getBigDecimal("nightly_amount"), rs.getString("currency"),
-                amenities, rs.getString("policy_id"), images(country, id));
+                List.of(), rs.getString("policy_id"), List.of());
+    }
+
+    /**
+     * Adds amenities and photos once the rooms are read. Reading them row by row would hold one connection while waiting
+     * for another, and a few readers at the same time would block each other.
+     */
+    private List<Room> withDetails(String country, List<Room> rooms) {
+        if (rooms.isEmpty()) return rooms;
+        Map<String, List<String>> amenities = new HashMap<>();
+        Map<String, List<Image>> images = new HashMap<>();
+        Object[] ids = rooms.stream().map(Room::roomId).toArray();
+        String marks = String.join(",", Collections.nCopies(ids.length, "?"));
+        db(country).query("SELECT room_id,amenity FROM room_amenity WHERE room_id IN (" + marks + ") ORDER BY amenity",
+                (RowCallbackHandler) rs -> amenities.computeIfAbsent(rs.getString(1), room -> new ArrayList<>()).add(rs.getString(2)), ids);
+        db(country).query("SELECT image_id,image_url,caption,room_id FROM room_image WHERE room_id IN (" + marks + ") ORDER BY display_order",
+                (RowCallbackHandler) rs -> images.computeIfAbsent(rs.getString(4), room -> new ArrayList<>()).add(image(country, rs)), ids);
+        return rooms.stream().map(r -> new Room(r.roomId(), r.branchId(), r.name(), r.roomType(), r.description(),
+                r.sharedOnPartnerSites(), r.listedQuantity(), r.maxGuests(), r.nightlyPrice(), r.currency(),
+                amenities.getOrDefault(r.roomId(), List.of()), r.policyId(), images.getOrDefault(r.roomId(), List.of()))).toList();
     }
 
     private Room roomById(String country, String id) {
-        return db(country).queryForObject("SELECT * FROM property_room WHERE room_id=?",
-                (rs, row) -> room(country, rs), id);
+        return withDetails(country, db(country).query("SELECT * FROM property_room WHERE room_id=?", (rs, row) -> room(rs), id))
+                .stream().findFirst().orElseThrow(JdbcCatalogueRepository::missing);
     }
 
     @Override
@@ -248,10 +268,7 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
                         """, key, branch, input.name(), input.roomType(), input.description(), input.sharedOnPartnerSites(),
                         input.listedQuantity(), input.maxGuests(), input.nightlyPrice(), currency, policy);
             } else {
-                Integer excess = db(country).queryForObject("""
-                        SELECT count(*) FROM room_inventory_day WHERE room_id=? AND available_quantity>? AND stay_date >= ?
-                        """, Integer.class, id, input.listedQuantity(), java.time.LocalDate.now(java.time.ZoneId.of(zone(country))));
-                if (excess != null && excess > 0) throw conflict("Update daily availability before reducing quantity.");
+                moveAvailability(country, id, input.listedQuantity());
                 changed(db(country).update("""
                         UPDATE property_room SET room_name=?,room_type=?,description=?,shared_on_partner_sites=?,
                         listed_quantity=?,max_guests=?,nightly_amount=?,currency=?,policy_id=? WHERE room_id=? AND NOT archived
@@ -264,6 +281,24 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             }
             return roomById(country, key);
         });
+    }
+
+    /**
+     * Coming days keep the rooms already taken when the listed quantity changes: from 10 to 8 listed, a day with 9
+     * available (1 taken) gets 7. Refused when a day has more rooms taken than the new quantity.
+     */
+    private void moveAvailability(String country, String roomId, int listedQuantity) {
+        int change = listedQuantity - db(country).queryForObject(
+                "SELECT listed_quantity FROM property_room WHERE room_id=?", Integer.class, roomId);
+        if (change == 0) return;
+        LocalDate today = LocalDate.now(java.time.ZoneId.of(zone(country)));
+        Integer lowest = db(country).queryForObject(
+                "SELECT min(available_quantity) FROM room_inventory_day WHERE room_id=? AND stay_date>=?",
+                Integer.class, roomId, today);
+        if (lowest == null) return;
+        if (lowest + change < 0) throw conflict("More rooms than this are already taken on a coming day.");
+        db(country).update("UPDATE room_inventory_day SET available_quantity=available_quantity+? WHERE room_id=? AND stay_date>=?",
+                change, roomId, today);
     }
 
     @Override
@@ -299,6 +334,7 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     @Override
     public Policy savePolicy(String country, String owner, String id, PolicyInput input) {
         return write(country, owner, false, () -> {
+            checkPolicy(country, owner, id, input);
             String key = id == null ? id() : id;
             if (id == null) {
                 db(country).update("""
@@ -319,6 +355,49 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
         });
     }
 
+    /**
+     * A package that has ended stays ended, and two running packages of a provider can't share a name. The provider row
+     * is locked by write(), so two saves at the same time can't both pass.
+     */
+    private void checkPolicy(String country, String owner, String id, PolicyInput input) {
+        List<Policy> running = running(country, owner);
+        Policy current = id == null ? null : runningPolicy(country, owner, id);
+        // Packages that already share a name can still be ended or changed.
+        if (!input.active() || current != null && sameName(current, input)) return;
+        if (running.stream().anyMatch(p -> sameName(p, input))) throw new CatalogueException(
+                CatalogueException.Kind.CONFLICT, "Another package has this name.", "packageName");
+    }
+
+    private List<Policy> running(String country, String owner) {
+        return db(country).query("""
+                SELECT * FROM discount_policy WHERE provider_id=? AND active
+                AND (ends_on IS NULL OR ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
+                """, (rs, row) -> policy(rs), owner, zone(country));
+    }
+
+    private Policy runningPolicy(String country, String owner, String id) {
+        return running(country, owner).stream().filter(p -> p.policyId().equals(id)).findFirst().orElseThrow(() -> {
+            boolean ended = policies(country, owner).stream().anyMatch(p -> p.policyId().equals(id));
+            return ended ? conflict("This discount package has ended.") : missing();
+        });
+    }
+
+    /** These rooms use the package and no others; a room leaves the package it had. Either every room changes or none. */
+    @Override
+    public void savePolicyRooms(String country, String owner, String id, List<String> roomIds) {
+        write(country, owner, false, () -> {
+            runningPolicy(country, owner, id);
+            for (String room : roomIds) roomBranch(country, owner, room);
+            db(country).update("UPDATE property_room SET policy_id=NULL WHERE policy_id=?", id);
+            for (String room : roomIds) changed(db(country).update("UPDATE property_room SET policy_id=? WHERE room_id=?", id, room));
+            return null;
+        });
+    }
+
+    private static boolean sameName(Policy policy, PolicyInput input) {
+        return policy.packageName().strip().equalsIgnoreCase(input.packageName().strip());
+    }
+
     private String imageUrl(String country, String id) {
         return publicUrl + "/api/catalogue-media/" + country + "/" + id;
     }
@@ -329,7 +408,11 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
 
     private List<Image> images(String country, String roomId) {
         return db(country).query("SELECT image_id,image_url,caption FROM room_image WHERE room_id=? ORDER BY display_order",
-                (rs, row) -> new Image(rs.getString(1), rs.getString(2) == null ? imageUrl(country, rs.getString(1)) : rs.getString(2), rs.getString(3)), roomId);
+                (rs, row) -> image(country, rs), roomId);
+    }
+
+    private Image image(String country, ResultSet rs) throws SQLException {
+        return new Image(rs.getString(1), rs.getString(2) == null ? imageUrl(country, rs.getString(1)) : rs.getString(2), rs.getString(3));
     }
 
     @Override

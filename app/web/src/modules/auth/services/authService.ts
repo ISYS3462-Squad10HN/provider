@@ -50,14 +50,16 @@ export const authService = {
   // The refresh token never reaches the page: the account service keeps it in an httpOnly cookie on /api/auth
   // (PR #89 `f5ad317`). Sign-out sends no body; the cookie says which session to end (the service clears it),
   // and the access token in the Authorization header, if still valid, is revoked too.
-  signOut: () => httpClient.post<void>(urls.auth.logout),
+  signOut: (signal?: AbortSignal) => httpClient.post<void>(urls.auth.logout, undefined, { signal }),
 
   // Used after a page reload: the refresh cookie gives a new access token.
   restore: () => httpClient.post<AuthTokens>(urls.auth.refresh),
 
   googleSignInUrl: () =>
     // The sample backend can't stand in for Google's own pages, so a dev page does (like /dev/checkout).
-    import.meta.env.VITE_MOCK_API === 'true' ? '/dev/google' : GOOGLE_SIGN_IN_URL,
+    import.meta.env.VITE_MOCK_API === 'true' && !import.meta.env.VITE_LIVE_API
+      ? '/dev/google'
+      : GOOGLE_SIGN_IN_URL,
 
   /** Swaps the one-time ticket from the Google callback: signed in, or sign-up still needs fields (F-05). */
   ssoExchange: (ticket: string) => httpClient.post<SsoExchange>(urls.auth.ssoExchange, { ticket }),

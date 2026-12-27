@@ -10,12 +10,13 @@ interface AccountMenuProps {
   email: string
   /** The provider's logo; the circle shows initials when there is none. */
   logoUrl?: string | null
-  onSignOut: () => void
+  onSignOut: () => Promise<void>
 }
 
 /** Logo (or initials) button in the top bar; opens company, email, Profile, Partner network and Sign out. */
 export function AccountMenu({ company, email, logoUrl, onSignOut }: AccountMenuProps) {
   const [open, setOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
@@ -71,9 +72,18 @@ export function AccountMenu({ company, email, logoUrl, onSignOut }: AccountMenuP
               </NavLink>
             ))}
           </nav>
-          <button type="button" className={`${styles.item} ${styles.signOut}`} onClick={onSignOut}>
+          <button
+            type="button"
+            className={`${styles.item} ${styles.signOut}`}
+            aria-disabled={signingOut}
+            onClick={() => {
+              if (signingOut) return
+              setSigningOut(true)
+              void onSignOut()
+            }}
+          >
             <NavIcon name="signOut" size={20} />
-            Sign out
+            {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
       ) : null}

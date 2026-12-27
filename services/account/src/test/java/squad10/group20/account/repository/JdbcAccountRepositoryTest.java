@@ -200,7 +200,9 @@ class JdbcAccountRepositoryTest {
 		verify(directory).update(
 				org.mockito.ArgumentMatchers.contains("ON CONFLICT (provider_id) DO UPDATE"),
 				any(Object[].class));
-		verify(shard, org.mockito.Mockito.never()).update(anyString(), any(Object[].class));
+		verify(shard).update(
+				org.mockito.ArgumentMatchers.contains("SET password_hash"),
+				org.mockito.ArgumentMatchers.eq("new-password-hash"), org.mockito.ArgumentMatchers.eq("provider-local"));
 	}
 
 	@Test

@@ -1,0 +1,144 @@
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSessionStore } from '@/shared/stores/sessionStore'
+import { Failure, press, renderScreen, signIn, stubServer } from '@/test/screen'
+import type { PartnerNetwork } from '../services/subscriptionService'
+import { PartnerNetworkSummary } from './PartnerNetworkSummary'
+import { SubscriptionScreen } from './SubscriptionScreen'
+
+const none: PartnerNetwork = {
+  active: false,
+  status: 'NONE',
+  startedAt: null,
+  endsAt: null,
+  renewFrom: null,
+  annualFee: 200,
+  currency: 'USD',
+}
+const active: PartnerNetwork = {
+  ...none,
+  active: true,
+  status: 'ACTIVE',
+  startedAt: '2026-06-01T00:00:00Z',
+  endsAt: '2027-05-31T00:00:00Z',
+  renewFrom: '2027-05-01T00:00:00Z',
+}
+const STATUS = 'GET /subscriptions/partner-network'
+const PAYMENTS = 'GET /subscriptions/partner-network/payments'
+const CHECKOUT = 'POST /subscriptions/partner-network/checkout'
+
+const assign = vi.fn()
+
+function open(data: PartnerNetwork | Failure, element = <SubscriptionScreen />) {
+  const server = stubServer({ [STATUS]: data, [PAYMENTS]: [] })
+  renderScreen([{ path: '/', element }], '/')
+  return server
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T03:00:00Z') })
+  vi.stubGlobal('location', { assign, href: 'http://x/' })
+  assign.mockClear()
+  signIn()
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  useSessionStore.getState().signOut()
+})
+
+describe('W-10 the one action that fits the status', () => {
+  it('never subscribed: Subscribe, with the price and no empty payments list', async () => {
+    const server = open(none)
+    expect(await screen.findByRole('button', { name: 'Subscribe for a year' })).toBeTruthy()
+    expect(screen.getByText(/200/).textContent).toMatch(/200/)
+    expect(screen.queryByRole('heading', { name: 'Payments' })).toBeNull()
+    expect(server.calls(PAYMENTS)).toHaveLength(0)
+  })
+
+  it('active, long before the end: no way to pay twice, only when renewing opens', async () => {
+    open(active)
+    expect(await screen.findByText('You can renew from 1 May 2027.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Renew|Subscribe/ })).toBeNull()
+  })
+
+  it('within 30 days of the end: Renew, for the year after this one', async () => {
+    open({ ...active, endsAt: '2027-01-10T03:00:00Z' })
+    expect(await screen.findByText('Active, ends in 18 days')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Renew for a year' })).toBeTruthy()
+    expect(screen.getByText(/Next year:/).textContent).toMatch(/11 Jan 2027.*10 Jan 2028/)
+  })
+
+  it('ended: says when, and offers to subscribe again', async () => {
+    open({ ...active, active: false, status: 'EXPIRED', endsAt: '2026-11-30T03:00:00Z' })
+    expect(await screen.findByText('30 Nov 2026')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Subscribe again' })).toBeTruthy()
+  })
+
+  it('payment being confirmed: no second payment, only Check again', async () => {
+    const server = open({ ...none, status: 'PROCESSING' })
+    expect(await screen.findByText('Confirming your payment')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Renew|Subscribe/ })).toBeNull()
+    server.answer(STATUS, active)
+    press('Check again')
+    expect(await screen.findByText('Active')).toBeTruthy()
+  })
+
+  it('says it couldn’t load instead of "Not subscribed"', async () => {
+    const server = open(new Failure(503))
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.queryByText('Not subscribed')).toBeNull()
+    server.answer(STATUS, active)
+    fireEvent.click(retry)
+    expect(await screen.findByText('Active')).toBeTruthy()
+  })
+})
+
+describe('W-10 paying', () => {
+  it('goes to the payment page once, however often the button is pressed', async () => {
+    const server = open(none)
+    server.answer(CHECKOUT, { checkoutUrl: 'https://checkout.stripe.com/c/1' })
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    fireEvent.click(button)
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/1'))
+    // The browser is on its way out: the button stays off.
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(button)
+    expect(server.calls(CHECKOUT)).toHaveLength(1)
+  })
+
+  it.each([
+    [409, /already being confirmed/],
+    [503, /Nothing was charged; try again/],
+  ])('stays on the page and says what happened on a %i', async (status, message) => {
+    const server = open(none)
+    server.answer(CHECKOUT, new Failure(status))
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    fireEvent.click(button)
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(assign).not.toHaveBeenCalled()
+    await act(async () => {})
+    expect((button as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('Partner network on the profile page (PP-PMS-S01)', () => {
+  it('shows the status and the active period', async () => {
+    open(active, <PartnerNetworkSummary />)
+    expect(await screen.findByText('Active')).toBeTruthy()
+    expect(screen.getByText(/Active period/).textContent).toMatch(/1 Jun 2026.*31 May 2027/)
+  })
+
+  it('uses the same words as the subscription page near the end, and once ended', async () => {
+    open({ ...active, endsAt: '2026-12-24T03:00:00Z' }, <PartnerNetworkSummary />)
+    expect(await screen.findByText('Active, ends in 1 day')).toBeTruthy()
+    cleanup()
+    open(
+      { ...active, active: false, status: 'EXPIRED', endsAt: '2026-11-30T03:00:00Z' },
+      <PartnerNetworkSummary />,
+    )
+    expect((await screen.findByText('30 Nov 2026')).parentElement?.textContent).toMatch(/^Ended/)
+    expect(screen.queryByText(/Active period/)).toBeNull()
+  })
+})
