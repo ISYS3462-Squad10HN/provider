@@ -25,7 +25,23 @@ import static org.junit.jupiter.api.Assertions.*;
 class BookingPostgresTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", () -> System.getenv("BOOKING_TEST_JDBC_URL"));
+        String url = System.getenv("BOOKING_TEST_JDBC_URL");
+        String schema = "legacy_" + UUID.randomUUID().toString().replace("-", "");
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(url, "booking", "booking_test");
+        new JdbcTemplate(source).execute("CREATE SCHEMA " + schema);
+        String scoped = url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema;
+        var legacy = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(scoped, "booking", "booking_test"));
+        legacy.execute("""
+                CREATE TABLE booking_draft(booking_id varchar(64) PRIMARY KEY, customer_id varchar(128) NOT NULL,
+                    order_id varchar(64) NOT NULL, payload text NOT NULL, UNIQUE(customer_id,order_id))
+                """);
+        legacy.execute("""
+                CREATE TABLE booking_outbox(booking_id varchar(64) PRIMARY KEY REFERENCES booking_draft(booking_id),
+                    payload text NOT NULL, published boolean NOT NULL DEFAULT false)
+                """);
+        legacy.update("INSERT INTO booking_draft VALUES ('legacy','customer','order','{}')");
+        legacy.update("INSERT INTO booking_outbox VALUES ('legacy','{}',true)");
+        properties.add("spring.datasource.url", () -> scoped);
         properties.add("spring.datasource.username", () -> "booking");
         properties.add("spring.datasource.password", () -> "booking_test");
     }
@@ -47,6 +63,12 @@ class BookingPostgresTest {
     @Autowired BookingService bookings;
     @Autowired FakeGateway gateway;
     @Autowired JdbcTemplate db;
+
+    @Test void startupMigratesLegacyOutboxAndPreservesItsRows() {
+        assertEquals("{}", db.queryForObject("SELECT payload FROM booking_draft_outbox WHERE booking_id='legacy'", String.class));
+        assertEquals(true, db.queryForObject("SELECT published FROM booking_draft_outbox WHERE booking_id='legacy'", Boolean.class));
+        assertEquals(0, db.queryForObject("SELECT count(event_id) FROM booking_outbox", Integer.class));
+    }
 
     private RoomPolicy policy(long revision, boolean active, LocalDate end) {
         return new RoomPolicy("room", "provider", "JP-TYO", "policy", revision, "Saver",
