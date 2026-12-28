@@ -110,6 +110,20 @@ describe('provider registration and activation fixture', () => {
     expect(register).not.toHaveBeenCalled()
   })
 
+  it('keeps company and address within the limits Profile can edit', async () => {
+    const register = vi.spyOn(registrationService, 'register')
+    renderFlow()
+    await fillForm()
+    for (const name of ['Company name', 'Address']) {
+      fireEvent.change(screen.getByRole('textbox', { name }), {
+        target: { value: 'a'.repeat(201) },
+      })
+    }
+    submitRegistration()
+    expect(screen.getAllByText('Use 200 characters or fewer.')).toHaveLength(2)
+    expect(register).not.toHaveBeenCalled()
+  })
+
   it('shows a duplicate email error on the field and restores focus to it', async () => {
     renderFlow()
     await fillForm('Reception@sakurastay.jp')
@@ -175,6 +189,76 @@ describe('Account REST registration contract', () => {
     )
   })
 
+  it('can resend from the check-email screen and request a new link for a different email', async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url === '/api/auth/countries') return Response.json([{ code: 'KR', name: 'South Korea' }])
+      return Response.json({ status: 'ACTIVATION_REQUIRED' })
+    })
+    vi.stubGlobal('fetch', fetch)
+    renderFlow()
+    await fillForm()
+    submitRegistration()
+
+    fireEvent.click(await screen.findByRole('button', { name: /didn’t get it/i }))
+    await screen.findByText(/pending for desk@sample.jp/)
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/auth/activation/resend',
+      expect.objectContaining({ method: 'POST', body: '{"email":"desk@sample.jp"}' }),
+    )
+    const anotherEmail = screen.getByRole('button', { name: 'Use another email' })
+    expect(document.activeElement).toBe(anotherEmail)
+    fireEvent.click(anotherEmail)
+    const email = screen.getByRole('textbox', { name: 'Email address' })
+    expect(document.activeElement).toBe(email)
+    fireEvent.change(email, { target: { value: 'other@sample.jp' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Request a new activation link' }))
+    expect(await screen.findByText(/pending for other@sample.jp/)).toBeTruthy()
+  })
+
+  it('turns backend field errors into feedback without exposing the raw messages', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/auth/countries')
+          return Response.json([{ code: 'KR', name: 'South Korea' }])
+        return Response.json(
+          {
+            errors: [{ field: 'phone', message: 'Invalid value' }],
+          },
+          { status: 400 },
+        )
+      }),
+    )
+    renderFlow()
+    await fillForm()
+    submitRegistration()
+    expect(await screen.findByText('Check the phone number and its calling code.')).toBeTruthy()
+    expect(screen.queryByText('Invalid value')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Phone number' }))
+  })
+
+  it.each([
+    [429, 'Too many requests. Wait a moment and try again.'],
+    [503, 'Registration is temporarily unavailable.'],
+    [409, 'Another account already uses this email or phone number.'],
+  ])('preserves the form when Account returns %s', async (status, message) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/auth/countries')
+          return Response.json([{ code: 'KR', name: 'South Korea' }])
+        return Response.json({}, { status })
+      }),
+    )
+    renderFlow()
+    await fillForm()
+    submitRegistration()
+    expect((await screen.findByRole('alert')).textContent).toContain(message)
+    expect((screen.getByRole('textbox', { name: 'Email address' }) as HTMLInputElement).value).toBe(
+      'desk@sample.jp',
+    )
+  })
+
   it('offers to request a new activation link after Account rejects the old one', async () => {
     const fetch = vi
       .fn()
@@ -192,14 +276,15 @@ describe('Account REST registration contract', () => {
     renderFlow('/activate?token=expired')
 
     fireEvent.click(screen.getByRole('button', { name: 'Activate account' }))
-    await screen.findByText('This activation link is invalid or has expired.')
+    await screen.findByText(/may have expired or already been used/)
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeTruthy()
     expect(fetch).toHaveBeenNthCalledWith(
       1,
       '/api/auth/activate',
       expect.objectContaining({ method: 'POST', body: '{"activationToken":"expired"}' }),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
-    const email = screen.getByLabelText('Email address')
+    const email = screen.getByRole('textbox', { name: 'Email address' })
     expect(document.activeElement).toBe(email)
     fireEvent.change(email, { target: { value: 'desk@sample.jp' } })
     fireEvent.click(screen.getByRole('button', { name: 'Request a new activation link' }))

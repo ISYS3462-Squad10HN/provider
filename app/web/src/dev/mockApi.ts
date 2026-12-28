@@ -1591,9 +1591,6 @@ function createRegistrationRoutes() {
   const pendingActivations = new Map<string, number>()
 
   return (method: string, path: string, body: unknown) => {
-    if (method === 'GET' && path === urls.auth.countries) {
-      return new Reply(200, countryList)
-    }
     if (method === 'POST' && path === urls.auth.register) {
       const email = (body as RegistrationRequest).email.trim().toLowerCase()
       if (knownEmails.has(email)) {
@@ -1652,7 +1649,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     sessionStorage.removeItem(SESSION_KEY)
     return new Reply(204)
   }
-  if (method === 'GET' && path === '/auth/countries') return new Reply(200, countryList)
+  if (method === 'GET' && path === urls.auth.countries) return new Reply(200, countryList)
   if (method === 'POST' && path === '/auth/sso/exchange') return ssoExchange(body)
   if (method === 'POST' && path === '/auth/sso/register') return ssoRegister(body)
   if (!signedIn) return new Reply(401)

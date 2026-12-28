@@ -1,20 +1,18 @@
 import { useMutation } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { HttpError } from '@/shared/http/httpClient'
+import { HttpError, isUnavailable } from '@/shared/http/httpClient'
 import {
   Alert,
   BrokenLinkPicture,
   Button,
   MailDonePicture,
   MessagePage,
-  TextField,
   buttonClassName,
 } from '@/shared/ui'
 import { registrationService } from '../services/registrationService'
 import { RegistrationCard } from './RegistrationCard'
-import { validateEmail } from './rules'
-import styles from './RegisterForm.module.css'
+import { ResendActivation } from './ResendActivation'
 
 export function ActivationForm() {
   const [params] = useSearchParams()
@@ -44,7 +42,7 @@ export function ActivationForm() {
 
   if (invalid || expired || rejected) {
     const message = rejected
-      ? 'This activation link is invalid or has expired.'
+      ? 'This link may have expired or already been used. If you already activated your account, sign in.'
       : expired
         ? 'This activation link has expired.'
         : 'This activation link is invalid.'
@@ -54,7 +52,13 @@ export function ActivationForm() {
   return (
     <RegistrationCard title="Activate your account">
       {activate.isError ? (
-        <Alert tone="error">Activation couldn’t be completed. Try again.</Alert>
+        <Alert tone="error">
+          {status === 429
+            ? 'Too many requests. Wait a moment and try again.'
+            : isUnavailable(activate.error)
+              ? 'Activation is temporarily unavailable. Try again in a minute.'
+              : 'Activation couldn’t be completed. Try again.'}
+        </Alert>
       ) : null}
       <Button
         variant="accent"
@@ -88,48 +92,8 @@ function ActivationRejected({ message }: { message: string }) {
       }
     >
       <p>{message}</p>
+      <Link to="/sign-in">Sign in</Link>
       <Link to="/register">Back to registration</Link>
     </MessagePage>
-  )
-}
-
-function ResendActivation() {
-  const [email, setEmail] = useState('')
-  const [error, setError] = useState<string>()
-  const send = useMutation({ mutationFn: registrationService.resend })
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const invalid = validateEmail(email)
-    setError(invalid)
-    if (!invalid && !send.isPending) send.mutate(email.trim())
-  }
-
-  if (send.isSuccess) {
-    return (
-      <Alert tone="success">If the account is still pending, a new link has been requested.</Alert>
-    )
-  }
-
-  return (
-    <form className={styles.form} onSubmit={submit} noValidate>
-      <TextField
-        label="Email address"
-        type="email"
-        autoComplete="email"
-        autoFocus
-        value={email}
-        disabled={send.isPending}
-        error={error}
-        onChange={(event) => {
-          setEmail(event.target.value)
-          setError(undefined)
-        }}
-      />
-      {send.isError ? <Alert tone="error">Couldn’t request a new link. Try again.</Alert> : null}
-      <Button type="submit" variant="secondary" busy={send.isPending}>
-        Request a new activation link
-      </Button>
-    </form>
   )
 }

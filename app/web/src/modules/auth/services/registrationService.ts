@@ -11,11 +11,6 @@ export interface RegistrationRequest {
   repeatPassword: string
 }
 
-export interface RegistrationCountry {
-  code: string
-  name: string
-}
-
 export interface RegistrationReceipt {
   status: 'ACTIVATION_REQUIRED'
   previewToken?: string
@@ -26,7 +21,6 @@ export const registrationDemoEnabled =
   import.meta.env.DEV && import.meta.env.VITE_MOCK_API === 'true' && !import.meta.env.VITE_LIVE_API
 
 export const registrationService = {
-  countries: () => httpClient.get<RegistrationCountry[]>(urls.auth.countries),
   register: (request: RegistrationRequest) =>
     httpClient.post<RegistrationReceipt>(urls.auth.register, request),
   resend: (email: string) => httpClient.post<unknown>(urls.auth.resendActivation, { email }),
