@@ -143,7 +143,7 @@ public class JdbcAccountRepository implements AccountRepository {
 		String email = fields.email().trim().toLowerCase(Locale.ROOT);
 		String phone = fields.phone().trim();
 		Optional<AccountRoute> recovered = recoverPendingLocalAccount(
-				fields, email, phone, activationTokenHash);
+				fields, email, phone, passwordHash, activationTokenHash);
 		if (recovered.isPresent()) {
 			return recovered.get();
 		}
@@ -470,6 +470,7 @@ public class JdbcAccountRepository implements AccountRepository {
 			RegistrationFields fields,
 			String email,
 			String phone,
+			String passwordHash,
 			String activationTokenHash) {
 		JdbcTemplate directory = databases.directory();
 		var pending = directory.query("""
@@ -519,6 +520,17 @@ public class JdbcAccountRepository implements AccountRepository {
 		}
 
 		databases.inDirectoryTransaction(transaction -> {
+			// Locked, so that the password of an account activated at this moment is never replaced.
+			int pendingStill = directory.update(
+					"UPDATE provider_account_route SET status = 'PENDING' WHERE provider_id = ? AND status = 'PENDING'",
+					candidate.providerId());
+			if (pendingStill != 1) {
+				throw new AccountConflictException("Local registration already exists; use its activation email");
+			}
+			// The password typed last is the one the provider will sign in with.
+			databases.shard(candidate.shardId()).update(
+					"UPDATE provider_account SET password_hash = ? WHERE provider_id = ?",
+					passwordHash, candidate.providerId());
 			insertActivation(
 					directory, candidate.providerId(), activationTokenHash, Instant.now().plus(Duration.ofHours(24)));
 			return null;

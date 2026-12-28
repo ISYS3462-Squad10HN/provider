@@ -1,0 +1,232 @@
+/* W-13: logo beside the title, then the rooms as photo tiles (like W-03), then ratings. */
+.head {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-5);
+}
+
+.head > :first-child {
+  margin-bottom: var(
+    --space-6
+  ); /* lines up with the title block, above the header's bottom padding */
+}
+
+.head > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.own {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--band);
+  font-size: var(--type-body-sm);
+}
+
+.section {
+  margin-top: var(--space-8);
+}
+
+.sectionTitle {
+  margin: 0 0 var(--space-5);
+  font-size: var(--type-h2);
+}
+
+.rooms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18.75rem, 1fr));
+  gap: var(--space-10) var(--space-6);
+}
+
+.room {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.room > :first-child {
+  margin-bottom: var(--space-3);
+}
+
+.roomHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+/* Price on the right of the name, like the result cards on W-12. */
+.roomHead .price {
+  flex: none;
+  white-space: nowrap;
+}
+
+.forStay {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-5);
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}
+
+.forStay strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.roomName {
+  margin: 0;
+  font-size: var(--type-h3);
+  line-height: 1.3;
+}
+
+.price,
+.free,
+.none,
+.quiet {
+  margin: 0;
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}
+
+.price strong {
+  color: var(--ink);
+  font-size: var(--type-body);
+}
+
+.free {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ratings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6) var(--space-12);
+}
+
+.overall {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.score {
+  color: var(--ink);
+  font-size: 2.5rem;
+  font-weight: 700;
+  letter-spacing: var(--track-head);
+  line-height: 1;
+}
+
+.criteria {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: min(20rem, 100%);
+}
+
+.criterion {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--type-body-sm);
+}
+
+.criterion dd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+
+.commentsTitle {
+  margin: var(--space-8) 0 var(--space-3);
+  font-size: var(--type-h3);
+}
+
+.comments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.comments li {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--row-line);
+}
+
+.commentText {
+  margin: 0;
+}
+
+.commentDate {
+  margin: var(--space-1) 0 0;
+  font-size: var(--type-caption);
+  color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .head > :first-child {
+    display: none; /* phones: the title needs the width */
+  }
+}
+
+/* Header facts and room facts: each piece with its icon, no separators (round 28). */
+.headFacts,
+.amenities {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+  row-gap: var(--space-1);
+  margin: 0;
+}
+
+.headFacts {
+  column-gap: var(--space-5);
+}
+
+.fact {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--type-body-sm);
+  color: var(--ink);
+}
+
+.fact svg {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.amenity svg {
+  width: 16px;
+  height: 16px;
+}

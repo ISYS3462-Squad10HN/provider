@@ -1,0 +1,42 @@
+.label {
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+}
+
+.star {
+  color: var(--error-text);
+}
+
+/* Calling code + number on one line; the legend is the field label (same as Profile). */
+.phone {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.phone legend {
+  float: left;
+  grid-column: 1 / -1;
+  margin-bottom: var(--space-1);
+  padding: 0;
+}
+
+/* The inner labels are for screen readers; the legend says "Phone" once for both boxes. */
+.phone > div > :first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .phone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

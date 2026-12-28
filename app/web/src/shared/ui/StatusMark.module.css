@@ -1,0 +1,39 @@
+.mark {
+  flex: none;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mark path {
+  stroke: var(--card);
+}
+
+.done circle {
+  fill: var(--success-mark);
+}
+
+/* Gold like the Pending count and the renewal calendar; dark hands for contrast (9:1). */
+.waiting circle {
+  fill: var(--gold);
+}
+
+.waiting path {
+  stroke: var(--on-gold);
+}
+
+.clock circle,
+.cancelled circle,
+.ended circle {
+  fill: var(--neutral-mark);
+}
+
+/* Never started: an empty ring, so it doesn't read as "ended". */
+.none circle {
+  fill: none;
+  stroke: var(--neutral-mark);
+}
+
+.problem circle {
+  fill: var(--error-mark);
+}

@@ -38,33 +38,33 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.search-request}")
     public void search(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, searchReply);
-        SearchRequest request = null;
-        String mode = null;
+        String mode = recognizedMode(record.value());
+        boolean ours;
         try {
-            var body = json.readTree(record.value());
-            var requestedMode = body == null ? null : body.get("matchMode");
-            if (requestedMode != null && requestedMode.isString()
-                    && ("EXACT".equals(requestedMode.asText()) || "FULL_TEXT_V1".equals(requestedMode.asText()))) {
-                mode = requestedMode.asText();
-            }
+            ours = service.bindRequest("search", headers.idempotencyKey(), record.value());
+        } catch (DataAccessException down) {
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE));
+            return;
+        }
+        if (!ours) {
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
+                    new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.")));
+            return;
+        }
+        SearchRequest request;
+        try {
             request = json.readValue(record.value(), SearchRequest.class);
+            if (request == null) throw new IllegalArgumentException("Empty request");
         } catch (RuntimeException exception) {
-            // Keep a readable mode even if another request field cannot be decoded.
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
+                    new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
+            return;
         }
         SearchReply reply;
         try {
-            if (record.value() != null && !service.bindRequest("search", headers.idempotencyKey(), record.value())) {
-                reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
-                        new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused."));
-            } else if (request == null) {
-                reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
-                        new Error("ERR_INVALID_REQUEST", "Invalid search request."));
-            } else {
-                reply = service.search(request);
-            }
-        } catch (DataAccessException exception) {
-            reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
-                    new Error("ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable."));
+            reply = service.search(request);
+        } catch (DataAccessException down) {
+            reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE);
         }
         send(record, headers, reply);
     }
@@ -83,8 +83,21 @@ public class PropertyKafkaController {
             send(record, headers, new RoomsReply("FAILURE", request.providerId(), null, null, java.util.List.of(), UNAVAILABLE));
             return;
         }
-        if (!ours) throw new IllegalArgumentException("Request key was reused");
+        if (!ours) {
+            throw new IllegalArgumentException("Request key was reused");
+        }
         send(record, headers, service.rooms(request));
+    }
+
+    /** The agreed mode goes back in every answer, also when the rest of the request can't be read or looked up. */
+    private String recognizedMode(String value) {
+        try {
+            var request = json.readTree(value);
+            String mode = request == null ? null : request.path("matchMode").stringValue(null);
+            return "EXACT".equals(mode) || "FULL_TEXT_V1".equals(mode) ? mode : null;
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
     }
 
     private RequestHeaders headers(ConsumerRecord<String, String> record, String expectedReply) {

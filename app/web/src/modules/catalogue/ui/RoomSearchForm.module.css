@@ -1,0 +1,138 @@
+/* W-12 search form: term on its own line, then the stay, then the filters (open by default, round 28 3B). */
+.form {
+  display: grid;
+  grid-template-columns: minmax(
+    0,
+    1fr
+  ); /* the phone's long summary line shortens instead of widening the form */
+  gap: var(--space-5);
+  margin-bottom: var(--space-10);
+}
+
+.term {
+  max-width: 40rem;
+}
+
+.stayRow {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1.4fr) repeat(2, minmax(10rem, 1fr)) repeat(
+      3,
+      minmax(5.5rem, 0.5fr)
+    );
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.details {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  /* the quiet button's padding: the word lines up with the fields */
+  margin-left: calc(-1 * var(--space-3));
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius);
+  background: var(--band);
+}
+
+.filters[hidden] {
+  display: none;
+}
+
+.actions {
+  display: flex;
+}
+
+/* Phones only: one line that says what the search is and opens the rest. */
+.summary {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .stayRow {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--control-height);
+    padding: 0 var(--space-4);
+    border: 1px solid var(--field);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--type-body-sm);
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .summary:hover {
+    border-color: var(--ink);
+  }
+
+  .summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .summaryText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .summaryChevron {
+    display: inline-block;
+  }
+
+  .summary[aria-expanded='true'] .summaryChevron {
+    transform: rotate(180deg);
+  }
+
+  .details[data-open='false'] {
+    display: none;
+  }
+
+  /* City on its own line, the two dates on the next, then adults, children and rooms. */
+  .stayRow {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .stayRow > * {
+    grid-column: span 3;
+  }
+
+  .stayRow > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .stayRow > .count {
+    grid-column: span 2;
+  }
+
+  .filters {
+    grid-template-columns: 1fr;
+    padding: var(--space-4);
+  }
+
+  .actions > * {
+    flex: 1;
+  }
+}

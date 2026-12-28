@@ -1,0 +1,30 @@
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: fit-content;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Only the words are underlined; the chevron moves a little on hover to say "this goes somewhere". */
+.words {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link svg {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.link:hover {
+  color: var(--brand-hover);
+}
+
+.link:hover .words {
+  text-decoration-thickness: 2px;
+}
+
+.link:hover svg {
+  transform: translateX(2px);
+}

@@ -1,0 +1,19 @@
+/* Form dialogs on Profile (D-05, D-08): the same width and spacing as the branch dialog (DESIGN.md §8.9). */
+/* Doubled with the global .dialog class so it wins over the 28rem question width. */
+:global(.dialog).dialog {
+  width: min(32rem, calc(100vw - 2rem));
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form h2 {
+  font-size: var(--type-h2);
+}
+
+.note {
+  font-size: var(--type-body-sm);
+  color: var(--ink-2);
+}

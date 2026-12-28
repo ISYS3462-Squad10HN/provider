@@ -1,0 +1,37 @@
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+}
+
+/* Field height and radius, but grey with a light outline: it reads as "not typed into here". */
+.box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--band);
+  font-size: 1rem;
+}
+
+.value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dots {
+  letter-spacing: 0.2em;
+}
+
+.hint {
+  font-size: var(--type-caption);
+  color: var(--ink-2);
+}

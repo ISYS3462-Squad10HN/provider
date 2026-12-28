@@ -9,6 +9,8 @@ import squad10.group20.account.service.FieldValidationException;
 import squad10.group20.account.service.CountryChangeCooldownException;
 import squad10.group20.account.service.ProviderProfileConflictException;
 
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.TransientDataAccessResourceException;
@@ -23,11 +25,14 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.transaction.TransactionException;
 
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
+/** Before Spring's own handler, which would answer invalid values without saying which field is meant. */
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice
 public class AccountExceptionHandler {
 	@ExceptionHandler({InvalidCredentialsException.class, AccountLockedException.class})
@@ -66,7 +71,7 @@ public class AccountExceptionHandler {
 	@ExceptionHandler({AccountUnavailableException.class, CircuitOpenException.class,
 			RedisConnectionFailureException.class, CannotGetJdbcConnectionException.class,
 			DataAccessResourceFailureException.class, TransientDataAccessResourceException.class,
-			QueryTimeoutException.class})
+			QueryTimeoutException.class, TransactionException.class})
 	public ResponseEntity<ProblemDetail> unavailable() {
 		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
 				.header(HttpHeaders.RETRY_AFTER, "10")

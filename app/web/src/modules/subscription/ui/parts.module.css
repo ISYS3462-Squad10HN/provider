@@ -1,0 +1,46 @@
+.plan {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--type-h3);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.word {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+/* The paid year used so far: indigo fill on a grey track, a 2px ink tick at today; gold in the last 30 days,
+   like the renewal notice's calendar (round 24 C). */
+.year {
+  position: relative;
+  height: 0.5rem;
+  margin-top: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--line);
+}
+
+.year span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--brand);
+}
+
+.year i {
+  position: absolute;
+  top: -0.25rem;
+  width: 2px;
+  height: 1rem;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.yearEnding span {
+  background: var(--gold);
+}

@@ -1,0 +1,107 @@
+.statusBlock {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--band);
+}
+
+.problem {
+  background: var(--error-soft);
+}
+
+.statusTitle {
+  font-weight: 600;
+}
+
+.statusDetail {
+  font-size: var(--type-body-sm);
+  color: var(--sumi-2);
+}
+
+.section {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--type-body-sm);
+}
+
+.list dt {
+  color: var(--sumi-2);
+}
+
+.list dd {
+  margin: 0;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.list .total {
+  color: var(--sumi);
+  font-weight: 600;
+}
+
+.withCopy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.withCopy a {
+  overflow-wrap: anywhere;
+}
+
+.aside {
+  margin-left: var(--space-2);
+  color: var(--sumi-2);
+}
+
+.premium {
+  font-weight: 600;
+  color: var(--gold-text);
+}
+
+.id {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  overflow-wrap: anywhere;
+}
+
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--type-body-sm);
+}
+
+.history li {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.when {
+  color: var(--sumi-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The Premium discount is a Premium thing, so it takes the Premium gold. */
+.discount {
+  color: var(--gold-text);
+  font-weight: 600;
+}
