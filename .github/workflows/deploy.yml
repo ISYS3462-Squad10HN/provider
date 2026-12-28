@@ -57,6 +57,14 @@ jobs:
       - name: Check
         run: node check.mjs --failover
 
+      # The sample data's sold-out nights are counted from the day it was added, so they come closer every day.
+      - name: Check again as if the sample data were 10 days old
+        run: |
+          docker compose exec -T property-jp psql -U property -d property_jp -v ON_ERROR_STOP=1 \
+            -c 'UPDATE room_inventory_day SET stay_date = stay_date - 10'
+          docker compose run --rm seed | tee seed.log && grep -q 'nothing added' seed.log
+          node check.mjs
+
       - name: Stop, start and check again
         run: |
           docker compose down

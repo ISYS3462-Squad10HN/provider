@@ -160,7 +160,7 @@ async function addPhotos(token, base, room, files) {
 /** Writes the busy days once: a room that has any coming day filled in is left alone. */
 async function addBusyDays(token, base, room, busy) {
   const path = `${base}/rooms/${room.roomId}/inventory`
-  const { body: known } = await call('GET', `${path}?from=${inDays(0)}&to=${inDays(90)}`, { token })
+  const { body: known } = await call('GET', `${path}?from=${inDays(1)}&to=${inDays(90)}`, { token })
   if (known.length) return
   const days = busy.flatMap(({ from, nights, left }) =>
     Array.from({ length: nights }, (_, night) => ({

@@ -127,7 +127,9 @@ const expectedIn = (cityCode) =>
     )
     .map(({ companyName }) => companyName)
     .sort()
-const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+const DAY = 86_400_000
+const inDays = (days) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10)
+const dayAfter = (date) => new Date(Date.parse(date) + DAY).toISOString().slice(0, 10)
 
 const checks = {
   'HTTPS serves the web app': async () => {
@@ -205,12 +207,23 @@ const checks = {
     })
   },
 
-  'a search leaves out rooms that are taken on those days': () => {
-    // The Garden suite is the only double room in Kyoto and sold out from day 10 to 16.
+  'a search leaves out rooms that are taken on those days': async () => {
+    // The Garden suite is the only double room in Kyoto. The sample data sells it out for a week, counted from the
+    // day it was added, so the nights come from the service and not from today's date.
+    const token = (await signIn('reception@sakurastay.example')).json().accessToken
+    const read = async (path) => (await call(`/api/catalogue/JP/${path}`, { token })).json()
+    const { branchId } = (await read('branches')).find((branch) => branch.name === 'Kyoto Gion')
+    const { roomId } = (await read(`branches/${branchId}/rooms`)).find(
+      (room) => room.name === 'Garden suite',
+    )
+    const days = await read(`rooms/${roomId}/inventory?from=${inDays(1)}&to=${inDays(90)}`)
+    const night = days.find((day) => day.availableQuantity === 0)?.date
+    assert.ok(night, 'the sold-out nights of the sample data are over: add the sample data again')
+
     const suite = { ...inCity('JP-KYO'), roomTypes: ['DOUBLE_BED'] }
     const [always, taken] = searchRooms([
       suite,
-      { ...suite, checkInDate: inDays(12), checkOutDate: inDays(14) },
+      { ...suite, checkInDate: night, checkOutDate: dayAfter(night) },
     ])
     assert.equal(always.items.length, 1)
     assert.deepEqual([taken.status, taken.items.length], ['SUCCESS', 0])
