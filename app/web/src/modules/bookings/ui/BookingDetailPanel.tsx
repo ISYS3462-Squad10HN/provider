@@ -93,11 +93,15 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
           <section className={styles.section} aria-labelledby="panel-guest">
             <h3 id="panel-guest">Guest</h3>
             <dl className={styles.list}>
-              <dt>Email</dt>
-              <dd className={styles.withCopy}>
-                <a href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a>
-                <CopyButton value={booking.guestEmail} label="Copy email" />
-              </dd>
+              {booking.guestEmail ? (
+                <>
+                  <dt>Email</dt>
+                  <dd className={styles.withCopy}>
+                    <a href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a>
+                    <CopyButton value={booking.guestEmail} label="Copy email" />
+                  </dd>
+                </>
+              ) : null}
               <dt>Membership</dt>
               <dd>
                 {booking.premiumMember ? (
