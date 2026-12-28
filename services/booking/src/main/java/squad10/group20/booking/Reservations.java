@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.*;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
@@ -77,9 +78,17 @@ public class Reservations {
         return new Order(required(body,"originSquadId"),required(body,"orderId"));
     }
 
+    private static LocalDate date(JsonNode body, String field) {
+        try {
+            return LocalDate.parse(required(body, field));
+        } catch (DateTimeParseException error) {
+            throw invalid("Invalid " + field);
+        }
+    }
+
     private Terms terms(JsonNode b) {
-        var in = LocalDate.parse(required(b,"checkInDate"));
-        var out = LocalDate.parse(required(b,"checkOutDate"));
+        var in = date(b,"checkInDate");
+        var out = date(b,"checkOutDate");
         long nights = ChronoUnit.DAYS.between(in,out);
         int adults = integer(b,"adults");
         int children = integer(b,"children");

@@ -24,6 +24,8 @@ class WorkflowPostgresTest {
     @Autowired WorkflowController workflow;
     @Autowired RoomArchiveGuard guard;
     @Autowired JdbcTemplate db;
+    @Autowired Reservations reservations;
+    @Autowired tools.jackson.databind.ObjectMapper json;
 
     @DynamicPropertySource static void settings(DynamicPropertyRegistry p) throws Exception {
         String url = System.getenv("PROPERTY_TEST_JDBC_URL");
@@ -50,6 +52,14 @@ class WorkflowPostgresTest {
     @AfterAll static void cleanup() {
         if (account!=null) account.stop(0);
         if (admin!=null) admin.execute("DROP SCHEMA "+SCHEMA+" CASCADE");
+    }
+
+    @Test void malformedStayDatesAreRejectedAsInvalidRequests() {
+        var request = json.createObjectNode()
+                .put("originSquadId", "SQUAD-10").put("orderId", "invalid-dates")
+                .put("checkInDate", "2030-01-01").put("checkOutDate", "2030-02-30");
+        var error = assertThrows(ResponseStatusException.class, () -> reservations.quote(request));
+        assertEquals(400, error.getStatusCode().value());
     }
 
     @Test void listArchiveAndProtectRooms() {
