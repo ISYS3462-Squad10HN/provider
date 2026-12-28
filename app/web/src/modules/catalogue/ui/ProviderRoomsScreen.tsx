@@ -287,7 +287,7 @@ function Comments({ comments }: { comments: RatingComment[] | undefined }) {
   )
 }
 
-function PartnerComments({ providerId }: { providerId: string }) {
+export function PartnerComments({ providerId }: { providerId: string }) {
   const feed = useInfiniteQuery({
     queryKey: ['room-search', 'comments', providerId],
     queryFn: ({ pageParam }) => catalogueService.comments(providerId, pageParam),

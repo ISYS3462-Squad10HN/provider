@@ -30,14 +30,25 @@ class RoomRatingsControllerTest {
             ProducerRecord<String,String> request = call.getArgument(0);
             var correlation = request.headers().lastHeader("correlationId");
             ids.add(new String(correlation.value(), java.nio.charset.StandardCharsets.UTF_8));
-            String body = ids.size() == 1 ? "{\"status\":\"FAILURE\"}" :
-                    "{\"status\":\"SUCCESS\",\"providers\":[{\"providerId\":\"a\",\"overallRating\":4.5,\"overallRatingCount\":2}]}";
+            String body = ids.size() == 1 ? "{\"status\":\"SUCCESS\",\"providers\":[null]}" : """
+                    {"status":"SUCCESS","providers":[{"providerId":"a","overallRating":4.5,"overallRatingCount":42,
+                    "subcategories":[{"category":"SERVICE","averageScore":4.8,"ratingCount":40,"presetOptions":[
+                    {"starGroup":"4_5_STARS","optionCode":"FOOD","label":"Delicious food","selectionCount":21,"percentage":60.5}
+                    ]}]}]}
+                    """;
             var reply = new ConsumerRecord<>(RoomRatingsController.REPLY, 0, 0, "a", body);
             reply.headers().add(correlation);
             controller.receive(reply);
             return CompletableFuture.completedFuture(null);
         });
-        assertEquals(4.5, controller.ratings(List.of("a")).getFirst().overallRating());
+        var stats = controller.ratings(List.of("a")).getFirst();
+        assertEquals(4.5, stats.overallRating());
+        assertEquals(42, stats.overallRatingCount());
+        var category = stats.subcategories().getFirst();
+        assertEquals(40, category.ratingCount());
+        var preset = category.presetOptions().getFirst();
+        assertEquals(21, preset.selectionCount());
+        assertEquals(new java.math.BigDecimal("60.5"), preset.percentage());
         assertEquals(2, ids.size());
         assertEquals(ids.getFirst(), ids.getLast());
     }

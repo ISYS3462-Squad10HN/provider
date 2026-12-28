@@ -135,6 +135,31 @@ export interface RoomSearchQuery {
   amenities: Amenity[]
 }
 
+export interface ProviderRatingStatistics {
+  providerId: string
+  overallRating?: number | null
+  overallRatingCount: number
+  subcategories?: {
+    category: 'SERVICE' | 'FRIENDLINESS' | 'ROOM'
+    averageScore?: number | null
+    ratingCount?: number | null
+    presetOptions?: {
+      starGroup: '1_2_STARS' | '3_STARS' | '4_5_STARS'
+      optionCode?: string
+      label: string
+      selectionCount: number
+      percentage: number
+    }[]
+  }[]
+}
+
+function ratingStatistics(ids: string[], asProvider?: string) {
+  return httpClient.get<ProviderRatingStatistics[]>('/search/ratings', {
+    query: { providerIds: ids.join(',') },
+    asProvider,
+  })
+}
+
 export interface RatingSummary {
   /** Out of 5. */
   overall: number
@@ -249,13 +274,10 @@ export const catalogueService = {
       urls.search.provider(id) + '/comments', { query: { cursor } },
     ),
 
+  ratingStatistics,
+
   ratings: async (ids: string[]): Promise<Record<string, ProviderRatings | null>> => {
-    const rows = await httpClient.get<{
-      providerId: string
-      overallRating?: number | null
-      overallRatingCount: number
-      subcategories?: { category: string; averageScore?: number | null }[]
-    }[]>('/search/ratings', { query: { providerIds: ids.join(',') } })
+    const rows = await ratingStatistics(ids)
     return Object.fromEntries(rows.map(row => {
       const score = (name: string) => row.subcategories?.find(c => c.category === name)?.averageScore ?? null
       return [row.providerId, row.overallRating == null ? null : {

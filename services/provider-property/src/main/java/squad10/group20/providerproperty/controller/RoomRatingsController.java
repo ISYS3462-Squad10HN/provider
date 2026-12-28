@@ -1,5 +1,6 @@
 package squad10.group20.providerproperty.controller;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
@@ -19,7 +20,10 @@ public class RoomRatingsController {
     static final String REQUEST = "rs.pp.cp.rating-statistics.request";
     static final String REPLY = "rs.cp.pp.rating-statistics.reply";
     @JsonIgnoreProperties(ignoreUnknown=true)
-    public record Category(String category, Double averageScore) {}
+    public record PresetOption(String starGroup, String optionCode, String label, int selectionCount,
+                               BigDecimal percentage) {}
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    public record Category(String category, Double averageScore, Integer ratingCount, List<PresetOption> presetOptions) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
     public record Stats(String providerId, Double overallRating, int overallRatingCount, List<Category> subcategories) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
@@ -47,8 +51,9 @@ public class RoomRatingsController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid provider IDs.");
         return exchange(REQUEST, REPLY, providerIds.getFirst(), Map.of("providerIds", providerIds), raw -> {
             var reply = json.readValue(raw, Reply.class);
-            if (!"SUCCESS".equals(reply.status()) || reply.providers() == null
+            if (reply == null || !"SUCCESS".equals(reply.status()) || reply.providers() == null
                     || reply.providers().size() != providerIds.size()
+                    || reply.providers().stream().anyMatch(Objects::isNull)
                     || !reply.providers().stream().map(Stats::providerId).collect(java.util.stream.Collectors.toSet())
                             .equals(Set.copyOf(providerIds))) return null;
             return reply.providers();
@@ -67,9 +72,11 @@ public class RoomRatingsController {
         if (cursor != null) body.put("cursor", cursor);
         return exchange(COMMENTS_REQUEST, COMMENTS_REPLY, owner.id(), body, raw -> {
             var page = json.readValue(raw, CommentPage.class);
+            if (page == null) return null;
             if ("FORBIDDEN".equals(page.status())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             if ("INVALID_CURSOR".equals(page.status())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-            if (!"OK".equals(page.status()) || page.items() == null || page.items().size() > 10) return null;
+            if (!"OK".equals(page.status()) || page.items() == null || page.items().size() > 10
+                    || page.items().stream().anyMatch(Objects::isNull)) return null;
             return page;
         });
     }

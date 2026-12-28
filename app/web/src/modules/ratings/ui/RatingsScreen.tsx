@@ -1,13 +1,110 @@
-import { Card, PageHeader } from '@/shared/ui'
+import { useMutation } from '@tanstack/react-query'
+import { useSessionStore } from '@/shared/stores/sessionStore'
+import { Alert, Button, Card, PageHeader } from '@/shared/ui'
+import { PartnerComments } from '@/modules/catalogue'
+import { catalogueService, type ProviderRatingStatistics } from '@/modules/catalogue/services/catalogueService'
+import styles from './RatingsScreen.module.css'
+
+const categoryNames = { SERVICE: 'Service', FRIENDLINESS: 'Friendliness', ROOM: 'Room' }
+const starGroupNames = { '1_2_STARS': '1–2 stars', '3_STARS': '3 stars', '4_5_STARS': '4–5 stars' }
+
+function RatingCounts({ average, count }: { average?: number | null; count?: number | null }) {
+  return (
+    <p className={styles.score}>
+      <strong>{average == null ? 'No ratings' : `${average.toFixed(1)} / 5`}</strong>
+      {count != null && (
+        <span>{count.toLocaleString('en')} {count === 1 ? 'rating' : 'ratings'}</span>
+      )}
+    </p>
+  )
+}
+
+function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
+  if (statistics.overallRatingCount === 0) return <Card>No ratings yet.</Card>
+
+  return (
+    <div className={styles.grid}>
+      <Card>
+        <h2>Overall</h2>
+        <RatingCounts average={statistics.overallRating} count={statistics.overallRatingCount} />
+      </Card>
+      {statistics.subcategories?.map(({ category, averageScore, ratingCount, presetOptions }) => (
+        <Card key={category}>
+          <h2>{categoryNames[category]}</h2>
+          <RatingCounts average={averageScore} count={ratingCount} />
+          {presetOptions?.length ? (
+            <ul className={styles.presets}>
+              {presetOptions.map((option) => (
+                <li key={`${option.starGroup}:${option.optionCode ?? option.label}`}>
+                  <strong>{option.label}</strong>
+                  <span>
+                    {starGroupNames[option.starGroup]} · {option.selectionCount} selected ·{' '}
+                    {option.percentage}%
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Card>
+      ))}
+    </div>
+  )
+}
+
+function RatingsRequest({ providerId }: { providerId: string }) {
+  const request = useMutation({
+    mutationFn: async () => {
+      const rows = await catalogueService.ratingStatistics([providerId], providerId)
+      const statistics = rows.find((entry) => entry.providerId === providerId)
+      if (!statistics) throw new Error('Ratings unavailable')
+      return statistics
+    },
+    retry: false,
+  })
+  return (
+    <>
+      <PageHeader
+        title="Ratings"
+        actions={
+          <Button variant="primary" busy={request.isPending} onClick={() => request.mutate()}>
+            {request.isSuccess ? 'Refresh ratings' : 'Request ratings'}
+          </Button>
+        }
+      />
+      <div className={styles.content}>
+        {request.isIdle ? <Card>Request ratings to see your statistics.</Card> : null}
+        {request.isPending ? <p role="status">Requesting ratings…</p> : null}
+        {request.isError ? (
+          <Alert
+            tone="error"
+            action={
+              <Button variant="secondary" onClick={() => request.mutate()}>
+                Try again
+              </Button>
+            }
+          >
+            Ratings are temporarily unavailable.
+          </Alert>
+        ) : null}
+        {request.isSuccess && <>
+          <Statistics statistics={request.data} />
+          <Card>
+            <h2>Comments</h2>
+            <PartnerComments providerId={providerId} />
+          </Card>
+        </>}
+      </div>
+    </>
+  )
+}
 
 export function RatingsScreen() {
+  const providerId = useSessionStore((session) => session.provider?.id)
+  if (providerId) return <RatingsRequest key={providerId} providerId={providerId} />
   return (
-    <div>
+    <>
       <PageHeader title="Ratings" />
-      <Card>
-        <p>Rating statistics and comments, requested from the Customer Portal.</p>
-        <p className="muted">Not built yet.</p>
-      </Card>
-    </div>
+      <Card>Rating statistics are unavailable.</Card>
+    </>
   )
 }
