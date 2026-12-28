@@ -174,6 +174,7 @@ class CataloguePostgresTest {
                 new PolicyInput("Saver", null, BigDecimal.TEN, null, null, false));
         assertNotNull(ended.createdAt());
         assertNotNull(ended.endedAt());
+        catalogue.saveInventory("JP", owner.id(), room.roomId(), List.of(new InventoryDay(today.plusDays(1), 1)));
         assertEquals(2, catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(policy.policyId(), 2)).listedQuantity());
         var image = catalogue.addImage("JP", owner.id(), room.roomId(), new ImageUpload(new byte[]{1, 2}, "image/png", null));
         assertTrue(image.url().startsWith("https://new.example/"));
