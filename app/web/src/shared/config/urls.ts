@@ -62,6 +62,8 @@ export const urls = {
     rooms: '/search/rooms',
     provider: (providerId: string) => `/search/providers/${encodeURIComponent(providerId)}`,
   },
+  // Sample backend only. Ratings has no live Provider adapter yet (#35).
+  ratings: { sampleStatistics: '/ratings/statistics' },
   subscription: {
     partnerNetwork: '/subscriptions/partner-network',
     payments: '/subscriptions/partner-network/payments',

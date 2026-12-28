@@ -40,12 +40,13 @@ import type {
 import type { Policy } from '@/modules/discounts/services/discountService'
 import { callingCodes } from '@/modules/auth'
 import type { Profile, ProfileUpdate } from '@/modules/profile/services/profileService'
+import type { RatingStatisticsReply } from '@/modules/ratings/services/ratingStatistics'
 import type {
   CheckoutStatus,
   PartnerNetwork,
   PartnerPayment,
 } from '@/modules/subscription/services/subscriptionService'
-import { API_BASE } from '@/shared/config/urls'
+import { API_BASE, urls } from '@/shared/config/urls'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
@@ -1591,6 +1592,86 @@ const live = (import.meta.env.VITE_LIVE_API ?? '').split(',').filter(Boolean) as
 const isLive = (path: string) =>
   live.some((start) => path === start || path.startsWith(`${start}/`))
 
+function sampleRatingStatistics(providerId: string): RatingStatisticsReply {
+  const fixture = sessionStorage.getItem('mock-ratings')
+  if (fixture === 'unavailable') {
+    return {
+      status: 'FAILURE',
+      providers: [],
+      error: { errorCode: 'ERR_RATING_SHARD_UNAVAILABLE' },
+    }
+  }
+  if (fixture === 'empty' || sessionStorage.getItem('mock-api-empty') === '1') {
+    return {
+      status: 'SUCCESS',
+      providers: [{ providerId, overallRating: null, overallRatingCount: 0, subcategories: [] }],
+    }
+  }
+  return {
+    status: 'SUCCESS',
+    providers: [
+      {
+        providerId,
+        overallRating: 4.7,
+        overallRatingCount: 42,
+        subcategories: [
+          {
+            category: 'SERVICE',
+            averageScore: 4.8,
+            ratingCount: 40,
+            presetOptions: [
+              {
+                starGroup: '4_5_STARS',
+                optionCode: 'SERVICE_FOOD_DELICIOUS',
+                label: 'The food is delicious',
+                selectionCount: 21,
+                percentage: 60,
+              },
+              {
+                starGroup: '4_5_STARS',
+                optionCode: 'SERVICE_HELPFUL',
+                label: 'The service was helpful',
+                selectionCount: 24,
+                percentage: 69,
+              },
+              {
+                starGroup: '1_2_STARS',
+                optionCode: 'SERVICE_LONG_WAIT',
+                label: 'The wait was too long',
+                selectionCount: 1,
+                percentage: 50,
+              },
+              {
+                starGroup: '1_2_STARS',
+                optionCode: 'SERVICE_UNCLEAR',
+                label: 'The instructions were unclear',
+                selectionCount: 1,
+                percentage: 50,
+              },
+              {
+                starGroup: '3_STARS',
+                optionCode: 'SERVICE_ACCEPTABLE_WAIT',
+                label: 'The wait was acceptable',
+                selectionCount: 2,
+                percentage: 67,
+              },
+              {
+                starGroup: '3_STARS',
+                optionCode: 'SERVICE_BASIC',
+                label: 'The service met basic expectations',
+                selectionCount: 3,
+                percentage: 100,
+              },
+            ],
+          },
+          { category: 'FRIENDLINESS', averageScore: 4.9, ratingCount: 39, presetOptions: [] },
+          { category: 'ROOM', averageScore: 4.6, ratingCount: 41, presetOptions: [] },
+        ],
+      },
+    ],
+  }
+}
+
 function route(method: string, path: string, params: URLSearchParams, body: unknown): Reply {
   // With real sign-in, the account service keeps the session; the app asks for sample data only when signed in.
   const signedIn = isLive('/auth') || sessionStorage.getItem(SESSION_KEY) === '1'
@@ -1618,6 +1699,9 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   if (method === 'POST' && path === '/auth/sso/exchange') return ssoExchange(body)
   if (method === 'POST' && path === '/auth/sso/register') return ssoRegister(body)
   if (!signedIn) return new Reply(401)
+
+  if (method === 'GET' && path === urls.ratings.sampleStatistics)
+    return new Reply(200, sampleRatingStatistics(profile.id))
 
   if (path.startsWith('/catalogue/')) return withoutEmpty(catalogueRoutes(method, path, body))
 

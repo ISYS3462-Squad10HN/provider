@@ -1,3 +1,6 @@
+import { urls } from '@/shared/config/urls'
+import { httpClient } from '@/shared/http/httpClient'
+
 // Aggregate-only reply from the pinned Customer–Provider AsyncAPI.
 export interface ProviderRatingStatistics {
   providerId: string
@@ -21,48 +24,13 @@ export type RatingStatisticsReply =
   | { status: 'SUCCESS'; providers: ProviderRatingStatistics[] }
   | { status: 'FAILURE'; providers: []; error: { errorCode: string } }
 
-export async function loadSampleRatings(providerId: string): Promise<RatingStatisticsReply> {
-  const fixture = sessionStorage.getItem('mock-ratings')
-  await new Promise((resolve) => setTimeout(resolve, 350))
-  if (fixture === 'unavailable') {
-    return {
-      status: 'FAILURE',
-      providers: [],
-      error: { errorCode: 'ERR_RATING_SHARD_UNAVAILABLE' },
-    }
-  }
-  if (fixture === 'empty') {
-    return {
-      status: 'SUCCESS',
-      providers: [{ providerId, overallRating: null, overallRatingCount: 0, subcategories: [] }],
-    }
-  }
-  return {
-    status: 'SUCCESS',
-    providers: [
-      {
-        providerId,
-        overallRating: 4.7,
-        overallRatingCount: 42,
-        subcategories: [
-          {
-            category: 'SERVICE',
-            averageScore: 4.8,
-            ratingCount: 40,
-            presetOptions: [
-              {
-                starGroup: '4_5_STARS',
-                optionCode: 'SERVICE_FOOD_DELICIOUS',
-                label: 'The food is delicious',
-                selectionCount: 21,
-                percentage: 60,
-              },
-            ],
-          },
-          { category: 'FRIENDLINESS', averageScore: 4.9, ratingCount: 39, presetOptions: [] },
-          { category: 'ROOM', averageScore: 4.6, ratingCount: 41, presetOptions: [] },
-        ],
-      },
-    ],
-  }
+export async function getSampleRatings(providerId: string, signal: AbortSignal) {
+  const reply = await httpClient.get<RatingStatisticsReply>(urls.ratings.sampleStatistics, {
+    asProvider: providerId,
+    signal,
+  })
+  const statistics =
+    reply.status === 'SUCCESS' && reply.providers.find((entry) => entry.providerId === providerId)
+  if (!statistics) throw new Error('Ratings unavailable')
+  return statistics
 }
