@@ -1510,6 +1510,40 @@ function searchResult(provider: SearchProvider, stay: Stay): SearchResult {
 
 function searchRoutes(method: string, path: string, params: URLSearchParams): Reply | null {
   if (method !== 'GET') return null
+  if (path === '/search/ratings') {
+    if (ratingsDown()) return new Reply(503, { message: 'Partner feedback unavailable.' })
+    const providers = searchProviders()
+    const ids = params.get('providerIds')?.split(',') ?? []
+    return new Reply(
+      200,
+      ids.map((providerId) => {
+        const ratings = providers.find((provider) => provider.id === providerId)?.ratings
+        return {
+          providerId,
+          overallRating: ratings?.overall ?? null,
+          overallRatingCount: ratings?.count ?? 0,
+          subcategories: ratings
+            ? [
+                { category: 'SERVICE', averageScore: ratings.service },
+                { category: 'FRIENDLINESS', averageScore: ratings.friendliness },
+                { category: 'ROOM', averageScore: ratings.room },
+              ]
+            : [],
+        }
+      }),
+    )
+  }
+
+  const comments = path.match(/^\/search\/providers\/([^/]+)\/comments$/)
+  if (comments) {
+    if (decodeURIComponent(comments[1]) !== profile.id) return new Reply(403)
+    const items = (ownProviders()[0]?.comments ?? []).map(({ text, createdAt }) => ({
+      comment: text,
+      createdAt,
+    }))
+    return new Reply(200, { status: 'OK', items, nextCursor: null })
+  }
+
   const stay = stayFrom(params)
 
   if (path === '/search/rooms') {

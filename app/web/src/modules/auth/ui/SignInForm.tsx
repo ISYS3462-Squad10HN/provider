@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { isUnavailable } from '@/shared/http/httpClient'
-import { Alert, BrandLockup, Button, TextField, buttonClassName, usePageTitle } from '@/shared/ui'
+import {
+  Alert,
+  BrandLockup,
+  Button,
+  SelectField,
+  TextField,
+  buttonClassName,
+  usePageTitle,
+} from '@/shared/ui'
 import { signInErrorMessage, useSignIn } from '../hooks/useSignIn'
 import { returnFromState, rememberReturn } from '../returnTo'
 import { authService } from '../services/authService'
-import { signInIdentifier } from './rules'
+import { callingCodes, signInIdentifier, toE164 } from './rules'
 import styles from './SignInForm.module.css'
 
 function GoogleMark() {
@@ -34,7 +42,7 @@ function GoogleMark() {
 type Errors = Partial<Record<'identifier' | 'password', string>>
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PHONE = /^\+\d[\d\s-]{6,}$/
+const PHONE = /^\+[1-9]\d{6,14}$/
 
 function check(identifier: string, password: string): Errors {
   const errors: Errors = {}
@@ -50,6 +58,7 @@ function check(identifier: string, password: string): Errors {
 export function SignInForm() {
   usePageTitle('Sign in')
   const [identifier, setIdentifier] = useState('')
+  const [dialCountry, setDialCountry] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<Errors>({})
   const [attempts, setAttempts] = useState(0)
@@ -58,6 +67,9 @@ export function SignInForm() {
   const navigate = useNavigate()
   const location = useLocation()
   const from = returnFromState(location.state)
+  const trimmed = identifier.trim()
+  const localPhone = /^[0-9][0-9\s-]*$/.test(trimmed)
+  const dialCode = callingCodes.find((country) => country.country === dialCountry)?.code ?? ''
 
   // After a try with missing or wrong input, put the cursor on the first field to fix.
   useEffect(() => {
@@ -66,14 +78,20 @@ export function SignInForm() {
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
-    const found = check(identifier, password)
+    const normalized = trimmed.startsWith('+')
+      ? signInIdentifier(trimmed)
+      : localPhone && dialCode
+        ? toE164(dialCode, trimmed)
+        : trimmed
+    const found = check(normalized, password)
+    if (localPhone && !dialCode) found.identifier = 'Choose a country calling code.'
     setErrors(found)
     if (Object.keys(found).length) {
       setAttempts((n) => n + 1)
       return
     }
     signIn.mutate(
-      { identifier: signInIdentifier(identifier), password },
+      { identifier: normalized, password },
       { onSuccess: () => navigate(from, { replace: true }) },
     )
   }
@@ -99,6 +117,20 @@ export function SignInForm() {
           error={errors.identifier}
           required
         />
+        {localPhone ? (
+          <SelectField
+            label="Country calling code"
+            value={dialCountry}
+            onChange={(e) => setDialCountry(e.target.value)}
+          >
+            <option value="">Choose your country</option>
+            {callingCodes.map((country) => (
+              <option key={country.country} value={country.country}>
+                {country.name} ({country.code})
+              </option>
+            ))}
+          </SelectField>
+        ) : null}
         <TextField
           label="Password"
           name="password"

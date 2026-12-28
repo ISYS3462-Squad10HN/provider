@@ -64,7 +64,7 @@ export function useProviderRooms(providerId: string, stay: Stay | null, cityId: 
       ? searchKeys.provider(providerId, stay, cityId)
       : ['room-search', 'provider', 'none'],
     queryFn: () => catalogueService.providerRooms(providerId, stay!, cityId),
-    enabled: stay !== null,
+    enabled: stay !== null && cityId !== '',
     staleTime: 60_000,
   })
 }
@@ -73,4 +73,21 @@ export function useProviderRooms(providerId: string, stay: Stay | null, cityId: 
 export function useToday() {
   const [today] = useState(() => isoDay(new Date()))
   return today
+}
+
+export function usePartnerRatings(batches: string[][]) {
+  const results = useQueries({
+    queries: batches
+      .filter((ids) => ids.length > 0)
+      .map((ids) => ({
+        queryKey: ['room-search', 'ratings', ids],
+        queryFn: () => catalogueService.ratings(ids),
+        staleTime: 60_000,
+        retry: false,
+      })),
+  })
+  return Object.assign({}, ...results.map((result) => result.data ?? {})) as Record<
+    string,
+    import('../services/catalogueService').ProviderRatings | null | undefined
+  >
 }

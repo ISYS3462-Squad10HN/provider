@@ -1,3 +1,5 @@
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { catalogueService } from '../services/catalogueService'
 import { useEffect, useMemo } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { countryName } from '@/shared/config/countries'
@@ -21,7 +23,7 @@ import {
   PageMessage,
   SignpostPicture,
 } from '@/shared/ui'
-import { useProviderRooms, useToday } from '../hooks/useRoomSearch'
+import { usePartnerRatings, useProviderRooms, useToday } from '../hooks/useRoomSearch'
 import type {
   ProviderRatings,
   ProviderRoom,
@@ -42,6 +44,9 @@ export function ProviderRoomsScreen() {
   const today = useToday()
   const stay = useMemo(() => stayFrom(params, today), [params, today])
   const rooms = useProviderRooms(providerId, stay, params.get('city') ?? '')
+  const ratings = usePartnerRatings(
+    rooms.data && rooms.data.ratings === undefined ? [[providerId]] : [],
+  )
   const backTo = `/room-search?${params.toString()}`
 
   // A new page: start at the top, not where the results list was scrolled to. Braces: newer browsers return a
@@ -52,14 +57,14 @@ export function ProviderRoomsScreen() {
 
   const crumbs = <Breadcrumbs items={[{ label: 'Room search', to: backTo }]} />
 
-  if (!stay)
+  if (!stay || !params.get('city'))
     return (
       <PageMessage
         picture={<SignpostPicture />}
-        title="Choose the dates first"
+        title="Choose a city and dates first"
         action={<PageLink to={backTo}>Back to Room search</PageLink>}
       >
-        This link has no dates or guests, so we can't say which rooms are free.
+        Choose a city, dates, and guests to see which rooms are free.
       </PageMessage>
     )
 
@@ -173,9 +178,15 @@ export function ProviderRoomsScreen() {
         <h2 id="ratings-title" className={styles.sectionTitle}>
           Ratings
         </h2>
-        <Ratings ratings={provider.ratings} />
-        {/* An empty list says nothing when the ratings couldn't be read either. */}
-        {provider.ratings || provider.comments.length > 0 ? (
+        <Ratings
+          ratings={provider.ratings === undefined ? ratings[providerId] : provider.ratings}
+        />
+        {provider.comments === undefined && isYou ? (
+          <>
+            <h3 className={styles.commentsTitle}>Comments</h3>
+            <PartnerComments providerId={providerId} />
+          </>
+        ) : provider.comments?.length || provider.ratings ? (
           <>
             <h3 className={styles.commentsTitle}>Comments</h3>
             <Comments comments={provider.comments} />
@@ -242,7 +253,7 @@ function RoomTile({ room, showAddress }: { room: ProviderRoom; showAddress: bool
   )
 }
 
-function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
+function Ratings({ ratings }: { ratings: ProviderRatings | null | undefined }) {
   if (!ratings)
     return <p className={styles.quiet}>The ratings can't be shown right now. Try again later.</p>
   if (ratings.overall === null || ratings.count === 0)
@@ -259,23 +270,26 @@ function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
         <span>out of 5, from {plural(ratings.count, 'review')}</span>
       </p>
       <dl className={styles.criteria}>
-        {criteria.map(({ label, value }) => (
-          <div key={label} className={styles.criterion}>
-            <dt>{label}</dt>
-            <dd>
-              <span className={styles.bar} aria-hidden="true">
-                <span style={{ width: `${((value ?? 0) / 5) * 100}%` }} />
-              </span>
-              {value === null ? 'None yet' : value.toFixed(1)}
-            </dd>
-          </div>
-        ))}
+        {criteria.map(({ label, value }) =>
+          value == null ? null : (
+            <div key={label} className={styles.criterion}>
+              <dt>{label}</dt>
+              <dd>
+                <span className={styles.bar} aria-hidden="true">
+                  <span style={{ width: `${((value ?? 0) / 5) * 100}%` }} />
+                </span>
+                {value === null ? 'None yet' : value.toFixed(1)}
+              </dd>
+            </div>
+          ),
+        )}
       </dl>
     </div>
   )
 }
 
-function Comments({ comments }: { comments: RatingComment[] }) {
+function Comments({ comments }: { comments: RatingComment[] | undefined }) {
+  if (comments === undefined) return <p className={styles.quiet}>Comments unavailable.</p>
   if (comments.length === 0) return <p className={styles.quiet}>No comments shared yet.</p>
   return (
     <ul className={styles.comments}>
@@ -286,5 +300,38 @@ function Comments({ comments }: { comments: RatingComment[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+export function PartnerComments({ providerId }: { providerId: string }) {
+  const feed = useInfiniteQuery({
+    queryKey: ['room-search', 'comments', providerId],
+    queryFn: ({ pageParam }) => catalogueService.comments(providerId, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    retry: false,
+  })
+  if (feed.isPending) return <LoadingText>Loading comments…</LoadingText>
+  if (!feed.data)
+    return (
+      <p>
+        Comments unavailable. <Button onClick={() => void feed.refetch()}>Try again</Button>
+      </p>
+    )
+  const comments = feed.data.pages.flatMap((page, p) =>
+    page.items.flatMap((item, i) =>
+      item.comment ? [{ id: p + '-' + i, text: item.comment, createdAt: item.createdAt }] : [],
+    ),
+  )
+  return (
+    <>
+      {comments.length || !feed.hasNextPage ? <Comments comments={comments} /> : null}
+      {feed.isFetchNextPageError && <p>More comments could not be loaded.</p>}
+      {feed.hasNextPage && (
+        <Button disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
+          Load more comments
+        </Button>
+      )}
+    </>
   )
 }

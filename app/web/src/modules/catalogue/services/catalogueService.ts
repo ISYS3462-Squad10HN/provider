@@ -108,6 +108,31 @@ export interface RoomSearchQuery {
   amenities: Amenity[]
 }
 
+export interface ProviderRatingStatistics {
+  providerId: string
+  overallRating?: number | null
+  overallRatingCount: number
+  subcategories?: {
+    category: 'SERVICE' | 'FRIENDLINESS' | 'ROOM'
+    averageScore?: number | null
+    ratingCount?: number | null
+    presetOptions?: {
+      starGroup: '1_2_STARS' | '3_STARS' | '4_5_STARS'
+      optionCode?: string
+      label: string
+      selectionCount: number
+      percentage: number
+    }[]
+  }[]
+}
+
+function ratingStatistics(ids: string[], asProvider?: string) {
+  return httpClient.get<ProviderRatingStatistics[]>('/search/ratings', {
+    query: { providerIds: ids.join(',') },
+    asProvider,
+  })
+}
+
 export interface RatingSummary {
   /** Out of 5; null while nobody has rated (`count` 0). */
   overall: number | null
@@ -129,8 +154,8 @@ export interface SearchResult {
   /** Cheapest room per night. */
   fromPrice: number
   currency: string
-  /** Null when the rating couldn't be read, which is not the same as nobody having rated yet. */
-  rating: RatingSummary | null
+  /** Null until a customer has rated the provider. */
+  rating?: RatingSummary | null
 }
 
 export interface SearchPage extends Page<SearchResult> {
@@ -175,9 +200,8 @@ export interface ProviderRooms {
   city: string
   countryCode: CountryCode
   rooms: ProviderRoom[]
-  /** Null when they couldn't be read. */
-  ratings: ProviderRatings | null
-  comments: RatingComment[]
+  ratings?: ProviderRatings | null
+  comments?: RatingComment[]
 }
 
 /** The stay W-13 shows rooms for: W-12's dates and guests. */
@@ -370,6 +394,34 @@ export const catalogueService = {
         asProvider,
       }),
     ),
+
+  comments: (id: string, cursor: string | null) =>
+    httpClient.get<{
+      items: { comment?: string | null; createdAt: string }[]
+      nextCursor?: string | null
+    }>(urls.search.provider(id) + '/comments', { query: { cursor } }),
+
+  ratingStatistics,
+
+  ratings: async (ids: string[]): Promise<Record<string, ProviderRatings | null>> => {
+    const rows = await ratingStatistics(ids)
+    return Object.fromEntries(
+      rows.map((row) => {
+        const score = (name: string) =>
+          row.subcategories?.find((c) => c.category === name)?.averageScore ?? null
+        return [
+          row.providerId,
+          {
+            overall: row.overallRating ?? null,
+            count: row.overallRatingCount,
+            service: score('SERVICE'),
+            friendliness: score('FRIENDLINESS'),
+            room: score('ROOM'),
+          },
+        ]
+      }),
+    )
+  },
 
   searchRooms: (query: RoomSearchQuery, cursor: string | null) =>
     httpClient.get<SearchPage>(urls.search.rooms, {

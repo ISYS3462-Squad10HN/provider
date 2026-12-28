@@ -37,6 +37,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 class GatewayAppTest {
 	private static final StandInService ACCOUNT = new StandInService("account");
 	private static final StandInService PROPERTY = new StandInService("property");
+	private static final StandInService BOOKING = new StandInService("booking");
 	private static final AtomicInteger ADDRESSES = new AtomicInteger();
 	private static final int RUN = (int) (System.currentTimeMillis() / 1000 % 60_000);
 
@@ -52,6 +53,7 @@ class GatewayAppTest {
 	static void services(DynamicPropertyRegistry settings) {
 		settings.add("ACCOUNT_URL", ACCOUNT::url);
 		settings.add("PROPERTY_URL", PROPERTY::url);
+		settings.add("BOOKING_URL", BOOKING::url);
 	}
 
 	@BeforeEach
@@ -59,6 +61,7 @@ class GatewayAppTest {
 		gateway = new Calls(port);
 		ACCOUNT.reset();
 		PROPERTY.reset();
+		BOOKING.reset();
 		breakers.getCircuitBreakerRegistry().find(SignInBreaker.NAME).ifPresent(CircuitBreaker::reset);
 	}
 
@@ -66,6 +69,7 @@ class GatewayAppTest {
 	static void stop() {
 		ACCOUNT.stop();
 		PROPERTY.stop();
+		BOOKING.stop();
 	}
 
 	/** Each test is another caller, so they don't use up each other's limit. */
@@ -93,7 +97,10 @@ class GatewayAppTest {
 
 	@ParameterizedTest
 	@CsvSource({"GET,/api/providers/me,account", "PUT,/api/providers/me/country,account",
-			"GET,/api/catalogue/JP/branches,property", "DELETE,/api/catalogue/KR/rooms/1,property"})
+			"GET,/api/catalogue/JP/branches,property", "DELETE,/api/catalogue/KR/rooms/1,property",
+            "GET,/api/search/rooms,property", "GET,/api/search/ratings,property",
+            "GET,/api/search/providers/1/comments,property", "GET,/api/branches,property", "GET,/api/cities,property",
+            "GET,/api/rooms/archived,property", "GET,/api/bookings,booking", "POST,/api/bookings/1/approval,booking"})
 	void protectedAddressesNeedAToken(String method, String path, String service) {
 		HttpResponse<String> refused = gateway.send(method, path);
 		isProblem(refused, 401, "Sign in to continue.");
@@ -102,13 +109,19 @@ class GatewayAppTest {
 		isProblem(gateway.send(method, path, "Authorization", "Basic dXNlcjpwYXNz"), 401, "Sign in to continue.");
 		assertThat(ACCOUNT.seen).isEmpty();
 		assertThat(PROPERTY.seen).isEmpty();
+		assertThat(BOOKING.seen).isEmpty();
 
 		String token = TestTokens.valid(newProvider());
 		HttpResponse<String> answer = gateway.send(method, path + "?cursor=a%20b", Calls.signedIn(token));
 
 		assertThat(answer.statusCode()).isEqualTo(200);
 		assertThat(answer.body()).isEqualTo(service);
-		StandInService.Seen seen = (service.equals("account") ? ACCOUNT : PROPERTY).seen.getFirst();
+		StandInService destination = switch (service) {
+            case "account" -> ACCOUNT;
+            case "booking" -> BOOKING;
+            default -> PROPERTY;
+        };
+        StandInService.Seen seen = destination.seen.getFirst();
 		assertThat(seen.method()).isEqualTo(method);
 		assertThat(seen.path()).isEqualTo(path + "?cursor=a%20b");
 		assertThat(seen.headers().getFirst("Authorization")).isEqualTo("Bearer " + token);
@@ -138,7 +151,7 @@ class GatewayAppTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"/", "/api", "/api/bookings", "/api/catalogues", "/actuator/env", "/eureka/apps"})
+	@ValueSource(strings = {"/", "/api", "/api/booking-drafts", "/internal/room-archive", "/api/catalogues", "/actuator/env", "/eureka/apps"})
 	void unknownAddressesAnswer404(String path) {
 		isProblem(gateway.send("GET", path), 404, "There is nothing at this address.");
 	}
@@ -197,6 +210,7 @@ class GatewayAppTest {
 	@Test
 	void aServiceThatIsDownAnswers503AndOthersKeepWorking() {
 		PROPERTY.stop();
+		BOOKING.stop();
 		String[] signedIn = Calls.signedIn(TestTokens.valid(newProvider()));
 
 		for (String method : new String[] {"GET", "POST"}) {

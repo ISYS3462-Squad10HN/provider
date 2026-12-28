@@ -83,7 +83,7 @@ export function SearchResultCard({ result, isYou, to }: SearchResultCardProps) {
   )
 }
 
-export function Rating({ rating }: { rating: RatingSummary | null }) {
+export function Rating({ rating }: { rating: RatingSummary | null | undefined }) {
   if (!rating) return <span className={styles.noRating}>Rating unavailable</span>
   if (rating.overall === null || rating.count === 0)
     return <span className={styles.noRating}>No reviews yet</span>

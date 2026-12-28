@@ -70,17 +70,18 @@ describe('F-01 sign in', () => {
     expect(takeReturn()).toBe('/subscription/return?session_id=cs_1')
   })
 
-  it('accepts a phone number with its country code, not without', async () => {
+  it('requires a calling code for a local phone number', async () => {
     const { server } = open()
     fill('090 1234 5678')
     press('Sign in')
-    expect(await screen.findByText(/phone number with country code/)).toBeTruthy()
+    expect(await screen.findByText(/Choose a country calling code/)).toBeTruthy()
     await waitFor(() => expect(document.activeElement).toBe(id()))
     expect(server.calls(LOGIN)).toHaveLength(0)
 
-    fill('+81 90 1234 5678')
+    fireEvent.change(screen.getByLabelText('Country calling code'), { target: { value: 'JP' } })
     press('Sign in')
     await waitFor(() => expect(server.calls(LOGIN)).toHaveLength(1))
+    expect(server.calls(LOGIN)[0].body).toMatchObject({ identifier: '+819012345678' })
   })
 
   it.each([

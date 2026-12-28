@@ -39,12 +39,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The whole service over real HTTP and PostgreSQL. Only the Account service is a stand-in. */
+/** The whole service over real HTTP and PostgreSQL. Account and Booking use HTTP stand-ins. */
 @EnabledIfEnvironmentVariable(named = "PROPERTY_TEST_JDBC_URL", matches = ".+")
 @SpringBootTest(classes = PropertyApplication.class, webEnvironment = WebEnvironment.RANDOM_PORT)
 class CatalogueAppTest {
     private static final String RUN = UUID.randomUUID().toString().replace("-", "");
-    private static final HttpServer ACCOUNT = account();
+    private static final java.util.Set<String> PENDING_ROOMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final HttpServer DEPENDENCIES = dependencies();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ROOM = """
@@ -72,13 +73,15 @@ class CatalogueAppTest {
         registry.add("property.database.password", () -> System.getenv("PROPERTY_TEST_DB_PASSWORD"));
         registry.add("property.prices.jpy-per-usd", () -> "150");
         registry.add("property.prices.krw-per-usd", () -> "1400");
-        registry.add("property.account-url", () -> "http://127.0.0.1:" + ACCOUNT.getAddress().getPort());
+        registry.add("property.account-url", () -> "http://127.0.0.1:" + DEPENDENCIES.getAddress().getPort());
+        registry.add("BOOKING_URL", () -> "http://127.0.0.1:" + DEPENDENCIES.getAddress().getPort());
+        registry.add("BOOKING_INTERNAL_KEY", () -> "property-test-booking-key");
         registry.add("property.frontend-origin", () -> "https://portal.example");
         registry.add("spring.kafka.listener.auto-startup", () -> "false");
     }
 
     @AfterAll static void cleanup() {
-        ACCOUNT.stop(0);
+        DEPENDENCIES.stop(0);
         for (String part : new String[] {"directory", "jp", "kr"})
             admin().execute("DROP SCHEMA IF EXISTS app_" + part + "_" + RUN + " CASCADE");
     }
@@ -88,8 +91,7 @@ class CatalogueAppTest {
                 System.getenv("PROPERTY_TEST_DB_USER"), System.getenv("PROPERTY_TEST_DB_PASSWORD")));
     }
 
-    /** The bearer token says which answer the Account service gives. */
-    private static HttpServer account() {
+    private static HttpServer dependencies() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
             server.createContext("/api/providers/me", exchange -> {
@@ -111,6 +113,22 @@ class CatalogueAppTest {
                 exchange.sendResponseHeaders(status, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
+            });
+            server.createContext("/internal/room-archive", exchange -> {
+                try (exchange) {
+                    if (!"property-test-booking-key".equals(exchange.getRequestHeaders().getFirst("X-Internal-Key"))) {
+                        exchange.sendResponseHeaders(403, -1);
+                        return;
+                    }
+                    var roomIds = JSON.readTree(exchange.getRequestBody().readAllBytes()).path("roomIds");
+                    for (var room : roomIds) {
+                        if (PENDING_ROOMS.contains(room.asString())) {
+                            exchange.sendResponseHeaders(409, -1);
+                            return;
+                        }
+                    }
+                    exchange.sendResponseHeaders(204, -1);
+                }
             });
             server.start();
             return server;
@@ -327,6 +345,17 @@ class CatalogueAppTest {
     }
 
     // ---- Doing it twice
+
+    @Test void pendingBookingBlocksArchive() throws Exception {
+        PENDING_ROOMS.add(room);
+        try {
+            assertEquals(409, send("owner", "DELETE", "/rooms/" + room, null).status());
+            assertEquals(409, send("owner", "DELETE", "/branches/" + branch, null).status());
+            assertEquals(200, send("owner", "GET", "/rooms/" + room, null).status());
+        } finally {
+            PENDING_ROOMS.remove(room);
+        }
+    }
 
     @Test void archivingTwiceOrEditingAfterwardsFindsNothing() throws Exception {
         assertEquals(204, send("owner", "DELETE", "/rooms/" + room, null).status());

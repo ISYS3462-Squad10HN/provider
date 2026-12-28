@@ -1,0 +1,25 @@
+.content,
+.grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.presets {
+  padding-inline-start: 1.25rem;
+}
+
+.presets span {
+  display: block;
+  margin-block-end: 0.5rem;
+}
