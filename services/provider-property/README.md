@@ -91,7 +91,7 @@ Rooms request:
 
 Only `providerId` is required. Rooms replies contain `status`, provider details and `rooms` with branch address, availability, USD nightly price, amenities, image URLs and nullable discount policy. Failures include `error.errorCode` and `error.message`.
 
-The room request contract currently has no branch or market selector. Booking must verify the selected provider and room against the returned branch and obtain an authoritative quote. This service does not implement booking creation, payment, PMS routing or inventory reservation.
+The current Customer Discovery client supplies `cityCode` for provider rooms and requires the reply to echo it. When present, Property validates the market and searches only its city and shard, including for direct room links. A direct detail without `roomQuantity` can show a sold-out room with quantity zero. Requests without `cityCode` keep the provider-directory lookup and reply shape. Set `PROPERTY_PUBLIC_URL` to a reachable HTTPS URL for uploaded images when testing with Customer Discovery, which rejects HTTP room images. Booking must verify the selected provider and room against the returned branch and obtain an authoritative quote. This service does not implement booking creation, payment, PMS routing or inventory reservation.
 
 ## Verification
 

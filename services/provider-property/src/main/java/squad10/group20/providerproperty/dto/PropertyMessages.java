@@ -32,11 +32,11 @@ public final class PropertyMessages {
 
     @JsonInclude(NON_NULL)
     public record RoomsRequest(String providerId, String roomId, LocalDate checkInDate,
-            LocalDate checkOutDate, Integer roomQuantity) {}
+            LocalDate checkOutDate, Integer roomQuantity, String cityCode) {}
 
     @JsonInclude(NON_NULL)
     public record RoomsReply(String status, String providerId, String providerName, String category,
-            List<Room> rooms, Error error) {}
+            List<Room> rooms, Error error, String cityCode) {}
 
     @JsonInclude(NON_NULL)
     public record Room(String roomId, String branchId, String branchAddress, String roomName,
