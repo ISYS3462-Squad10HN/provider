@@ -79,13 +79,15 @@ class CataloguePostgresTest {
                     "maxGuests":2,"nightlyPrice":12000,"amenities":["FREE_WIFI"],"onPartnerSites":false}
                     """)).andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("Observatory"));
             var stay = java.time.LocalDate.now().plusDays(1);
-            for (String city : List.of("JP-TYO","KR-SEL")) {
-                var response = mvc.perform(get("/api/search/rooms").param("country",city.substring(0,2))
-                        .param("city",city).param("checkIn",stay.toString()).param("checkOut",stay.plusDays(1).toString())
-                        .param("adults","2").param("children","0").param("rooms","1").param("q","MOONLIGHT"))
-                        .andExpect(status().isOk());
-                if (city.equals("JP-TYO")) response.andExpect(jsonPath("$.items[0].fromPrice").value(80));
-                else response.andExpect(jsonPath("$.items").isEmpty());
+            for (String query : List.of("MOONLIGHT", "rIgIn")) {
+                for (String city : List.of("JP-TYO", "KR-SEL")) {
+                    var response = mvc.perform(get("/api/search/rooms").param("country", city.substring(0, 2))
+                            .param("city", city).param("checkIn", stay.toString()).param("checkOut", stay.plusDays(1).toString())
+                            .param("adults", "2").param("children", "0").param("rooms", "1").param("q", query))
+                            .andExpect(status().isOk());
+                    if (city.equals("JP-TYO")) response.andExpect(jsonPath("$.items[0].fromPrice").value(80));
+                    else response.andExpect(jsonPath("$.items").isEmpty());
+                }
             }
         }
     }

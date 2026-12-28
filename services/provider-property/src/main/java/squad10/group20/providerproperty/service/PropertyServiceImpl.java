@@ -211,6 +211,8 @@ public class PropertyServiceImpl implements PropertyService {
     private int score(Listing l, SearchRequest r, Map<String, Integer> keywords) {
         if ("EXACT".equals(r.matchMode())) return 0;
         int score = keywords.getOrDefault(l.roomId(), 0);
+        if (score == 0 && r.q() != null && !r.q().isBlank()
+                && lower(l.providerName()).contains(lower(r.q().trim()))) score = 1;
         if (!empty(r.roomTypes()) && r.roomTypes().contains(l.roomType())) score++;
         if (!empty(r.categories()) && r.categories().contains(l.category())) score++;
         if (!empty(r.amenities())) {
