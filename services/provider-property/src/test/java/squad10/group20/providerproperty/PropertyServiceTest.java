@@ -45,6 +45,134 @@ class PropertyServiceTest {
         verify(repository, never()).listings(eq("KR"), any(), any(), any(), any(), any());
     }
 
+    private SearchRequest fullText(String query, String cursor, List<String> types, List<String> amenities) {
+        return new SearchRequest("FULL_TEXT_V1", query, "Tokyo", "JP", "JP-TYO", types,
+                List.of(), amenities, null, null, 1, 2, 0, cursor, 1);
+    }
+
+    @Test void fullTextRanksEligibleRoomsAndBindsNormalizedQuery() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(List.of(
+                room("A", "Cedar Suite", "SINGLE_TWIN_BED", List.of("FREE_WIFI")),
+                room("B", "Maple View", "DOUBLE_BED", List.of("FREE_WIFI")),
+                room("C", "Courtyard", "DOUBLE_BED", List.of())));
+        var query = "Single Bed, Free Wi-Fi / WiFi";
+        var first = service.search(fullText(query, null, List.of(), List.of()));
+        assertEquals("FULL_TEXT_V1", first.matchMode());
+        assertEquals("A", first.items().getFirst().providerId());
+        var second = service.search(fullText("Twin wifi", first.nextCursor(), List.of(), List.of()));
+        assertEquals("B", second.items().getFirst().providerId());
+        assertEquals("ERR_INVALID_CURSOR", service.search(fullText("!!!", first.nextCursor(), List.of(), List.of())).error().errorCode());
+        assertTrue(service.search(fullText("!!!", null, List.of(), List.of())).items().isEmpty());
+        assertTrue(service.search(fullText("Ced", null, List.of(), List.of())).items().isEmpty());
+        assertEquals("A", service.search(fullText(null, null, List.of("SINGLE_TWIN_BED"), List.of("FREE_WIFI")))
+                .items().getFirst().providerId());
+        assertTrue(service.search(fullText("Maple View", null, List.of("SINGLE_TWIN_BED"), List.of())).items().isEmpty());
+    }
+
+    private Listing fixture(String id, String name, String category, String roomName, String type,
+                            List<String> amenities, int available) {
+        return new Listing(id, name, category, null, "branch", null, "JP-TYO", id + roomName,
+                roomName, type, 3, available, 2, new BigDecimal("38"), "USD", amenities, List.of(), null);
+    }
+
+    private SearchRequest fixtureQuery(String q, List<String> types, List<String> amenities, String cursor,
+                                       java.time.LocalDate start, int limit) {
+        return new SearchRequest("FULL_TEXT_V1", q, "Tokyo", "JP", "JP-TYO", types, List.of(), amenities,
+                start, start.plusDays(2), 1, 2, 0, cursor, limit);
+    }
+
+    private List<String> ids(SearchReply reply) {
+        assertEquals("SUCCESS", reply.status());
+        return reply.items().stream().map(ProviderSummary::providerId).toList();
+    }
+
+    @Test void contractFixtureRanksPagesFiltersAndBindsCriteria() {
+        var day = java.time.LocalDate.of(2027, 1, 12);
+        var wifi = List.of("FREE_WIFI");
+        var rows = List.of(
+                fixture("A", "Tokyo Lotus", "HOMESTAY", "Cedar Suite", "SINGLE_TWIN_BED", wifi, 2),
+                fixture("B", "Kanda Lodge", "HOTEL", "Amber Room", "SINGLE_TWIN_BED", List.of(), 2),
+                fixture("B", "Kanda Lodge", "HOTEL", "Maple View", "DOUBLE_BED", wifi, 2),
+                fixture("C", "Sakura House", "HOMESTAY", "Courtyard", "DOUBLE_BED", List.of(), 2),
+                fixture("D", "Asakusa Inn", "HOTEL", "Riverside", "DOUBLE_BED", List.of(), 2));
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, day, day.plusDays(2))).thenReturn(rows);
+        var soldOut = rows.stream().map(l -> l.providerId().equals("A")
+                ? fixture("A", "Tokyo Lotus", "HOMESTAY", "Cedar Suite", "SINGLE_TWIN_BED", wifi, 0) : l).toList();
+        var nextDay = day.plusDays(1);
+        when(repository.listings("JP", "JP-TYO", null, null, nextDay, nextDay.plusDays(2))).thenReturn(soldOut);
+
+        String q = "Single Bed Free WiFi Homestay";
+        var first = service.search(fixtureQuery(q, List.of(), List.of(), null, day, 1));
+        var second = service.search(fixtureQuery(q, List.of(), List.of(), first.nextCursor(), day, 1));
+        var third = service.search(fixtureQuery(q, List.of(), List.of(), second.nextCursor(), day, 1));
+        assertEquals(List.of("A"), ids(first));
+        assertEquals(List.of("B"), ids(second));
+        assertEquals(List.of("C"), ids(third));
+        assertTrue(first.hasMore());
+        assertTrue(second.hasMore());
+        assertFalse(third.hasMore());
+        assertNull(third.nextCursor());
+        assertEquals(List.of("A"), ids(service.search(fixtureQuery(q, List.of("SINGLE_TWIN_BED"), wifi, null, day, 1))));
+        assertEquals(List.of("A"), ids(service.search(fixtureQuery(null, List.of("SINGLE_TWIN_BED"), wifi, null, day, 1))));
+        assertTrue(ids(service.search(fixtureQuery(q, List.of("SINGLE_TWIN_BED"), wifi, null, nextDay, 1))).isEmpty());
+        assertEquals("ERR_INVALID_CURSOR", service.search(fixtureQuery("Hotel", List.of(), List.of(), first.nextCursor(), day, 1)).error().errorCode());
+        assertEquals(List.of("B", "D"), ids(service.search(fixtureQuery("Hotel", List.of(), List.of(), null, day, 2))));
+        assertTrue(ids(service.search(fixtureQuery("Maple View", List.of("SINGLE_TWIN_BED"), List.of(), null, day, 1))).isEmpty());
+        assertEquals(List.of("A"), ids(service.search(fixtureQuery("Tokyo Lotus Tokyo Lotus", List.of(), List.of(), null, day, 1))));
+        assertEquals(List.of("A"), ids(service.search(fixtureQuery("Cafe\u0301 Homestay", List.of(), List.of(), null, day, 1))));
+    }
+
+    @Test void nameAliasesUnicodeBlankAndCursorContinuation() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(List.of(
+                fixture("A", "Osaka Wi-Fi", "MOTEL_HOSTEL", "Café Garden East Wing", "DOUBLE_BED", List.of("WASHING_MACHINE", "PETS_ALLOWED"), 2),
+                fixture("B", "Osaka WiFi", "HOTEL", "Garden East", "DOUBLE_BED", List.of("FREE_WIFI"), 2),
+                fixture("C", "Other", "HOTEL", "Wi-Fi", "DOUBLE_BED", List.of("FREE_WIFI"), 2)));
+        for (String q : List.of("Osaka Wi-Fi", "Osaka WiFi", "Osaka Wi‑Fi")) {
+            var first = service.search(fullText(q, null, List.of(), List.of()));
+            assertEquals(List.of("A"), ids(first));
+            assertEquals(List.of("B"), ids(service.search(fullText("Osaka WiFi", first.nextCursor(), List.of(), List.of()))));
+            assertFalse(first.items().stream().anyMatch(p -> p.providerId().equals("C")));
+        }
+        assertEquals(List.of("A"), ids(service.search(fullText("Cafe\u0301 Garden East Wing", null, List.of(), List.of()))));
+        assertEquals(List.of("B"), ids(service.search(fullText("Garden East", null, List.of(), List.of()))));
+        for (String q : List.of("motel", "hostel", "washing machine", "pets allowed"))
+            assertEquals(List.of("A"), ids(service.search(fullText(q, null, List.of(), List.of()))));
+        var browse = service.search(fullText(null, null, List.of(), List.of()));
+        for (String q : List.of("", "   ", "\u00a0", "\ufeff")) {
+            assertEquals(List.of("B"), ids(service.search(fullText(q, browse.nextCursor(), List.of(), List.of()))));
+        }
+        assertTrue(ids(service.search(fullText("---", null, List.of(), List.of()))).isEmpty());
+        assertEquals("ERR_INVALID_CURSOR", service.search(fullText("---", browse.nextCursor(), List.of(), List.of())).error().errorCode());
+    }
+
+    @Test void roomNamesUseAliasesAndOnlyEligibleNamesForPhrases() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(List.of(
+                fixture("A", "First", "HOTEL", "Osaka Wi-Fi", "DOUBLE_BED", List.of(), 2),
+                fixture("B", "Second", "HOTEL", "Osaka WiFi", "DOUBLE_BED", List.of(), 2),
+                fixture("C", "Third", "HOTEL", "Wi-Fi", "DOUBLE_BED", List.of(), 2),
+                fixture("D", "Fourth", "HOTEL", "Kyoto Garden East Wing", "SINGLE_TWIN_BED", List.of(), 2)));
+        var first = service.search(fullText("Osaka Wi-Fi", null, List.of(), List.of()));
+        assertEquals(List.of("A"), ids(first));
+        assertEquals(List.of("B"), ids(service.search(fullText("Osaka WiFi", first.nextCursor(), List.of(), List.of()))));
+        assertEquals(List.of("D"), ids(service.search(fullText("Kyoto Garden East Wing", null, List.of(), List.of()))));
+        assertTrue(ids(service.search(fullText("Kyoto Garden East Wing", null, List.of("DOUBLE_BED"), List.of()))).isEmpty());
+    }
+
+    @Test void allSupportedLabelsAreSearchable() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(List.of(
+                fixture("A", "First", "MOTEL_HOSTEL", "Room One", "BUNK_BED",
+                        List.of("FREE_WIFI", "KITCHEN", "WASHING_MACHINE", "PETS_ALLOWED"), 2)));
+        for (String q : List.of("motel hostel", "motel", "hostel", "Wi-Fi", "kitchen", "washing machine",
+                "pets allowed", "bunk", "bed")) {
+            assertEquals(List.of("A"), ids(service.search(fullText(q, null, List.of(), List.of()))), q);
+        }
+    }
+
     @Test void invalidMarketAndUnavailableAreDistinct() {
         when(repository.market("JP", "JP-TYO")).thenReturn(Optional.empty());
         assertEquals("ERR_INVALID_LOCATION", service.search(request("EXACT", null)).error().errorCode());

@@ -60,7 +60,13 @@ public class PropertyKafkaController {
                     new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
             return;
         }
-        send(record, headers, service.search(request));
+        SearchReply reply;
+        try {
+            reply = service.search(request);
+        } catch (DataAccessException down) {
+            reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE);
+        }
+        send(record, headers, reply);
     }
 
     @KafkaListener(topics = "${property.kafka.rooms-request}")
@@ -87,7 +93,8 @@ public class PropertyKafkaController {
     private String recognizedMode(String value) {
         try {
             var request = json.readTree(value);
-            return request != null && "EXACT".equals(request.path("matchMode").stringValue(null)) ? "EXACT" : null;
+            String mode = request == null ? null : request.path("matchMode").stringValue(null);
+            return "EXACT".equals(mode) || "FULL_TEXT_V1".equals(mode) ? mode : null;
         } catch (RuntimeException unreadable) {
             return null;
         }
