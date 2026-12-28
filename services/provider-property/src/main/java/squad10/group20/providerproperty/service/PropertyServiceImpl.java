@@ -103,7 +103,7 @@ public class PropertyServiceImpl implements PropertyService {
                 Listing first = rooms.getFirst();
                 List<String> types = rooms.stream().map(Listing::roomType).distinct().sorted().toList();
                 List<String> amenities = rooms.stream().flatMap(l -> l.amenities().stream()).distinct().sorted().toList();
-                int quantity = rooms.stream().mapToInt(Listing::availableQuantity).sum();
+                int quantity = (int) Math.min(Integer.MAX_VALUE, rooms.stream().mapToLong(Listing::availableQuantity).sum());
                 BigDecimal price = rooms.stream().map(l -> prices.convert(l.price(), l.currency()))
                         .min(BigDecimal::compareTo).orElseThrow();
                 items.add(new ProviderSummary(id, first.providerName(), first.category(), first.logoUrl(),
@@ -196,12 +196,21 @@ public class PropertyServiceImpl implements PropertyService {
                 .matcher(normalized).results().map(java.util.regex.MatchResult::group).toList();
     }
 
-    private FullTextQuery fullTextQuery(String raw) {
-        return fullTextQuery(raw, Set.of());
+    private List<String> canonicalWords(String raw) {
+        List<String> words = words(raw);
+        var canonical = new ArrayList<String>();
+        for (int i = 0; i < words.size();) {
+            int end = words.size();
+            while (end > i + 1 && !PHRASES.containsKey(String.join(" ", words.subList(i, end)))) end--;
+            String phrase = String.join(" ", words.subList(i, end));
+            canonical.add(PHRASES.getOrDefault(phrase, phrase));
+            i = end;
+        }
+        return canonical;
     }
 
     private FullTextQuery fullTextQuery(String raw, Set<String> namePhrases) {
-        List<String> words = words(raw);
+        List<String> words = canonicalWords(raw);
         var terms = new ArrayList<String>();
         for (int i = 0; i < words.size();) {
             int end = words.size();
@@ -214,18 +223,21 @@ public class PropertyServiceImpl implements PropertyService {
             terms.add(PHRASES.getOrDefault(phrase, phrase));
             i = end;
         }
-        boolean blank = raw == null || raw.codePoints().allMatch(c -> c <= 0x20 || Character.isWhitespace(c) || Character.isSpaceChar(c) || c == 0x85);
+        boolean blank = raw == null || raw.codePoints().allMatch(c -> c == 0x09 || c == 0x0a || c == 0x0b || c == 0x0c || c == 0x0d
+                || c == 0x20 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a)
+                || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff);
         return new FullTextQuery(terms.stream().distinct().toList(), !blank && terms.isEmpty());
     }
 
     private void addNameFacts(Set<String> facts, String name) {
         facts.addAll(words(name));
-        facts.addAll(fullTextQuery(name).terms());
-        facts.add(String.join(" ", words(name)));
+        List<String> canonical = canonicalWords(name);
+        facts.addAll(canonical);
+        facts.add(String.join(" ", canonical));
     }
 
     private void addNamePhrase(Set<String> phrases, String name) {
-        List<String> words = words(name);
+        List<String> words = canonicalWords(name);
         if (words.size() > 1) phrases.add(String.join(" ", words));
     }
 

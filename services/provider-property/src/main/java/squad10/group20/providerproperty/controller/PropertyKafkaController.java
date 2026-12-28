@@ -18,6 +18,7 @@ import squad10.group20.providerproperty.service.PropertyService;
 
 @Component
 public class PropertyKafkaController {
+    private static final Error UNAVAILABLE = new Error("ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
     private final PropertyService service;
     private final ObjectMapper json;
     private final KafkaTemplate<String, String> kafka;
@@ -71,13 +72,18 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.rooms-request}")
     public void rooms(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, roomsReply);
-        if (!service.bindRequest("rooms", headers.idempotencyKey(), record.value())) {
-            throw new IllegalArgumentException("Request key was reused");
-        }
         RoomsRequest request = json.readValue(record.value(), RoomsRequest.class);
         if (request == null || request.providerId() == null || request.providerId().isBlank()) {
             throw new IllegalArgumentException("Missing provider ID");
         }
+        boolean ours;
+        try {
+            ours = service.bindRequest("rooms", headers.idempotencyKey(), record.value());
+        } catch (DataAccessException down) {
+            send(record, headers, new RoomsReply("FAILURE", request.providerId(), null, null, java.util.List.of(), UNAVAILABLE));
+            return;
+        }
+        if (!ours) throw new IllegalArgumentException("Request key was reused");
         send(record, headers, service.rooms(request));
     }
 
