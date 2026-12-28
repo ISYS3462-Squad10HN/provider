@@ -124,4 +124,85 @@ class CataloguePostgresTest {
         assertTrue(property.listings("JP", "JP-TYO", owner.id(), room.roomId(), today, today.plusDays(1)).isEmpty());
         assertThrows(CatalogueException.class, () -> catalogue.room("JP", owner.id(), room.roomId()));
     }
+    @Test void policyAndAssignmentHistorySurviveEditsCancellationAndArchive() {
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("History", "Street", "JP-TYO"));
+        var policy = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("History saver", null, BigDecimal.TEN, null, null, true));
+        var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(policy.policyId(), 2));
+        var before = java.time.Instant.now();
+        var edited = catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                new PolicyInput("History saver", null, new BigDecimal("20"), null, null, true));
+        var afterEdit = java.time.Instant.now();
+        assertEquals(policy.revision() + 1, edited.revision());
+        assertEquals(0, catalogue.historicalPolicy("JP", room.roomId(), before).orElseThrow()
+                .percentage().compareTo(BigDecimal.TEN));
+        assertEquals(edited.revision(), catalogue.historicalPolicy("JP", room.roomId(), afterEdit).orElseThrow().revision());
+        catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                new PolicyInput("History saver", null, new BigDecimal("20"), null, null, false));
+        var afterCancel = java.time.Instant.now();
+        assertFalse(catalogue.historicalPolicy("JP", room.roomId(), afterCancel).orElseThrow().active());
+        catalogue.archiveRoom("JP", owner.id(), room.roomId());
+        assertTrue(catalogue.historicalPolicy("JP", room.roomId(), before).orElseThrow().active());
+        assertTrue(catalogue.historicalPolicy("JP", room.roomId(), java.time.Instant.now()).isEmpty());
+    }
+
+    @Test void concurrentCancellationAndDelayedVerificationRetainOriginalDiscount() throws Exception {
+        db.update("INSERT INTO market VALUES ('JP','JP-TYO','Tokyo','Asia/Tokyo') ON CONFLICT DO NOTHING");
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Concurrent", "Street", "JP-TYO"));
+        var policy = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("Concurrent Saver", null, BigDecimal.TEN, null, null, true));
+        var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(policy.policyId(), 2));
+        var submitted = java.time.Instant.now();
+        var cancellationWritten = new java.util.concurrent.CountDownLatch(1);
+        var submissionStarted = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var cancellation = pool.submit(() -> catalogue.withOwnerLock("JP", owner.id(), () -> {
+                var ended = catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                        new PolicyInput("Concurrent Saver", null, BigDecimal.TEN, null, null, false));
+                cancellationWritten.countDown();
+                await(submissionStarted);
+                return ended;
+            }));
+            await(cancellationWritten);
+            var submission = pool.submit(() -> {
+                submissionStarted.countDown();
+                return catalogue.roomPolicy("JP", room.roomId(), submitted).orElseThrow();
+            });
+            var ended = cancellation.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            var original = submission.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(original.active());
+            assertEquals(policy.revision(), original.revision());
+            var current = catalogue.historicalPolicy("JP", room.roomId(), java.time.Instant.now()).orElseThrow();
+            assertEquals(ended.revision(), current.revision());
+            assertFalse(current.active());
+        }
+
+        var service = new squad10.group20.providerproperty.service.CatalogueServiceImpl(catalogue, property,
+                org.mockito.Mockito.mock(squad10.group20.providerproperty.service.BookingRoomGuard.class));
+        // The receipt is replayed after both membership expiry and policy cancellation.
+        var sentAt = submitted.minusNanos(1);
+        var evidence = new DiscountEvidence("JP", room.roomId(), owner.id(), policy.policyId(), policy.revision(),
+                BigDecimal.TEN, "Asia/Tokyo", "PREMIUM", submitted, sentAt, 12000L, 1200L, 10800L);
+        var verification = new squad10.group20.providerproperty.controller.InternalPolicyController(service, "test-policy-key");
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(verification).build();
+        var json = new tools.jackson.databind.ObjectMapper();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/internal/room-policy/verify")
+                    .header("Authorization", "Bearer test-policy-key")
+                    .contentType("application/json").content(json.writeValueAsString(evidence)))
+                    .andExpect(status().isOk()).andExpect(content().string("true"));
+        }
+        var lateCapture = new DiscountEvidence("JP", room.roomId(), owner.id(), policy.policyId(), policy.revision(),
+                BigDecimal.TEN, "Asia/Tokyo", "PREMIUM", submitted, submitted, 12000L, 1200L, 10800L);
+        assertFalse(service.verifyDiscount(lateCapture));
+    }
+
+    private static void await(java.util.concurrent.CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(5, java.util.concurrent.TimeUnit.SECONDS), "Timed out waiting for concurrent action");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            fail(interrupted);
+        }
+    }
 }

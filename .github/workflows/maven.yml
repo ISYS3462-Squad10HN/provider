@@ -77,3 +77,34 @@ jobs:
           PROPERTY_TEST_DB_USER: property
           PROPERTY_TEST_DB_PASSWORD: property
         run: mvn -f services/provider-property/pom.xml test
+
+  booking-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: booking_test
+          POSTGRES_USER: booking
+          POSTGRES_PASSWORD: booking_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U booking -d booking_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Run booking tests
+        env:
+          BOOKING_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/booking_test
+          PROPERTY_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/booking_test
+          PROPERTY_TEST_DB_USER: booking
+          PROPERTY_TEST_DB_PASSWORD: booking_test
+        run: mvn -B -f services/booking/pom.xml test
