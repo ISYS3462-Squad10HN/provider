@@ -153,6 +153,8 @@ describe('F-05 finish Google sign-up', () => {
     expect(await screen.findByText('aiko.tanaka@gmail.com')).toBeTruthy()
     expect(screen.queryByRole('textbox', { name: /Email/ })).toBeNull()
     await fillIn()
+    const callingCode = screen.getByLabelText<HTMLSelectElement>('Calling code')
+    expect(callingCode.selectedOptions[0].text).toBe('+81 Japan')
     fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
 
     expect(await screen.findByText('bookings page')).toBeTruthy()
