@@ -17,7 +17,7 @@ On a computer with little memory, build one image at a time first: `docker compo
 | Address | What |
 | --- | --- |
 | <https://localhost:8443> | The web app |
-| <http://localhost:8026> | Test mailbox: activation emails arrive here instead of being sent |
+| <http://localhost:8026> | Test mailbox: activation emails arrive here instead of being sent. Their link needs the web app's activation page, which comes with #133. Until then it opens a not-found page |
 | <http://localhost:8761> | Registry page. User `roomscanner`, password `EUREKA_PASSWORD` from `.env` |
 
 The browser warns about the certificate, because it comes from our own authority. Continue anyway, or trust that authority once: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .`, then add the file to your browser's or system's trusted authorities.
@@ -31,7 +31,7 @@ The password of all of them is `SEED_PASSWORD` in `.env`.
 | `reception@sakurastay.example` | A hotel with branches in Japan and South Korea, rooms, photos and packages. Account database `shard-0` |
 | `hello@haneulhouse.example` | A homestay in Busan. Account database `shard-1` |
 | `welcome@fujihostel.example` | A new provider with nothing added yet |
-| `office@jejuresort.example` | Signed up but not activated: it can't sign in until its link in the mailbox is opened |
+| `office@jejuresort.example` | Signed up but not activated, so it can't sign in |
 
 The data is in [`seed/data.mjs`](seed/data.mjs). The script adds it through the gateway, so it follows the same rules as the web app. Running it again adds only what is missing. Google accounts can't be made this way.
 
