@@ -6,7 +6,26 @@ export const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 export const GOOGLE_SIGN_IN_URL =
   import.meta.env.VITE_GOOGLE_SIGN_IN_URL ?? '/oauth2/authorization/google'
 
+export const BRANCH_COUNTRIES = ['JP', 'KR'] as const
+
 export const urls = {
+  catalogue: {
+    markets: (country: string) => `/catalogue/${country}/markets`,
+    branches: (country: string) => `/catalogue/${country}/branches`,
+    branch: (country: string, branchId: string) =>
+      `/catalogue/${country}/branches/${encodeURIComponent(branchId)}`,
+    rooms: (country: string, branchId: string) =>
+      `/catalogue/${country}/branches/${encodeURIComponent(branchId)}/rooms`,
+    room: (country: string, roomId: string) =>
+      `/catalogue/${country}/rooms/${encodeURIComponent(roomId)}`,
+    archivedRooms: (country: string) => `/catalogue/${country}/rooms/archived`,
+    // Premium discount packages are "policies" there.
+    policies: (country: string) => `/catalogue/${country}/policies`,
+    policy: (country: string, policyId: string) =>
+      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}`,
+    policyRooms: (country: string, policyId: string) =>
+      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}/rooms`,
+  },
   auth: {
     login: '/auth/login',
     refresh: '/auth/refresh',

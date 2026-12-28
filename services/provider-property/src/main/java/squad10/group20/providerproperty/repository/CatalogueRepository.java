@@ -21,6 +21,7 @@ public interface CatalogueRepository {
     void saveInventory(String country, String owner, String roomId, List<InventoryDay> days);
     Room saveRoom(String country, String owner, String branchId, String id, RoomInput input);
     void archiveRoom(String country, String owner, String id);
+    void assignPolicyRooms(String country, String owner, String policy, List<String> roomIds);
     List<Policy> policies(String country, String owner);
     Policy savePolicy(String country, String owner, String id, PolicyInput input);
     Image addImage(String country, String owner, String roomId, ImageUpload upload);

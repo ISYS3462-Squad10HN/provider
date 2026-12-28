@@ -156,6 +156,13 @@ public class CatalogueServiceImpl implements CatalogueService {
         catalogue.archiveRoom(country, owner, id);
     }
 
+    public void assignPolicyRooms(String country, String owner, String policy, List<String> roomIds) {
+        country(country);
+        if (roomIds == null || roomIds.stream().anyMatch(id -> id == null || id.isBlank() || id.length() > 64)
+                || roomIds.stream().distinct().count() != roomIds.size()) throw invalid("Invalid room selection.");
+        catalogue.assignPolicyRooms(country, owner, policy, roomIds);
+    }
+
     public List<Policy> policies(String country, String owner) {
         country(country);
         return catalogue.policies(country, owner);

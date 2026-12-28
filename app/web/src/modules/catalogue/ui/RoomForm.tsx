@@ -77,7 +77,7 @@ export function RoomForm() {
 export function NewRoomForm() {
   const { branchId = '' } = useParams()
   const branch = useBranch(branchId)
-  const { packages, partnerNetworkActive } = useRoomOptions()
+  const { packages, partnerNetworkActive } = useRoomOptions(branch.data?.countryCode)
 
   if (branch.isPending) return <Loading title="New room" what="branch" />
   if (branch.isError)

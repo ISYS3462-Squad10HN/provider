@@ -124,6 +124,36 @@ class CataloguePostgresTest {
         assertTrue(property.listings("JP", "JP-TYO", owner.id(), room.roomId(), today, today.plusDays(1)).isEmpty());
         assertThrows(CatalogueException.class, () -> catalogue.room("JP", owner.id(), room.roomId()));
     }
+    @Test void replacingPolicyRoomsIsAtomicAndPreservesHistory() {
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Assignment", "Street", "JP-TYO"));
+        var otherBranch = catalogue.saveBranch("JP", other.id(), null, new BranchInput("Other", "Street", "JP-TYO"));
+        var policy = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("Assignment saver", null, BigDecimal.TEN, null, null, true));
+        var first = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        var second = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        var foreign = catalogue.saveRoom("JP", other.id(), otherBranch.branchId(), null, input(null, 2));
+
+        catalogue.assignPolicyRooms("JP", owner.id(), policy.policyId(), List.of(first.roomId()));
+        var assigned = java.time.Instant.now();
+        assertThrows(CatalogueException.class, () -> catalogue.assignPolicyRooms("JP", owner.id(),
+                policy.policyId(), List.of(second.roomId(), foreign.roomId())));
+        assertEquals(policy.policyId(), catalogue.room("JP", owner.id(), first.roomId()).policyId());
+        assertNull(catalogue.room("JP", owner.id(), second.roomId()).policyId());
+
+        catalogue.assignPolicyRooms("JP", owner.id(), policy.policyId(), List.of(second.roomId()));
+        assertNull(catalogue.room("JP", owner.id(), first.roomId()).policyId());
+        var updated = catalogue.room("JP", owner.id(), second.roomId());
+        assertEquals(policy.policyId(), updated.policyId());
+        assertEquals(0, second.nightlyPrice().compareTo(updated.nightlyPrice()));
+        assertTrue(catalogue.historicalPolicy("JP", first.roomId(), assigned).orElseThrow().active());
+        assertTrue(catalogue.historicalPolicy("JP", first.roomId(), java.time.Instant.now()).isEmpty());
+
+        catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                new PolicyInput("Assignment saver", null, BigDecimal.TEN, null, null, false));
+        assertThrows(CatalogueException.class, () -> catalogue.assignPolicyRooms("JP", owner.id(),
+                policy.policyId(), List.of(first.roomId())));
+    }
+
     @Test void policyAndAssignmentHistorySurviveEditsCancellationAndArchive() {
         var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("History", "Street", "JP-TYO"));
         var policy = catalogue.savePolicy("JP", owner.id(), null,

@@ -33,10 +33,10 @@ function stubServer() {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
-      if (url.includes('/discount-packages')) return json([])
+      if (url.includes('/catalogue/JP/policies')) return json([])
       if (url.includes('/subscriptions/')) return json({ active: false })
       if (url.endsWith('/branches/br-kyoto'))
-        return json({ id: 'br-kyoto', name: 'Sakura Stay Kyoto', currency: 'JPY' })
+        return json({ id: 'br-kyoto', name: 'Sakura Stay Kyoto', countryCode: 'JP', currency: 'JPY' })
       if (method === 'PUT') {
         const body = JSON.parse(String(init?.body))
         saved.push(body)

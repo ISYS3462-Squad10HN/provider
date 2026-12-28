@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
         '/api/rooms/archived': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
         '/api/bookings': { target: env.VITE_BOOKING_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8083', changeOrigin: true },
         '/api/branches': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
+        '/api/catalogue/': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
         '/api/cities': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
         '/api': { target: env.VITE_GATEWAY_URL ?? 'http://localhost:8080', changeOrigin: true },
         // Google sign-in pages of the account service (outside /api). xfwd keeps this address in its links,

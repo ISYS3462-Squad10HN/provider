@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useBlocker, useNavigate, useParams } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { PagedTable, type Column } from '@/headless/PagedTable'
+import { countryName } from '@/shared/config/countries'
 import { formatDate, plural } from '@/shared/format'
 import { Button, EmptyState, PageHeader, PlusIcon, PriceTagPicture } from '@/shared/ui'
 import { useHasPackages, usePackageList } from '../hooks/useDiscountPackages'
@@ -24,27 +25,60 @@ export function DiscountsScreen() {
   const [editingId, setEditingId] = useState<string | null>(null)
   // The form reports unsaved typing here, so leaving the panel can ask first (DESIGN.md §9).
   const dirty = useRef(false)
-  const onDirtyChange = useCallback((value: boolean) => {
+  const added = useRef(false)
+  const onDirtyChange = useCallback((value: boolean, isAdded = false) => {
     dirty.current = value
+    added.current = isAdded
   }, [])
 
-  const leave = (go: () => void) => {
-    if (!dirty.current) return go()
-    confirm.open({
-      title: 'Discard your changes?',
-      message:
-        packageId === NEW
-          ? 'The new package is not added.'
+  const { open: openConfirm } = confirm
+  const isNew = packageId === NEW
+  const askDiscard = useCallback(
+    (go: () => void, stay?: () => void) =>
+      openConfirm({
+        title: 'Discard your changes?',
+        message: isNew
+          ? added.current
+            ? 'The package is added, but the rooms you chose stay out of it.'
+            : 'The new package is not added.'
           : 'The package stays as it was before you started editing.',
-      confirmLabel: 'Discard changes',
-      cancelLabel: 'Keep editing',
-      danger: true,
-      onConfirm: () => {
-        dirty.current = false
-        go()
+        confirmLabel: 'Discard changes',
+        cancelLabel: 'Keep editing',
+        danger: true,
+        onConfirm: () => {
+          dirty.current = false
+          go()
+        },
+        onCancel: stay,
+      }),
+    [openConfirm, isNew],
+  )
+  // Leaving through this screen's own buttons and links.
+  const leave = (go: () => void) => (dirty.current ? askDiscard(go) : go())
+
+  // Leaving any other way: the menu, Back, or closing and reloading the tab.
+  const blocker = useBlocker(() => dirty.current)
+  const blockerRef = useRef(blocker)
+  useEffect(() => {
+    blockerRef.current = blocker
+  })
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    askDiscard(
+      () => {
+        setEditingId(null)
+        blockerRef.current.proceed?.()
       },
-    })
-  }
+      () => blockerRef.current.reset?.(),
+    )
+  }, [blocker.state, askDiscard])
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (dirty.current) event.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
 
   const open = (id: string) =>
     leave(() => {
@@ -88,10 +122,16 @@ export function DiscountsScreen() {
       ),
     },
     {
-      id: 'started',
-      header: 'Started',
+      id: 'country',
+      header: 'Country',
       hideOnPhone: true,
-      cell: (p) => <span className={styles.date}>{formatDate(p.createdAt)}</span>,
+      cell: (p) => countryName(p.countryCode),
+    },
+    {
+      id: 'started',
+      header: 'First day',
+      hideOnPhone: true,
+      cell: (p) => <span className={styles.date}>{formatDate(p.startedAt)}</span>,
     },
     {
       id: 'rooms',

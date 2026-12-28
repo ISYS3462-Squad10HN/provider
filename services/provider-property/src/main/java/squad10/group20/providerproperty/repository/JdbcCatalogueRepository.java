@@ -346,6 +346,37 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     }
 
     @Override
+    public void assignPolicyRooms(String country, String owner, String policy, List<String> roomIds) {
+        write(country, owner, false, () -> {
+            var db = db(country);
+            var usable = db.queryForList("""
+                    SELECT active AND (ends_on IS NULL OR ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
+                    FROM discount_policy WHERE policy_id=? AND provider_id=?
+                    """, Boolean.class, zone(country), policy, owner).stream().findFirst().orElseThrow(JdbcCatalogueRepository::missing);
+            if (!usable) throw conflict("Policy is unavailable.");
+            for (String room : roomIds) roomBranch(country, owner, room);
+            var selected = java.util.Set.copyOf(roomIds);
+            var current = java.util.Set.copyOf(db.queryForList("""
+                    SELECT r.room_id FROM property_room r JOIN property_branch b ON b.branch_id=r.branch_id
+                    WHERE b.provider_id=? AND NOT b.archived AND NOT r.archived AND r.policy_id=?
+                    """, String.class, owner, policy));
+            for (String room : current) if (!selected.contains(room)) changeRoomPolicy(country, room, null);
+            for (String room : selected) if (!current.contains(room)) changeRoomPolicy(country, room, policy);
+            return null;
+        });
+    }
+
+    private void changeRoomPolicy(String country, String room, String policy) {
+        var db = db(country);
+        changed(db.update("UPDATE property_room SET policy_id=? WHERE room_id=?", policy, room));
+        db.update("""
+                INSERT INTO room_policy_history(room_id,policy_id,city_code)
+                SELECT r.room_id,r.policy_id,b.city_code FROM property_room r
+                JOIN property_branch b ON b.branch_id=r.branch_id WHERE r.room_id=?
+                """, room);
+    }
+
+    @Override
     public List<Policy> policies(String country, String owner) {
         return db(country).query("SELECT * FROM discount_policy WHERE provider_id=? ORDER BY package_name,policy_id",
                 (rs, row) -> policy(rs), owner);

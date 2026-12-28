@@ -3,22 +3,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PickedImage } from '@/headless/ImageUploader'
 import { HttpError, signedInProviderId } from '@/shared/http/httpClient'
 import { isTemporary } from '@/shared/http/temporary'
-import { useActivePackages } from '@/modules/discounts'
+import { usePackageSummaries } from '@/modules/discounts'
+import type { CountryCode } from '@/shared/config/countries'
 import { usePartnerNetwork } from '@/modules/subscription'
 import { catalogueService, type Room, type RoomUpdate } from '../services/catalogueService'
-import { branchKeys } from './useBranches'
+import { branchKeys, useBranch } from './useBranches'
 
 export const catalogueKeys = {
   room: (branchId: string, roomId: string) => ['catalogue', 'room', branchId, roomId] as const,
 }
 
 /** What the room form offers besides the room itself: discount packages and the partner switch. */
-export function useRoomOptions() {
+export function useRoomOptions(country?: CountryCode) {
   // Packages belong to the discounts module (W-07); the room form only picks one.
-  const packages = useActivePackages()
+  const packages = usePackageSummaries(country)
   const partnerNetwork = usePartnerNetwork()
   return {
-    packages: packages.data ?? [],
+    packages: packages.data?.filter((p) => p.status !== 'ENDED') ?? [],
     partnerNetworkActive: partnerNetwork.data?.active ?? false,
   }
 }
@@ -29,7 +30,8 @@ export function useRoomForm(branchId: string, roomId: string) {
     queryKey: catalogueKeys.room(branchId, roomId),
     queryFn: () => catalogueService.room(branchId, roomId),
   })
-  return { room, ...useRoomOptions() }
+  const branch = useBranch(branchId)
+  return { room, ...useRoomOptions(branch.data?.countryCode) }
 }
 
 export type RoomDraft = Omit<RoomUpdate, 'photos'>
