@@ -7,6 +7,7 @@ import {
   type RoomSearchQuery,
   type Stay,
 } from '../services/catalogueService'
+import { loadFailed } from '@/shared/http/loadError'
 import { countries } from '@/shared/config/countries'
 import { isoDay } from '../ui/searchRules'
 import { citiesQuery } from './useBranches'
@@ -36,7 +37,8 @@ export function useSearchCities() {
   return {
     groups,
     isPending: results.some((r) => r.isPending),
-    isError: results.some((r) => r.isError),
+    failed: results.some(loadFailed),
+    isFetching: results.some((r) => r.isFetching),
     refetch: () => results.forEach((r) => void r.refetch()),
   }
 }

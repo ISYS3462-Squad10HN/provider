@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { isUnavailable } from '@/shared/http/httpClient'
-import { Alert, Button, ClosedSignPicture, PageMessage } from '@/shared/ui'
+import { Alert, Button, ClosedSignPicture, LoadError, PageMessage, RetryButton } from '@/shared/ui'
 import styles from './PagedTable.module.css'
 import { usePagedTable, type UsePagedTableArgs } from './usePagedTable'
 
@@ -62,37 +62,22 @@ export function PagedTable<T>({
     return () => observer.disconnect()
   }, [hasMore, moreFailed, refreshFailed, loadMore])
 
-  if (table.isError && table.rows.length === 0 && isUnavailable(table.error)) {
+  if (table.error && table.rows.length === 0 && isUnavailable(table.error)) {
     // S-02: the service is down, not the request wrong. Filters and search stay as they were.
     return (
       <PageMessage
         level={2}
         picture={<ClosedSignPicture size={64} />}
         title="Back in a moment"
-        action={
-          <Button variant="primary" onClick={table.retry}>
-            Try again
-          </Button>
-        }
+        action={<RetryButton query={table} />}
       >
         {label} can’t be reached right now. Your data is safe; try again in a few minutes.
       </PageMessage>
     )
   }
 
-  if (table.isError && table.rows.length === 0) {
-    return (
-      <Alert
-        tone="error"
-        action={
-          <Button variant="secondary" size="small" onClick={table.retry}>
-            Try again
-          </Button>
-        }
-      >
-        Couldn’t load {label.toLowerCase()}.
-      </Alert>
-    )
+  if (table.error && table.rows.length === 0) {
+    return <LoadError query={table}>Couldn’t load {label.toLowerCase()}.</LoadError>
   }
 
   if (!table.isLoading && table.rows.length === 0) {
@@ -176,21 +161,9 @@ export function PagedTable<T>({
       </table>
       {refreshFailed ? (
         <div className={styles.moreFailed}>
-          <Alert
-            tone="error"
-            action={
-              <Button
-                variant="secondary"
-                size="small"
-                onClick={table.retry}
-                busy={table.isRefreshing}
-              >
-                Try again
-              </Button>
-            }
-          >
+          <LoadError query={table}>
             Couldn’t refresh {label.toLowerCase()}. Showing the last loaded rows.
-          </Alert>
+          </LoadError>
         </div>
       ) : null}
       {hasMore && !refreshFailed ? (

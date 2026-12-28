@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { ConfirmOptions } from '@/headless/ConfirmDialog'
 import { HttpError } from '@/shared/http/httpClient'
+import { useLoadError } from '@/shared/http/loadError'
 import {
   Alert,
   ArchiveButton,
   Button,
   CopyButton,
+  LoadError,
   SidePanel,
   SidePanelActions,
   SidePanelLoading,
@@ -60,9 +62,10 @@ function StatusBlock({ booking }: { booking: Booking }) {
 /** One booking in detail, with the actions its state allows (W-02). */
 export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPanelProps) {
   const query = useBooking(id)
+  const error = useLoadError(query)
   const runAction = useBookingActions()
   const [actionNotice, setActionNotice] = useState<string>()
-  const missing = query.error instanceof HttpError && query.error.status === 404
+  const missing = error instanceof HttpError && error.status === 404
   const booking = missing ? undefined : query.data
 
   // The status block shows the result, so no separate success message.
@@ -78,23 +81,10 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
   return (
     <SidePanel title={booking?.guestName ?? 'Booking'} onClose={onClose}>
       {missing ? <Alert tone="error">This booking is no longer available.</Alert> : null}
-      {query.isError && !missing ? (
-        <Alert
-          tone="error"
-          action={
-            <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
-              Try again
-            </Button>
-          }
-        >
-          Couldn’t load this booking.
-        </Alert>
-      ) : null}
-      {actionNotice && booking && !query.isError ? (
-        <Alert tone="warning">{actionNotice}</Alert>
-      ) : null}
+      {error && !missing ? <LoadError query={query}>Couldn’t load this booking.</LoadError> : null}
+      {actionNotice && booking && !error ? <Alert tone="warning">{actionNotice}</Alert> : null}
 
-      {query.isPending ? <SidePanelLoading>Loading booking…</SidePanelLoading> : null}
+      {query.isPending && !error ? <SidePanelLoading>Loading booking…</SidePanelLoading> : null}
 
       {booking ? (
         <>
@@ -183,7 +173,7 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
             </ul>
           </section>
 
-          {!query.isError ? <Actions booking={booking} askConfirm={askConfirm} act={act} /> : null}
+          {!error ? <Actions booking={booking} askConfirm={askConfirm} act={act} /> : null}
         </>
       ) : null}
     </SidePanel>
