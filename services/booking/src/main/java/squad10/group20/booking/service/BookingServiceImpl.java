@@ -67,10 +67,15 @@ public class BookingServiceImpl implements BookingService {
         View refreshed = refresh(membership, view, sentAt);
         if (refreshed.version() != input.version() || !input.acceptCurrentPrice())
             return new Confirmation(false, refreshed);
+        Discount discount = refreshed.discount();
+        if (discount != null) {
+            discount = new Discount(discount.policyId(), discount.revision(), discount.percentage(), discount.startsOn(),
+                    discount.endsOn(), discount.timeZone(), membership.membershipValidUntil(), discount.amountMinor());
+        }
         View sent = new View(refreshed.bookingId(), refreshed.orderId(), refreshed.country(), refreshed.roomId(),
                 refreshed.providerId(), refreshed.checkIn(), refreshed.checkOut(), refreshed.quantity(), "SENT",
                 refreshed.version() + 1, refreshed.subtotalMinor(), refreshed.discountMinor(), refreshed.totalMinor(),
-                refreshed.currency(), refreshed.discount(), null, sentAt);
+                refreshed.currency(), discount, null, sentAt);
         repository.update(membership.customerId(), sent);
         repository.enqueue(new Submission(sent, membership.customerId(), Discounts.premium(membership, sentAt) ? "PREMIUM" : "STANDARD"));
         return new Confirmation(true, sent);

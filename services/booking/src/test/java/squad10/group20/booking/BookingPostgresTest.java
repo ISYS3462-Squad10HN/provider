@@ -63,6 +63,7 @@ class BookingPostgresTest {
     @Autowired BookingService bookings;
     @Autowired FakeGateway gateway;
     @Autowired JdbcTemplate db;
+    @Autowired tools.jackson.databind.ObjectMapper json;
 
     @Test void startupMigratesLegacyOutboxAndPreservesItsRows() {
         assertEquals("{}", db.queryForObject("SELECT payload FROM booking_draft_outbox WHERE booking_id='legacy'", String.class));
@@ -104,6 +105,30 @@ class BookingPostgresTest {
         assertEquals(sent.booking(), sentAgain.booking());
         assertEquals(21600, sentAgain.booking().totalMinor());
         assertEquals(1, db.queryForObject("SELECT count(*) FROM booking_draft_outbox WHERE booking_id=?", Integer.class, second.bookingId()));
+    }
+
+    @Test void confirmationRecordsTheCurrentMembershipExpiryInTheOutbox() {
+        gateway.membershipUntil = Instant.now().plusSeconds(3600);
+        gateway.policy = policy(1, true, null);
+        var input = new DraftInput(UUID.randomUUID().toString(), "JP", "room",
+                LocalDate.now().plusDays(1), LocalDate.now().plusDays(2), 1);
+        var draft = bookings.create("Bearer test", input);
+
+        var renewedExpiry = gateway.membershipUntil.plusSeconds(3600);
+        gateway.membershipUntil = renewedExpiry;
+        var confirmation = bookings.confirm("Bearer test", draft.bookingId(), new Confirm(draft.version(), true));
+        assertTrue(confirmation.submitted());
+        assertEquals(draft.totalMinor(), confirmation.booking().totalMinor());
+        assertEquals(renewedExpiry, confirmation.booking().discount().membershipValidUntil());
+        var payload = db.queryForObject("SELECT payload FROM booking_draft_outbox WHERE booking_id=?",
+                String.class, draft.bookingId());
+        assertEquals(renewedExpiry, json.readValue(payload, Submission.class).booking().discount().membershipValidUntil());
+
+        gateway.membershipUntil = Instant.now().minusSeconds(1);
+        assertEquals(confirmation.booking(),
+                bookings.confirm("Bearer test", draft.bookingId(), new Confirm(draft.version(), true)).booking());
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM booking_draft_outbox WHERE booking_id=?",
+                Integer.class, draft.bookingId()));
     }
 
     @Test void expiredPolicyAndMembershipRemoveDraftDiscount() {
