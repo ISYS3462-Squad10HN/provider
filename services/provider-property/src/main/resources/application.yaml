@@ -21,6 +21,7 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       properties:
+        max.block.ms: ${KAFKA_MAX_BLOCK_MS:5000}
         allow.auto.create.topics: false
         acks: all
         enable.idempotence: true
@@ -46,6 +47,12 @@ property:
   account-url: ${PROPERTY_ACCOUNT_URL:http://localhost:8081}
   public-url: ${PROPERTY_PUBLIC_URL:http://localhost:8082}
   frontend-origin: ${PROPERTY_FRONTEND_ORIGIN:http://localhost:5173}
+  pms:
+    enabled: ${PMS_ENABLED:false}
+    squad-code: ${PMS_SQUAD_CODE:10}
+    peer-squad-code: ${PMS_PEER_SQUAD_CODE:}
+    rating-request: ${PMS_RATING_REQUEST_TOPIC:}
+    rating-response: ${PMS_RATING_RESPONSE_TOPIC:}
   database:
     username: ${PROPERTY_DB_USER:property}
     password: ${PROPERTY_DB_PASSWORD:}

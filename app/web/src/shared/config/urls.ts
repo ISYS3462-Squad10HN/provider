@@ -48,6 +48,7 @@ export const urls = {
     archived: '/rooms/archived',
   },
   cities: '/cities',
+  partnerRatings: '/catalogue/pms/ratings',
   // Room search for providers (W-12, W-13); the catalogue service answers it (#138, paths guessed until agreed).
   search: {
     rooms: '/search/rooms',

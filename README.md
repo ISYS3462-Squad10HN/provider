@@ -16,6 +16,47 @@ Course: EEET2582/ISYS3461 — System Architecture and Design.
 
 Squad 10 selected **Japan and South Korea** for Milestone 2. The payment design targets the escrow bonus. The team also plans to attempt two-month favourite notification timing and full-text search.
 
+## PMS compatibility handoff
+
+Branch `pms-compatibility` starts from `main` at `d41c198`. Provider Property sends `pms.listing.publish.request` and `pms.listing.withdraw.request` on the squad broker, keyed by `roomId`. It records the corresponding `.response` payload or error, including the PMS listing ID, version, and state. The approved PP supply review defines these wire names and the version 1 PP-to-PMS envelope. Booking, payments, and refunds are outside this handoff.
+
+### Enable and use it
+
+- Set `PMS_ENABLED=true` and configure the property service's existing Kafka connection for the squad broker. Set `PMS_SQUAD_CODE` to the local squad code (default `10`). Set `PMS_PEER_SQUAD_CODE` when the peer identity is confirmed. Provision the four listing topics and both agreed rating topics with three partitions in the test topology, and confirm topic names, partitions, routing, and ACLs on the shared broker.
+- The branch lacks a live subscription entitlement source. Supply expiry timestamps from a trusted operator using `SPRING_APPLICATION_JSON`. Example `{"property":{"pms":{"entitlements":{"provider-id":"2027-12-31T15:00:00Z"}}}}`. The example is midnight on January 1 in Tokyo, so PMS receives `2027-12-31` as the last valid date. Use the branch's local midnight and authorized expiry. Missing or expired entries block new publications and ratings. Withdrawal works after expiry.
+- Configure `PMS_RATING_REQUEST_TOPIC` and `PMS_RATING_RESPONSE_TOPIC` with the agreed Team 19 names. The gateway must route `/api/catalogue/pms/**` to Provider Property while forwarding the provider bearer token. The Ratings screen fetches the signed-in provider's summaries per visit and distinguishes no reviews, missing sources, and unavailable ratings.
+- Configure the account and property public media origins as permanent HTTPS URLs reachable by PMS. Set the room to share on partner sites, upload one to ten images, and place the cover first. Listing prices use USD minor units, following the repo PMS data model.
+
+Use an authenticated provider request under `/api/catalogue/pms/{country}/rooms/{roomId}/requests/{requestId}`. Use a new UUID per intended operation. Reuse the same UUID and body to retry the HTTP request safely.
+
+| Method and suffix | Body or result |
+| --- | --- |
+| `POST /publish` | Provider `description` and optional public `website` and `phone`. The rest of the snapshot comes from the catalogue and provider profile. |
+| `POST /withdraw` | `reason`. Use this for a direct PMS withdrawal. Archiving a room or branch, or turning off partner sharing, queues withdrawal during reconciliation. |
+| `GET` with no suffix | Request receipt. HTTP 202 means pending. HTTP 200 returns a PMS acknowledgement, a superseded receipt, or a local eligibility error. Check the response envelope for a broker rejection. |
+
+### Docker verification
+
+Run from `services/provider-property` with Java 25, Maven, and Docker Compose. The fixtures use loopback ports 5439 and 19092.
+
+```powershell
+docker compose -p pms-compatibility-test -f compose.test.yaml --profile pms up -d --wait
+$env:PROPERTY_TEST_JDBC_URL='jdbc:postgresql://127.0.0.1:5439/property_test'
+$env:PROPERTY_TEST_DB_USER='property'
+$env:PROPERTY_TEST_DB_PASSWORD='property'
+$env:PMS_TEST_KAFKA='127.0.0.1:19092'
+mvn -o -B -l target/pms-maven.log test
+docker compose -p pms-compatibility-test -f compose.test.yaml --profile pms down
+```
+
+The Maven run passed 11 tests, including the HTTP, PostgreSQL, and Kafka round trip with a local PMS peer fixture. It verified publication, explicit and archive-driven withdrawal, duplicate commands, expiry-date formatting, invalid and late acknowledgements, rating retries and timeout, and the existing CP room query.
+
+From `app/web`, `npm run typecheck`, `npm run lint`, and `npm run build` passed. The Vitest suite passed 158 tests under Node 24.
+
+After the first passing integration run, Astra 6.2 Light independently reviewed the changes. The findings led to stricter acknowledgement validation, branch-local subscription dates, permanent catalogue image URLs, automatic withdrawals, and isolation of per-room dispatch failures. The final Docker-backed run passed after those fixes, and the isolated test containers were removed.
+
+Shared-broker interoperability is pending. Confirm the exact Team 19 topic and peer identity values, final reply schemas, shared-broker ACLs, and media reachability before activation. Replace operator-supplied entitlement dates with a live authorized source when one is available.
+
 ## Milestones
 
 | Milestone | Due 18:00 | Scope |
