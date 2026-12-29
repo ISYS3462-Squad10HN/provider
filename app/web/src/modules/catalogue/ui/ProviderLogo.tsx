@@ -3,7 +3,7 @@ import styles from './ProviderLogo.module.css'
 
 interface ProviderLogoProps {
   name: string
-  logoUrl: string | null
+  logoUrl?: string | null
   /** 56px in W-12's results, 72px beside W-13's title. */
   size?: 'small' | 'large'
 }

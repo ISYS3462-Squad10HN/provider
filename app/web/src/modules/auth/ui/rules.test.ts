@@ -63,6 +63,11 @@ describe('callingCodes', () => {
     expect(new Set(callingCodes.map((c) => c.country)).size).toBe(callingCodes.length)
   })
 
+  it('shows the code before the name, so a narrow field never cuts it off', () => {
+    expect(callingCodes[0].label).toBe('+81 Japan')
+    for (const { label, code, name } of callingCodes) expect(label).toBe(`${code} ${name}`)
+  })
+
   it('picks the residence country for a shared code, else the usual one', () => {
     expect(countryForCode('+1', 'CA')).toBe('CA')
     expect(countryForCode('+1', 'JP')).toBe('US')

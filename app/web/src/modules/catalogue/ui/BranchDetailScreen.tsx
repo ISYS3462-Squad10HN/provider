@@ -4,12 +4,14 @@ import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { PagedTable, type Column } from '@/headless/PagedTable'
 import { countryName } from '@/shared/config/countries'
 import { formatMoney, plural } from '@/shared/format'
+import { loadFailed } from '@/shared/http/loadError'
 import {
   Alert,
   ArchiveButton,
   BedPicture,
   Breadcrumbs,
   Button,
+  LoadError,
   buttonClassName,
   EmptyState,
   FactList,
@@ -47,29 +49,20 @@ export function BranchDetailScreen() {
     `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(room.id)}/edit`
   const newRoomPath = `/branches/${encodeURIComponent(branchId)}/rooms/new`
 
-  if (branch.isPending) {
+  // Only when it never loaded: a failed refresh must not close the edit dialog and lose what was typed.
+  if (!branch.data && loadFailed(branch)) {
+    return (
+      <>
+        <PageHeader title="Branch" above={crumbs} />
+        <LoadError query={branch}>Couldn’t load this branch.</LoadError>
+      </>
+    )
+  }
+  if (!branch.data) {
     return (
       <>
         <PageHeader title="Branch" above={crumbs} />
         <LoadingText>Loading branch…</LoadingText>
-      </>
-    )
-  }
-  // Only when it never loaded: a failed refresh must not close the edit dialog and lose what was typed.
-  if (branch.isLoadingError) {
-    return (
-      <>
-        <PageHeader title="Branch" above={crumbs} />
-        <Alert
-          tone="error"
-          action={
-            <Button variant="secondary" size="small" onClick={() => void branch.refetch()}>
-              Try again
-            </Button>
-          }
-        >
-          Couldn’t load this branch.
-        </Alert>
       </>
     )
   }

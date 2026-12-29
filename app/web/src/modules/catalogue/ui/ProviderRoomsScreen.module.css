@@ -182,6 +182,10 @@
   border-bottom: 1px solid var(--row-line);
 }
 
+.moreComments {
+  margin-top: var(--space-4);
+}
+
 .commentText {
   margin: 0;
 }

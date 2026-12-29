@@ -10,11 +10,12 @@ export interface BookingEvent {
   text: string
 }
 
+/** The service leaves out what a booking doesn't have (yet), such as a discount. */
 export interface Booking {
   /** booking_id: opaque, up to 64 characters (contract PpId). */
   id: string
   guestName: string
-  /** Snapshot from the Customer Portal; there is no phone number in the booking. */
+  /** Empty: the Customer Portal sends the guest's name only, no email or phone number. */
   guestEmail: string
   premiumMember: boolean
   branchId: string
@@ -29,16 +30,16 @@ export interface Booking {
   children: number
   status: BookingStatus
   /** Who cancelled, when status is CANCELLED. */
-  cancelledBy: 'PROVIDER' | 'CUSTOMER' | null
+  cancelledBy?: 'PROVIDER' | 'CUSTOMER' | null
   /** When the booking was approved or cancelled. */
-  decidedAt: string | null
+  decidedAt?: string | null
   archived: boolean
   paymentStatus: PaymentStatus
   /** Why a refund failed, when paymentStatus is FAILED. */
-  refundFailureReason: string | null
+  refundFailureReason?: string | null
   nightlyPrice: number
   /** Premium discount applied to the stay, if any. */
-  discount: { name: string; amount: number } | null
+  discount?: { name: string; amount: number } | null
   totalPrice: number
   currency: string
   createdAt: string

@@ -1,4 +1,5 @@
 import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query'
+import { useLoadError } from '@/shared/http/loadError'
 import type { Page } from '@/shared/http/httpClient'
 
 export interface UsePagedTableArgs<T> {
@@ -19,17 +20,17 @@ export function usePagedTable<T>({ queryKey, loadPage }: UsePagedTableArgs<T>) {
   return {
     rows: query.data?.pages.flatMap((p) => p.items) ?? [],
     isLoading: query.isPending,
-    isError: query.isError,
-    error: query.error,
+    /** Kept while trying again, so the message and its button stay. */
+    error: useLoadError(query),
     hasMore: query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,
     /** The last next-page request failed: stop loading on scroll until someone asks again. */
     moreFailed: query.isFetchNextPageError,
     refreshFailed: query.isRefetchError,
-    isRefreshing: query.isRefetching,
+    isFetching: query.isFetching,
     loadMore: () => {
       if (query.hasNextPage && !query.isFetching) void query.fetchNextPage({ cancelRefetch: false })
     },
-    retry: () => void query.refetch(),
+    refetch: query.refetch,
   }
 }
