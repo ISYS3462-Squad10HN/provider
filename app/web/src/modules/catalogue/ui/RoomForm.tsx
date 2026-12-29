@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { ImageUploader, type PickedImage } from '@/headless/ImageUploader'
 import { MultiSelect } from '@/headless/MultiSelect'
 import type { PackageSummary } from '@/modules/discounts'
 import { formatDate, formatMoney } from '@/shared/format'
+import { loadFailed } from '@/shared/http/loadError'
 import {
   Alert,
   Breadcrumbs,
   Button,
   InlineNote,
+  LoadError,
   LoadingText,
   PageHeader,
   PageLink,
@@ -51,20 +53,19 @@ function Loading({ title, what }: { title: string; what: string }) {
   )
 }
 
-function LoadError({ title, what, retry }: { title: string; what: string; retry: () => void }) {
+function NotLoaded({
+  title,
+  what,
+  query,
+}: {
+  title: string
+  what: string
+  query: ComponentProps<typeof LoadError>['query']
+}) {
   return (
     <div className={styles.column}>
       <PageHeader title={title} />
-      <Alert
-        tone="error"
-        action={
-          <Button variant="secondary" size="small" onClick={retry}>
-            Try again
-          </Button>
-        }
-      >
-        Couldn’t load {what}.
-      </Alert>
+      <LoadError query={query}>Couldn’t load {what}.</LoadError>
     </div>
   )
 }
@@ -77,11 +78,11 @@ export function RoomForm() {
   const justSaved = (useLocation().state as { savedAt?: string } | null)?.savedAt ?? null
 
   // Only when it never loaded: a failed refresh must not take the form, and what was typed in it, off the screen.
-  if (branch.isLoadingError)
-    return <LoadError title="Room" what="this branch" retry={() => void branch.refetch()} />
-  if (branch.isPending || room.isPending) return <Loading title="Room" what="room" />
-  if (room.isLoadingError)
-    return <LoadError title="Room" what="this room" retry={() => void room.refetch()} />
+  if (!branch.data && loadFailed(branch))
+    return <NotLoaded title="Room" what="this branch" query={branch} />
+  if (!room.data && loadFailed(room))
+    return <NotLoaded title="Room" what="this room" query={room} />
+  if (!branch.data || !room.data) return <Loading title="Room" what="room" />
   return (
     <RoomFields
       key={room.data.id}
@@ -100,9 +101,9 @@ export function NewRoomForm() {
   const branch = useBranch(branchId)
   const { packages, partnerNetworkActive } = useRoomOptions(branch.data?.countryCode)
 
-  if (branch.isPending) return <Loading title="New room" what="branch" />
-  if (branch.isLoadingError)
-    return <LoadError title="New room" what="this branch" retry={() => void branch.refetch()} />
+  if (!branch.data && loadFailed(branch))
+    return <NotLoaded title="New room" what="this branch" query={branch} />
+  if (!branch.data) return <Loading title="New room" what="branch" />
   const blank: Room = {
     id: '',
     branchId,

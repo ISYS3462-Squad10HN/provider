@@ -7,7 +7,7 @@ The rules the Provider Portal SRS (v1.3) and the Common Requirements (v1.1) leav
 | [Account shard key](#account-shard-key) | PP-REG-U03, PP-LOGIN-U03, PP-LOGIN-U04, PP-PROFILE-U02 | Built in the account service |
 | [Account lockout](#account-lockout) | PP-LOGIN-M02 | Built in the account service |
 | [Premium discount](#premium-discount) | PP-DISCOUNT-S01, PP-DISCOUNT-S02 | Packages built in the catalogue service; pricing agreed, waits for the booking service |
-| [Rate limits](#rate-limits) | BE-U04 | One limit built; the gateway limits come with #99 |
+| [Rate limits](#rate-limits) | BE-U04 | Built in the gateway, and one for emails in the account service |
 
 ## Account shard key
 
@@ -109,7 +109,38 @@ Agreed with the Customer team in the `api-contract` repository: issue #24, pull 
 
 ## Rate limits
 
-Built now, in the account service:
+**Decision:** the API gateway counts every request it routes to a service, in windows of one minute. How a request is counted depends on its route, not on whether it carries a token.
+
+| Scope | Counted by | Limit | Window |
+|---|---|---|---|
+| Protected routes: everything that needs a valid access token | Provider ID, all services together | 100 requests | 1 minute |
+| Public routes for sign-in, sign-up, activation and resending the activation email | Caller's address | 20 requests | 1 minute |
+| All other public routes: pictures, session refresh, sign-out, country list, Google sign-in | Caller's address | 300 requests | 1 minute |
+
+A public route never looks at the token, so a signed-in provider who opens a picture is counted by address there. A request that a protected route refuses with `401` isn't counted, and neither is an address that no route matches.
+
+The window starts with the caller's first request, and the count starts again from zero when it ends.
+
+**Over the limit:** `429` with "Too many requests. Try again in a moment." `Retry-After` says how many seconds are left. The request doesn't reach the service. The web app keeps the user signed in and keeps what they typed.
+
+**Why:**
+- The gateway is the one place every request passes through, so a new route is covered without code in its service.
+- Protected routes count by provider ID, so two hotels behind the same internet connection don't use up each other's requests.
+- 100 is enough for normal work: opening a page takes about 6 requests.
+- Sign-in has the lowest limit, against guessing passwords over many accounts. The [account lockout](#account-lockout) protects one account; this protects all of them from one address.
+- Pictures have the highest limit, because one page can show many.
+- The counts are in Redis, so they hold for every copy of the gateway.
+
+**Limits we accept:**
+- Everyone who uses the same provider account shares its 100 requests.
+- Somebody can send up to twice the limit around the moment one window ends and the next begins.
+- When Redis is down, nothing is counted. Public routes stay open without a limit. A protected route answers a valid token with `503`, because the gateway can't check whether the token was signed out.
+
+The numbers can be changed when the gateway starts: `GATEWAY_PROVIDER_LIMIT`, `GATEWAY_CREDENTIALS_LIMIT` and `GATEWAY_PUBLIC_LIMIT`.
+
+### Activation emails
+
+The account service has its own limit, because it protects somebody's mailbox and not our system:
 
 | Scope | Limit | Window | Over the limit |
 |---|---|---|---|
@@ -117,4 +148,4 @@ Built now, in the account service:
 
 Wrong passwords have their own rule, see [Account lockout](#account-lockout).
 
-**Not built yet:** limits on requests entering the system (BE-U04). They belong in the API gateway (#99), the one place every request passes through. The scope, limit, window and answer will be recorded here when the gateway is added. The web app already treats `429` as "try again soon": it keeps the user signed in and keeps what they typed.
+Code: `RateLimit` and `application.yaml` in `services/gateway`, `RedisLoginSecurityRepository` in `services/account`.

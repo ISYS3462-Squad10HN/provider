@@ -97,6 +97,52 @@ DELETE FROM property_room WHERE archived;
 ALTER TABLE room_image ALTER COLUMN image_url DROP NOT NULL;
 UPDATE room_image SET image_url=NULL WHERE content IS NOT NULL AND image_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS room_allocation (
+    allocation_id text PRIMARY KEY,
+    provider_id varchar(64) NOT NULL,
+    room_id varchar(64) NOT NULL REFERENCES property_room_identity(room_id),
+    check_in date NOT NULL,
+    check_out date NOT NULL CHECK(check_out > check_in),
+    quantity integer NOT NULL CHECK(quantity > 0),
+    released boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS room_allocation_active ON room_allocation(room_id,check_in,check_out) WHERE NOT released;
+
+CREATE TABLE IF NOT EXISTS room_allocation_release (allocation_id text PRIMARY KEY);
+ALTER TABLE discount_policy ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS discount_policy_revision (
+    policy_id varchar(64) NOT NULL REFERENCES discount_policy(policy_id),
+    revision bigint NOT NULL,
+    provider_id varchar(64) NOT NULL,
+    package_name text NOT NULL,
+    description text,
+    percentage numeric(7,4) NOT NULL,
+    starts_on date,
+    ends_on date,
+    active boolean NOT NULL,
+    effective_at timestamptz NOT NULL,
+    PRIMARY KEY (policy_id, revision)
+);
+INSERT INTO discount_policy_revision(policy_id,revision,provider_id,package_name,description,percentage,starts_on,ends_on,active,effective_at)
+SELECT policy_id,revision,provider_id,package_name,description,percentage,starts_on,ends_on,active,COALESCE(ended_at,created_at)
+FROM discount_policy ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS room_policy_history (
+    history_id bigserial PRIMARY KEY,
+    room_id varchar(64) NOT NULL REFERENCES property_room_identity(room_id),
+    policy_id varchar(64) REFERENCES discount_policy(policy_id),
+    effective_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS room_policy_history_lookup ON room_policy_history(room_id,effective_at DESC,history_id DESC);
+INSERT INTO room_policy_history(room_id,policy_id,effective_at)
+SELECT r.room_id,r.policy_id,'-infinity'::timestamptz FROM property_room r
+WHERE NOT EXISTS (SELECT 1 FROM room_policy_history h WHERE h.room_id=r.room_id);
+
+ALTER TABLE room_policy_history ADD COLUMN IF NOT EXISTS city_code varchar(6);
+UPDATE room_policy_history h SET city_code=b.city_code
+FROM property_room r JOIN property_branch b ON b.branch_id=r.branch_id
+WHERE h.room_id=r.room_id AND h.city_code IS NULL;
+
+ALTER TABLE property_room_archive ALTER COLUMN archived_at SET DEFAULT clock_timestamp();
 
 -- Keep receipts even after a photo is removed so a delayed retry cannot recreate it.
 CREATE TABLE IF NOT EXISTS room_image_upload (

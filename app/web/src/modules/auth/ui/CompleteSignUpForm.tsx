@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
+import { useLoadError } from '@/shared/http/loadError'
 import {
   Alert,
   BrandLockup,
@@ -61,10 +62,17 @@ function problemMessage(error: unknown): string | null {
 export function CompleteSignUpForm() {
   const ticket = useSearchParams()[0].get('ticket') ?? ''
   const exchange = useSsoExchange(ticket)
+  const error = useLoadError(exchange)
 
-  if (!ticket) return <GoogleProblem error={null} onRetry={() => undefined} />
-  if (exchange.isError)
-    return <GoogleProblem error={exchange.error} onRetry={() => void exchange.refetch()} />
+  if (!ticket) return <GoogleProblem error={null} />
+  if (error)
+    return (
+      <GoogleProblem
+        error={error}
+        busy={exchange.isFetching}
+        onRetry={() => void exchange.refetch()}
+      />
+    )
   if (!exchange.data) {
     return (
       <div className="page-loading" role="status">
@@ -73,8 +81,7 @@ export function CompleteSignUpForm() {
     )
   }
   // A sign-in ticket here was used up by its first read, so it can't finish a sign-up.
-  if (exchange.data.status !== 'REGISTRATION_REQUIRED')
-    return <GoogleProblem error={null} onRetry={() => undefined} />
+  if (exchange.data.status !== 'REGISTRATION_REQUIRED') return <GoogleProblem error={null} />
   return (
     <Form ticket={ticket} googleEmail={exchange.data.email} missing={exchange.data.missingFields} />
   )
@@ -279,7 +286,7 @@ function Form({
             <option value="">Code</option>
             {callingCodes.map((c) => (
               <option key={c.country} value={c.country}>
-                {c.name} ({c.code})
+                {c.label}
               </option>
             ))}
           </SelectField>

@@ -3,11 +3,12 @@ import { Link, useNavigate } from 'react-router'
 import { usePendingCount } from '@/modules/bookings'
 import { countryName } from '@/shared/config/countries'
 import { plural } from '@/shared/format'
+import { loadFailed } from '@/shared/http/loadError'
 import {
-  Alert,
   ArchiveIcon,
   Button,
   BuildingPicture,
+  LoadError,
   buttonClassName,
   EmptyState,
   PageHeader,
@@ -86,7 +87,9 @@ export function BranchesScreen() {
   )
 
   let body
-  if (branches.isPending) {
+  if (loadFailed(branches)) {
+    body = <LoadError query={branches}>Couldn’t load your branches.</LoadError>
+  } else if (!branches.data) {
     body = (
       <ul className={styles.grid} aria-busy="true" aria-label="Loading branches">
         {[0, 1, 2].map((i) => (
@@ -97,19 +100,6 @@ export function BranchesScreen() {
           </li>
         ))}
       </ul>
-    )
-  } else if (branches.isError) {
-    body = (
-      <Alert
-        tone="error"
-        action={
-          <Button variant="secondary" size="small" onClick={() => void branches.refetch()}>
-            Try again
-          </Button>
-        }
-      >
-        Couldn’t load your branches.
-      </Alert>
     )
   } else if (branches.data.length === 0) {
     body = (

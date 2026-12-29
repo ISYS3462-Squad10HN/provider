@@ -14,6 +14,7 @@ npm run dev               # http://localhost:5173, /api goes to the gateway
 npm run dev:mock          # http://localhost:5173, a sample backend in the browser answers /api (no gateway)
 npm run dev:live          # sign-in and profile from the account service on localhost:8081, sample backend for the rest
 npm run dev:live-catalogue # the same, plus branches, rooms and discounts from the catalogue service on localhost:8082
+npm run dev:live-all      # the same, plus room search from the catalogue service and bookings from the booking service on localhost:8083
 ```
 
 Sample backend (`dev:mock`): sign in with `reception@sakurastay.jp` / `sakura-demo`. Data resets on reload, except
@@ -29,6 +30,7 @@ the browser console, then reload:
 - `sessionStorage.setItem('mock-down', '/bookings')`: every address starting with this answers 503, to look at the
   "Back in a moment" state (`/search` for room search, `/auth/login` for sign-in).
 - `sessionStorage.setItem('mock-search-partial', '1')`: room search says some results are missing.
+- `sessionStorage.setItem('mock-ratings-down', '1')`: ratings and comments can't be read, the rooms still can.
 - `sessionStorage.removeItem('mock-api-signed-in')` while signed in, then open another page: the session has run out.
 - On Profile, the phone number `+81 90 0000 0000` gets the "already used" answer; a second
   country change is refused for two months; the current password for Change password is the demo password.
@@ -120,7 +122,7 @@ src/
 | `/profile` | W-09 Profile with D-08 change password (profile); a country change is confirmed at Save | built |
 | `/ratings` | W-08 Ratings (ratings) | placeholder |
 | `/room-search` | W-12 Room search across all providers; the search is kept in the address (catalogue) | built |
-| `/room-search/providers/:providerId` | W-13 One provider's rooms, ratings and comments (catalogue) | built |
+| `/room-search/providers/:providerId` | W-13 One provider's rooms and ratings, and the comments on your own (catalogue) | built |
 | `/auth/callback`, `/register/complete` | Return from Google, F-05 Complete Google sign-up (auth) | built |
 | any other address | S-01 Page not found | built |
 | `/dev/tokens`, `/dev/checkout`, `/dev/receipt`, `/dev/google` | Token sheet, sample payment page, sample receipt, sample Google page | development only |
@@ -131,7 +133,7 @@ src/
 |---|---|---|
 | `auth` | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/countries`, Google sign-in address, `/auth/sso/exchange`, `/auth/sso/register` | Sign-in messages: 401 wrong details, 403 not activated, 423 locked, 429 too many requests, 5xx unavailable. Email, phone and password rules (PP-REG-M01 to M03) in `ui/rules.ts` with tests; `PasswordRules` checklist |
 | `bookings` | `/bookings` (paged, by tab, search, branch), counts, approve, cancel, archive | Payment states: held, paid to you, refund pending / failed / refunded |
-| `catalogue` | `/catalogue/{JP,KR}/…`: branches, cities (`markets`), rooms, archived rooms; room images; `/search/rooms`, `/search/providers/:id` | The service keeps the countries apart: lists ask both and are joined, a branch's country is looked up from them. A branch's room numbers and cover come from its room list. Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
+| `catalogue` | `/catalogue/{JP,KR}/…`: branches, cities (`markets`), rooms, archived rooms; room images; `/search/rooms`, `/search/providers/:id`, `/search/ratings`, `/search/providers/:id/comments` | The service keeps the countries apart: lists ask both and are joined, a branch's country is looked up from them. A branch's room numbers and cover come from its room list. Room rules (name, numbers) in `ui/rules.ts` and search rules (dates, 30-night limit) in `ui/searchRules.ts`, with tests |
 | `discounts` | `/catalogue/{JP,KR}/policies` (list, create, update; ending is `active` false), `/policies/{id}/rooms`, and the branch and room lists | A package is for rooms in one country, one package per room. `PUT /policies/{id}/rooms` sets all its rooms at once. A name in use and a change to an ended package are refused (409). The room form takes the country's packages from here |
 | `subscription` | `/subscriptions/partner-network`, payments, checkout, checkout result | Renewal reminder from 30 days before the end; renewing adds a year after the current end |
 | `onboarding` | none of its own: `bookings`, `profile` and `catalogue` | The getting-started list above Bookings for a new provider: category, first branch, rooms. Gone once they are done or a booking has come |
@@ -159,7 +161,8 @@ Each is a hook with the behaviour plus a default component with our look; screen
 - **Fields**: `TextField` (counter, prefix / suffix such as ¥ or %), `TextAreaField`, `SelectField`, `SearchField`
   (with its own clear button).
 - **Page parts**: `PageHeader`, `Breadcrumbs`, `Tabs`, `FactList`, `RoomThumb`, `EmptyState`, `PageMessage`
-  (full-page message), `MessagePage` (the same outside the signed-in layout), `SidePanel` (+ `SidePanelActions`), `LoadingText`, `Alert`, `NoticeCard`, `InlineNote`,
+  (full-page message), `MessagePage` (the same outside the signed-in layout), `SidePanel` (+ `SidePanelActions`), `LoadingText`, `LoadError` (a page that
+  couldn't load, with Try again; show it for as long as `loadFailed(query)` says, so the button keeps the focus), `Alert`, `NoticeCard`, `InlineNote`,
   `Card`.
 - **Value box**: `ValueBox`, a value shown in the shape of a field but not typed into (password dots, a Google
   account's email), with an optional action inside.

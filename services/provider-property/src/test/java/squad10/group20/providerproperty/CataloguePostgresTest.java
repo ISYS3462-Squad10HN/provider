@@ -27,6 +27,8 @@ import squad10.group20.providerproperty.repository.JdbcCatalogueRepository;
 import squad10.group20.providerproperty.repository.JdbcPropertyRepository;
 import squad10.group20.providerproperty.service.CatalogueException;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @EnabledIfEnvironmentVariable(named="PROPERTY_TEST_JDBC_URL", matches=".+")
 class CataloguePostgresTest {
@@ -60,6 +62,42 @@ class CataloguePostgresTest {
     private RoomInput input(String policy, int quantity) {
         return new RoomInput("Double", "DOUBLE_BED", null, false, quantity, 2,
                 new BigDecimal("12000"), "JPY", List.of("FREE_WIFI"), policy);
+    }
+
+    @Test void portalRoomIsSearchableOnlyInItsMarketAndForAnEligibleStay() throws Exception {
+        var services = new squad10.group20.providerproperty.service.CatalogueServiceImpl(catalogue, property,
+                org.mockito.Mockito.mock(squad10.group20.providerproperty.service.BookingRoomGuard.class));
+        var search = new squad10.group20.providerproperty.service.PropertyServiceImpl(property,
+                new squad10.group20.providerproperty.service.UsdPrices(new BigDecimal("150"), new BigDecimal("1350")));
+        db.update("INSERT INTO market VALUES ('JP','JP-TYO','Tokyo','Asia/Tokyo') ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO market VALUES ('KR','KR-SEL','Seoul','Asia/Seoul') ON CONFLICT DO NOTHING");
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var portal = new squad10.group20.providerproperty.controller.PortalCatalogueController(services, factory.getValidator());
+            var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(portal,
+                    new squad10.group20.providerproperty.controller.RoomSearchController(search, services)).build();
+            String branch = mvc.perform(post("/api/branches").requestAttr("catalogueProvider", owner)
+                    .contentType("application/json").content("""
+                    {"name":"Tokyo test","address":"Street","cityId":"JP-TYO","countryCode":"JP"}
+                    """)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            var json = new tools.jackson.databind.ObjectMapper();
+            String id = json.readTree(branch).get("id").asString();
+            mvc.perform(post("/api/branches/{id}/rooms", id).requestAttr("catalogueProvider", owner)
+                    .contentType("application/json").content("""
+                    {"name":"Observatory","description":"Moonlight","type":"DOUBLE_BED","count":3,
+                    "maxGuests":2,"nightlyPrice":12000,"amenities":["FREE_WIFI"],"onPartnerSites":false}
+                    """)).andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("Observatory"));
+            var stay = java.time.LocalDate.now().plusDays(1);
+            for (String query : List.of("MOONLIGHT", "rIgIn")) {
+                for (String city : List.of("JP-TYO", "KR-SEL")) {
+                    var response = mvc.perform(get("/api/search/rooms").param("country", city.substring(0, 2))
+                            .param("city", city).param("checkIn", stay.toString()).param("checkOut", stay.plusDays(1).toString())
+                            .param("adults", "2").param("children", "0").param("rooms", "1").param("q", query))
+                            .andExpect(status().isOk());
+                    if (city.equals("JP-TYO")) response.andExpect(jsonPath("$.items[0].fromPrice").value(80));
+                    else response.andExpect(jsonPath("$.items").isEmpty());
+                }
+            }
+        }
     }
 
     @Test void firstBranchUsesCategoryFromAccount() {
@@ -168,11 +206,15 @@ class CataloguePostgresTest {
         catalogue.saveInventory("JP", owner.id(), room.roomId(), List.of(new InventoryDay(today, 2),
                 new InventoryDay(today.minusDays(1), 3)));
         assertEquals(2, property.listings("JP", "JP-TYO", owner.id(), room.roomId(), today, today.plusDays(2)).getFirst().availableQuantity());
+        catalogue.saveInventory("JP", owner.id(), room.roomId(), List.of(new InventoryDay(today.plusDays(1), 0)));
+        assertEquals(0, property.listings("JP", "JP-TYO", owner.id(), room.roomId(), today, today.plusDays(2)).getFirst().availableQuantity());
+        assertThrows(CatalogueException.class, () -> catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(policy.policyId(), 1)));
         assertThrows(CatalogueException.class, () -> catalogue.saveRoom("JP", other.id(), null, room.roomId(), input(null, 1)));
         var ended = catalogue.savePolicy("JP", owner.id(), policy.policyId(),
                 new PolicyInput("Saver", null, BigDecimal.TEN, null, null, false));
         assertNotNull(ended.createdAt());
         assertNotNull(ended.endedAt());
+        catalogue.saveInventory("JP", owner.id(), room.roomId(), List.of(new InventoryDay(today.plusDays(1), 1)));
         assertEquals(2, catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(policy.policyId(), 2)).listedQuantity());
         var image = catalogue.addImage("JP", owner.id(), room.roomId(), new ImageUpload(new byte[]{1, 2}, "image/png", null));
         assertTrue(image.url().startsWith("https://new.example/"));
@@ -278,5 +320,132 @@ class CataloguePostgresTest {
         assertEquals(List.of(5, 11, 8), available(room, yesterday, tomorrow));
         assertEquals(4, catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(null, 4)).listedQuantity());
         assertEquals(List.of(5, 3, 0), available(room, yesterday, tomorrow));
+    }
+
+    @Test void reducingQuantityPreservesInventoryHeldByBooking() {
+        var room = newRoom(6);
+        LocalDate date = LocalDate.now(ZoneId.of("Asia/Tokyo")).plusDays(1);
+        catalogue.saveInventory("JP", owner.id(), room.roomId(), List.of(new InventoryDay(date, 5)));
+        assertTrue(catalogue.withOwnerLock("JP", owner.id(), () ->
+                catalogue.holdInventory("JP", "resize-booking-hold", owner.id(), room.roomId(),
+                        date, date.plusDays(2), 4, () -> true)));
+        assertThrows(CatalogueException.class, () ->
+                catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(null, 4)));
+        assertEquals(6, catalogue.room("JP", owner.id(), room.roomId()).listedQuantity());
+        assertEquals(5, catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(null, 5)).listedQuantity());
+        var night = property.listings("JP", "JP-KYO", owner.id(), room.roomId(), date, date.plusDays(1)).getFirst();
+        assertEquals(0, night.availableQuantity());
+    }
+
+    @Test void replacingPolicyRoomsIsAtomicAndPreservesHistory() {
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Assignment", "Street", "JP-TYO"));
+        var otherBranch = catalogue.saveBranch("JP", other.id(), null, new BranchInput("Other", "Street", "JP-TYO"));
+        var policy = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("Assignment saver", null, BigDecimal.TEN, null, null, true));
+        var first = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        var second = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        var foreign = catalogue.saveRoom("JP", other.id(), otherBranch.branchId(), null, input(null, 2));
+
+        catalogue.savePolicyRooms("JP", owner.id(), policy.policyId(), List.of(first.roomId()));
+        var assigned = java.time.Instant.now();
+        assertThrows(CatalogueException.class, () -> catalogue.savePolicyRooms("JP", owner.id(),
+                policy.policyId(), List.of(second.roomId(), foreign.roomId())));
+        assertEquals(policy.policyId(), catalogue.room("JP", owner.id(), first.roomId()).policyId());
+        assertNull(catalogue.room("JP", owner.id(), second.roomId()).policyId());
+
+        catalogue.savePolicyRooms("JP", owner.id(), policy.policyId(), List.of(second.roomId()));
+        assertNull(catalogue.room("JP", owner.id(), first.roomId()).policyId());
+        var updated = catalogue.room("JP", owner.id(), second.roomId());
+        assertEquals(policy.policyId(), updated.policyId());
+        assertEquals(0, second.nightlyPrice().compareTo(updated.nightlyPrice()));
+        assertTrue(catalogue.historicalPolicy("JP", first.roomId(), assigned).orElseThrow().active());
+        assertTrue(catalogue.historicalPolicy("JP", first.roomId(), java.time.Instant.now()).isEmpty());
+
+        catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                new PolicyInput("Assignment saver", null, BigDecimal.TEN, null, null, false));
+        assertThrows(CatalogueException.class, () -> catalogue.savePolicyRooms("JP", owner.id(),
+                policy.policyId(), List.of(first.roomId())));
+    }
+
+    @Test void policyAndAssignmentHistorySurviveEditsCancellationAndArchive() {
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("History", "Street", "JP-TYO"));
+        var policy = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("History saver", null, BigDecimal.TEN, null, null, true));
+        var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(policy.policyId(), 2));
+        var before = java.time.Instant.now();
+        var edited = catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                new PolicyInput("History saver", null, new BigDecimal("20"), null, null, true));
+        var afterEdit = java.time.Instant.now();
+        assertEquals(policy.revision() + 1, edited.revision());
+        assertEquals(0, catalogue.historicalPolicy("JP", room.roomId(), before).orElseThrow()
+                .percentage().compareTo(BigDecimal.TEN));
+        assertEquals(edited.revision(), catalogue.historicalPolicy("JP", room.roomId(), afterEdit).orElseThrow().revision());
+        catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                new PolicyInput("History saver", null, new BigDecimal("20"), null, null, false));
+        var afterCancel = java.time.Instant.now();
+        assertFalse(catalogue.historicalPolicy("JP", room.roomId(), afterCancel).orElseThrow().active());
+        catalogue.archiveRoom("JP", owner.id(), room.roomId());
+        assertTrue(catalogue.historicalPolicy("JP", room.roomId(), before).orElseThrow().active());
+        assertTrue(catalogue.historicalPolicy("JP", room.roomId(), java.time.Instant.now()).isEmpty());
+    }
+
+    @Test void concurrentCancellationAndDelayedVerificationRetainOriginalDiscount() throws Exception {
+        db.update("INSERT INTO market VALUES ('JP','JP-TYO','Tokyo','Asia/Tokyo') ON CONFLICT DO NOTHING");
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Concurrent", "Street", "JP-TYO"));
+        var policy = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("Concurrent Saver", null, BigDecimal.TEN, null, null, true));
+        var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(policy.policyId(), 2));
+        var submitted = java.time.Instant.now();
+        var cancellationWritten = new java.util.concurrent.CountDownLatch(1);
+        var submissionStarted = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var cancellation = pool.submit(() -> catalogue.withOwnerLock("JP", owner.id(), () -> {
+                var ended = catalogue.savePolicy("JP", owner.id(), policy.policyId(),
+                        new PolicyInput("Concurrent Saver", null, BigDecimal.TEN, null, null, false));
+                cancellationWritten.countDown();
+                await(submissionStarted);
+                return ended;
+            }));
+            await(cancellationWritten);
+            var submission = pool.submit(() -> {
+                submissionStarted.countDown();
+                return catalogue.roomPolicy("JP", room.roomId(), submitted).orElseThrow();
+            });
+            var ended = cancellation.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            var original = submission.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(original.active());
+            assertEquals(policy.revision(), original.revision());
+            var current = catalogue.historicalPolicy("JP", room.roomId(), java.time.Instant.now()).orElseThrow();
+            assertEquals(ended.revision(), current.revision());
+            assertFalse(current.active());
+        }
+
+        var service = new squad10.group20.providerproperty.service.CatalogueServiceImpl(catalogue, property,
+                org.mockito.Mockito.mock(squad10.group20.providerproperty.service.BookingRoomGuard.class));
+        // The receipt is replayed after both membership expiry and policy cancellation.
+        var sentAt = submitted.minusNanos(1);
+        var evidence = new DiscountEvidence("JP", room.roomId(), owner.id(), policy.policyId(), policy.revision(),
+                BigDecimal.TEN, "Asia/Tokyo", "PREMIUM", submitted, sentAt, 12000L, 1200L, 10800L);
+        var verification = new squad10.group20.providerproperty.controller.InternalPolicyController(service, "test-policy-key");
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(verification).build();
+        var json = new tools.jackson.databind.ObjectMapper();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/internal/room-policy/verify")
+                    .header("Authorization", "Bearer test-policy-key")
+                    .contentType("application/json").content(json.writeValueAsString(evidence)))
+                    .andExpect(status().isOk()).andExpect(content().string("true"));
+        }
+        var lateCapture = new DiscountEvidence("JP", room.roomId(), owner.id(), policy.policyId(), policy.revision(),
+                BigDecimal.TEN, "Asia/Tokyo", "PREMIUM", submitted, submitted, 12000L, 1200L, 10800L);
+        assertFalse(service.verifyDiscount(lateCapture));
+    }
+
+    private static void await(java.util.concurrent.CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(5, java.util.concurrent.TimeUnit.SECONDS), "Timed out waiting for concurrent action");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            fail(interrupted);
+        }
     }
 }

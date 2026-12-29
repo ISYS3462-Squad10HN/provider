@@ -40,18 +40,18 @@ To add a service, add its route there; nothing else changes. Kafka messages betw
 Access tokens are encrypted (JWE) with one key that account and the gateway share. The gateway opens the token itself, checks who issued it and when it expires, and looks up the sign-out list in Redis, so checking needs no call to account. The token is passed on unchanged and the services still check it too.
 
 - **The key** is set at deployment and never committed. Whoever has it can make tokens for any provider. If the two values differ, every signed-in request answers 401.
-- **If Redis is down**, requests with a token answer 503: we couldn't tell whether the token was signed out.
+- **If Redis is down**, protected routes answer a valid token with 503: we couldn't tell whether the token was signed out.
 - **A stricter design** would have account sign each token with a private key and then encrypt it, so the gateway could check tokens but not make them. It costs changes to how account issues tokens and two or three keys instead of one. Only `AccessTokens` would change here.
 
 ## Request limits (BE-U04)
 
 | Limit | Counted by | Requests | Window |
 | --- | --- | --- | --- |
-| `provider`: every request with a token | provider ID, across all services | 100 | 1 minute |
+| `provider`: every route that needs a token | provider ID, across all services | 100 | 1 minute |
 | `credentials`: sign-in, sign-up, activation | caller's address | 20 | 1 minute |
-| `public`: other open addresses, such as pictures and session refresh | caller's address | 300 | 1 minute |
+| `public`: every other public route, such as pictures and session refresh | caller's address | 300 | 1 minute |
 
-The window starts with the caller's first request. Over the limit the answer is 429, and `Retry-After` says how many seconds are left. The counts are in Redis, so several gateways share them. If Redis fails, requests aren't counted rather than refused.
+The window starts with the caller's first request. Over the limit the answer is 429, and `Retry-After` says how many seconds are left. The counts are in Redis, so several gateways share them. A public route counts by address even when the request carries a token. If Redis fails, public routes stay open and aren't counted.
 
 This limit is separate from the account lock after five wrong passwords, which account does itself.
 
@@ -79,3 +79,5 @@ The gateway's own errors use `application/problem+json`, like the services. Erro
 ## Test
 
 `mvn -f services/gateway/pom.xml test` runs the tests that need nothing else. Add `-Dredis.integration=true` with a Redis on `localhost:6379` for the rest.
+
+Set `BOOKING_URL` to the Booking edge address reachable from the gateway. The edge routes provider booking requests to Booking and its standby. Draft and internal Booking endpoints stay outside the public gateway routes.

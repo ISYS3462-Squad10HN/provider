@@ -29,13 +29,17 @@ export interface CallingCode {
   name: string
   /** "+81" */
   code: string
+  /** "+81 Japan". Code first: a narrow field cuts off the end of a long country name, never the code. */
+  label: string
 }
 
 /** Every country with its calling code (PP-REG-M03: a valid international dialing code), Japan and Korea first. */
 export const callingCodes: CallingCode[] = CALLING_CODES.split(' ')
   .map((entry) => {
     const country = entry.slice(0, 2)
-    return { country, name: regionNames.of(country) ?? country, code: `+${entry.slice(2)}` }
+    const name = regionNames.of(country) ?? country
+    const code = `+${entry.slice(2)}`
+    return { country, name, code, label: `${code} ${name}` }
   })
   .sort(
     (a, b) =>

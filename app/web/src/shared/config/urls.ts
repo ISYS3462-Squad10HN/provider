@@ -54,10 +54,13 @@ export const urls = {
     policyRooms: (country: string, policyId: string) =>
       `/catalogue/${country}/policies/${encodeURIComponent(policyId)}/rooms`,
   },
-  // Room search for providers (W-12, W-13); the catalogue service answers it (#138, paths guessed until agreed).
+  // Room search for providers (W-12, W-13); the catalogue service answers it (#138).
   search: {
     rooms: '/search/rooms',
     provider: (providerId: string) => `/search/providers/${encodeURIComponent(providerId)}`,
+    ratings: '/search/ratings',
+    comments: (providerId: string) =>
+      `/search/providers/${encodeURIComponent(providerId)}/comments`,
   },
   subscription: {
     partnerNetwork: '/subscriptions/partner-network',

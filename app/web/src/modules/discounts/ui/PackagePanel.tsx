@@ -2,9 +2,10 @@ import type { ConfirmOptions } from '@/headless/ConfirmDialog'
 import { HttpError } from '@/shared/http/httpClient'
 import { countryName } from '@/shared/config/countries'
 import { formatDate, formatMoney, plural } from '@/shared/format'
+import { useLoadError } from '@/shared/http/loadError'
 import {
-  Alert,
   Button,
+  LoadError,
   PencilIcon,
   RoomThumb,
   SidePanel,
@@ -45,6 +46,7 @@ export function PackagePanel({
   askConfirm,
 }: PackagePanelProps) {
   const query = usePackage(packageId)
+  const error = useLoadError(query)
   const pkg = query.data
 
   if (!packageId) {
@@ -57,24 +59,15 @@ export function PackagePanel({
 
   return (
     <SidePanel title={pkg?.name ?? 'Discount package'} onClose={onClose}>
-      {query.error instanceof HttpError && query.error.status === 404 ? (
+      {error instanceof HttpError && error.status === 404 ? (
         // A wrong or old link (packages are never deleted, only ended): say so, no retry (DESIGN.md §9).
         <p className={styles.muted}>
           We couldn’t find this package; the link may be wrong. Choose one from the list.
         </p>
-      ) : query.isError ? (
-        <Alert
-          tone="error"
-          action={
-            <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
-              Try again
-            </Button>
-          }
-        >
-          Couldn’t load this package.
-        </Alert>
+      ) : error ? (
+        <LoadError query={query}>Couldn’t load this package.</LoadError>
       ) : null}
-      {query.isPending ? <SidePanelLoading>Loading package…</SidePanelLoading> : null}
+      {query.isPending && !error ? <SidePanelLoading>Loading package…</SidePanelLoading> : null}
 
       {pkg && editing ? (
         <PackageForm
