@@ -10,7 +10,7 @@
  * sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'expired' | 'ending'),
  * sessionStorage.removeItem('mock-partner-network') and reload.
  * Profile (W-09) belongs to a password account. To see a Google account instead, run
- * sessionStorage.setItem('mock-google', '1') and reload. The current password for D-08 is the demo password.
+ * sessionStorage.setItem('mock-google', '1') and reload.
  * Loading and error states: sessionStorage.setItem('mock-latency', '4000') slows every answer;
  * sessionStorage.setItem('mock-fail', '/providers/me') makes the profile fail to load.
  * sessionStorage.setItem('mock-fail', '/providers/me/logo') makes the logo upload fail after the fields save.
@@ -53,12 +53,12 @@ import room3 from './photos/room-3.jpg'
 const DEMO_EMAIL = 'reception@sakurastay.jp'
 /** As the account service stores it; it compares sign-in numbers character by character. */
 const DEMO_PHONE = '+819012345678'
-let demoPassword = 'sakura-demo'
+const DEMO_PASSWORD = 'sakura-demo'
 const SESSION_KEY = 'mock-api-signed-in'
 const PAGE_SIZE = 8
 const LATENCY_MS = 350
 
-// ---- Profile (W-09, D-05, D-08) ----
+// ---- Profile (W-09, D-05) ----
 const google = () => sessionStorage.getItem('mock-google') === '1'
 
 const profile: Profile = {
@@ -131,21 +131,6 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
     nextMoveAt.setMonth(nextMoveAt.getMonth() + 2)
     profile.countryCode = countryCode
     return new Reply(200, profile)
-  }
-  if (method === 'POST' && path === '/providers/me/password') {
-    const { currentPassword, newPassword } = body as {
-      currentPassword: string
-      newPassword: string
-    }
-    if (profile.authMethod === 'SSO')
-      return new Reply(403, { detail: 'This account signs in with Google and has no password.' })
-    if (currentPassword !== demoPassword)
-      return new Reply(422, {
-        detail: 'The current password is wrong.',
-        errors: [{ field: 'currentPassword', message: 'That isn’t your current password.' }],
-      })
-    demoPassword = newPassword
-    return new Reply(204)
   }
   return null
 }
@@ -1601,7 +1586,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     const { identifier, password } = body as { identifier: string; password: string }
     // The demo email also opens the Google sample account (it stands in for the Google sign-in).
     const known = [DEMO_EMAIL, DEMO_PHONE, profile.email].includes(identifier.toLowerCase())
-    if (!known || password !== demoPassword) {
+    if (!known || password !== DEMO_PASSWORD) {
       return new Reply(401, { message: 'Wrong email or password' })
     }
     sessionStorage.setItem(SESSION_KEY, '1')

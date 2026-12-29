@@ -9,7 +9,6 @@ import {
   InlineNote,
   LoadingText,
   PageHeader,
-  PencilIcon,
   SelectField,
   TextField,
   ValueBox,
@@ -25,7 +24,6 @@ import {
 } from '../hooks/useProfile'
 import type { Profile, ProfileUpdate, ProviderCategory } from '../services/profileService'
 import { LogoField } from './LogoField'
-import { PasswordDialog } from './PasswordDialog'
 import styles from './ProfileScreen.module.css'
 import {
   ADDRESS_MAX,
@@ -38,7 +36,7 @@ import {
 
 const DESCRIPTION = 'Your business details, how to reach you, and how you sign in.'
 
-/** W-09: the provider's profile (PP-PROFILE-S01, M01) with D-05 and D-08. */
+/** W-09: the provider's profile (PP-PROFILE-S01, M01) with D-05. */
 export function ProfileScreen() {
   const profile = useProfile()
 
@@ -102,9 +100,6 @@ function ProfileForm({ profile }: { profile: Profile }) {
   const [serverErrors, setServerErrors] = useState<ProfileFieldErrors>({})
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedAt, setSavedAt] = useState<string | null>(null)
-
-  const [passwordOpen, setPasswordOpen] = useState(false)
-  const [passwordChanged, setPasswordChanged] = useState(false)
 
   // A server error (e.g. phone already used) goes away once that field is edited.
   const clearServerError = (key: keyof ProfileFieldErrors) =>
@@ -437,33 +432,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
           {google ? (
             <p>You sign in with Google ({saved.email}). There’s no password for this account.</p>
           ) : (
-            <ValueBox
-              label="Password"
-              secret
-              action={
-                <Button
-                  type="button"
-                  variant="quiet"
-                  size="small"
-                  onClick={() => setPasswordOpen(true)}
-                  aria-label="Change password"
-                >
-                  <PencilIcon />
-                  Change
-                </Button>
-              }
-              hint={
-                <>
-                  Used with your email or phone to sign in.
-                  {passwordChanged ? (
-                    <>
-                      {' '}
-                      <InlineNote>Password changed</InlineNote>
-                    </>
-                  ) : null}
-                </>
-              }
-            />
+            <p>You sign in with your email or phone number, and your password.</p>
           )}
         </section>
 
@@ -499,14 +468,6 @@ function ProfileForm({ profile }: { profile: Profile }) {
         </div>
       </form>
 
-      <PasswordDialog
-        open={passwordOpen}
-        onClose={() => setPasswordOpen(false)}
-        onChanged={() => {
-          setPasswordOpen(false)
-          setPasswordChanged(true)
-        }}
-      />
       <ConfirmDialog state={discard} />
       <ConfirmDialog state={move} />
     </div>
