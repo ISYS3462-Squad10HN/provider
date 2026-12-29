@@ -109,17 +109,48 @@ describe('W-10 paying', () => {
   })
 
   it.each([
-    [409, /already being confirmed/],
-    [503, /Nothing was charged; try again/],
-  ])('stays on the page and says what happened on a %i', async (status, message) => {
+    [409, { message: 'You can renew from 12 Dec 2027.' }, 'You can renew from 12 Dec 2027.'],
+    [409, null, /can’t pay right now/],
+    [503, { message: 'Payments aren’t available.' }, /Nothing was charged; try again/],
+  ])('stays on the page and says what happened on a %i (%o)', async (status, body, message) => {
     const server = open(none)
-    server.answer(CHECKOUT, new Failure(status))
+    server.answer(CHECKOUT, new Failure(status, body))
     const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
     fireEvent.click(button)
     expect(await screen.findByText(message)).toBeTruthy()
     expect(assign).not.toHaveBeenCalled()
     await act(async () => {})
     expect(button.hasAttribute('aria-disabled')).toBe(false)
+  })
+
+  it('shows the subscription as it is now when it was paid in another tab', async () => {
+    const server = open(none)
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    server.answer(STATUS, active)
+    server.answer(CHECKOUT, new Failure(409, { message: 'Your payment went through.' }))
+    button.focus()
+    fireEvent.click(button)
+
+    const status = await screen.findByText('Active')
+    expect(await screen.findByRole('heading', { name: 'Payments' })).toBeTruthy()
+    expect(screen.queryByText('Your payment went through.')).toBeNull()
+    // The button is gone: the keyboard focus is on the card, not lost.
+    expect(document.activeElement?.contains(status)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('doesn’t bring an old message back when the subscription changes again', async () => {
+    const server = open(none)
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    server.answer(STATUS, { ...none, status: 'PROCESSING' })
+    server.answer(CHECKOUT, new Failure(409, { message: 'Still being confirmed.' }))
+    fireEvent.click(button)
+    await screen.findByText('Confirming your payment')
+
+    server.answer(STATUS, none)
+    press('Check again')
+    expect(await screen.findByRole('button', { name: 'Subscribe for a year' })).toBeTruthy()
+    expect(screen.queryByText('Still being confirmed.')).toBeNull()
   })
 })
 

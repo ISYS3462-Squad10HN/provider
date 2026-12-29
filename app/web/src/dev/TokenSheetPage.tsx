@@ -307,7 +307,7 @@ const STATUS_BLOCKS = [
     tone: 'problem',
     kind: 'problem' as StatusKind,
     title: 'Cancelled by you 9 Jan 2027',
-    detail: 'Refund of ¥75,600 failed: the card has expired.',
+    detail: 'Refund of ¥75,600 failed: expired card.',
   },
 ] as const
 

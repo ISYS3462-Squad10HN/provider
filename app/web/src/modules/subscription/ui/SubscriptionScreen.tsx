@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PagedTable, type Column } from '@/headless/PagedTable'
 import { formatDate } from '@/shared/format'
 import { loadFailed } from '@/shared/http/loadError'
@@ -138,15 +138,32 @@ export function SubscriptionScreen() {
 /** The status, the paid year and the one action that fits it (subscribe, renew, subscribe again). */
 function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: () => void }) {
   const checkout = useStartCheckout()
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setFailed] = useState<{ message: string; data: PartnerNetwork } | null>(null)
+  // Only for the subscription it was about: once that has changed, the card itself says what is going on.
+  const error = failed?.data === data ? failed.message : null
+  const card = useRef<HTMLDivElement>(null)
+  const pressed = useRef(false)
+
   const pay = async () => {
-    setError(null)
+    pressed.current = true
+    setFailed(null)
     try {
       await checkout.start()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Couldn’t open the payment page.')
+      const message = e instanceof Error ? e.message : 'Couldn’t open the payment page.'
+      setFailed({ message, data })
     }
   }
+  const checkAgain = () => {
+    pressed.current = true
+    onCheckAgain()
+  }
+
+  // The button that was pressed can be gone with the new data: keep the keyboard focus on the card.
+  useEffect(() => {
+    if (pressed.current && document.activeElement === document.body) card.current?.focus()
+    pressed.current = false
+  }, [data])
 
   const fee = formatFee(data.annualFee, data.currency)
   const days = daysLeft(data)
@@ -155,13 +172,13 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
 
   if (data.status === 'PROCESSING') {
     return (
-      <div className={styles.card}>
+      <div ref={card} tabIndex={-1} className={styles.card}>
         <PlanStatus kind="clock">Confirming your payment</PlanStatus>
         <p className={styles.muted}>
           Stripe is confirming your payment. This usually takes less than a minute; you don’t need
           to pay again.
         </p>
-        <Button variant="secondary" size="small" className={styles.start} onClick={onCheckAgain}>
+        <Button variant="secondary" size="small" className={styles.start} onClick={checkAgain}>
           Check again
         </Button>
       </div>
@@ -172,7 +189,7 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
     const nextStart = nextPeriodStart(data.endsAt)
     const year = yearUsed(data.endsAt)
     return (
-      <div className={styles.card}>
+      <div ref={card} tabIndex={-1} className={styles.card}>
         <PlanStatus kind={renewOpen ? 'waiting' : 'done'}>
           {renewOpen ? `Active, ends in ${days} ${days === 1 ? 'day' : 'days'}` : 'Active'}
         </PlanStatus>
@@ -214,7 +231,7 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
 
   const ended = data.status === 'EXPIRED' && data.endsAt
   return (
-    <div className={styles.card}>
+    <div ref={card} tabIndex={-1} className={styles.card}>
       <PlanStatus kind={ended ? 'ended' : 'none'}>
         {ended ? (
           <>

@@ -175,14 +175,25 @@ describe('booking rules', () => {
         cancelledBy: 'CUSTOMER',
         decidedAt: '2026-12-21T03:00:00Z',
         paymentStatus: 'FAILED',
-        refundFailureReason: 'card expired',
+        refundFailureReason: 'EXPIRED_CARD',
       }),
     )
     expect(summary).toEqual({
       tone: 'problem',
       title: 'Cancelled by the guest 21 Dec 2026',
-      detail: 'Refund of ¥64,800 failed: card expired',
+      detail: 'Refund of ¥64,800 failed: expired card.',
     })
+  })
+
+  it.each([
+    ['lost_or_stolen_card', 'Refund of ¥64,800 failed: lost or stolen card.'],
+    ['The bank refused it.', 'Refund of ¥64,800 failed: The bank refused it.'],
+    ['UNKNOWN', 'Refund of ¥64,800 failed.'],
+    ['', 'Refund of ¥64,800 failed.'],
+    [null, 'Refund of ¥64,800 failed.'],
+  ])('explains a failed refund in words when the reason is %j', (refundFailureReason, detail) => {
+    const failed = { status: 'CANCELLED', paymentStatus: 'FAILED', refundFailureReason } as const
+    expect(statusSummary(at(failed)).detail).toBe(detail)
   })
 
   it('doesn’t call a refund done while it is on its way', () => {
