@@ -4,8 +4,9 @@ import { countryName } from '@/shared/config/countries'
 import { formatDate, formatMoney, plural } from '@/shared/format'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { useLoadError } from '@/shared/http/loadError'
+import { loadFailed, useLoadError } from '@/shared/http/loadError'
 import {
+  Alert,
   BedIcon,
   BedPicture,
   BuildingIcon,
@@ -13,6 +14,7 @@ import {
   LoadError,
   PinIcon,
   Breadcrumbs,
+  Button,
   ClosedSignPicture,
   EmptyState,
   LoadingText,
@@ -22,13 +24,13 @@ import {
   RetryButton,
   SignpostPicture,
 } from '@/shared/ui'
-import { useProviderRooms, useToday } from '../hooks/useRoomSearch'
-import type {
-  ProviderRatings,
-  ProviderRoom,
-  RatingComment,
-  Stay,
-} from '../services/catalogueService'
+import {
+  useOwnComments,
+  useProviderRatings,
+  useProviderRooms,
+  useToday,
+} from '../hooks/useRoomSearch'
+import type { ProviderRoom, Stay } from '../services/catalogueService'
 import { amenities, bedTypeLabel, categoryLabel } from './options'
 import { PhotoStepper } from './PhotoStepper'
 import { ProviderLogo } from './ProviderLogo'
@@ -166,12 +168,12 @@ export function ProviderRoomsScreen() {
         <h2 id="ratings-title" className={styles.sectionTitle}>
           Ratings
         </h2>
-        <Ratings ratings={provider.ratings} />
-        {/* An empty list says nothing when the ratings couldn't be read either. */}
-        {provider.ratings || provider.comments.length > 0 ? (
+        <Ratings providerId={provider.providerId} />
+        {/* The Customer Portal shares comments only with the provider they are about. */}
+        {isYou ? (
           <>
             <h3 className={styles.commentsTitle}>Comments</h3>
-            <Comments comments={provider.comments} />
+            <Comments providerId={provider.providerId} />
           </>
         ) : null}
       </section>
@@ -235,9 +237,15 @@ function RoomTile({ room, showAddress }: { room: ProviderRoom; showAddress: bool
   )
 }
 
-function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
+function Ratings({ providerId }: { providerId: string }) {
+  const query = useProviderRatings(providerId)
+  const ratings = query.data
   if (!ratings)
-    return <p className={styles.quiet}>The ratings can't be shown right now. Try again later.</p>
+    return loadFailed(query) ? (
+      <LoadError query={query}>The ratings didn't load.</LoadError>
+    ) : (
+      <LoadingText>Loading ratings…</LoadingText>
+    )
   if (ratings.overall === null || ratings.count === 0)
     return <p className={styles.quiet}>No reviews yet.</p>
   const criteria = [
@@ -268,16 +276,60 @@ function Ratings({ ratings }: { ratings: ProviderRatings | null }) {
   )
 }
 
-function Comments({ comments }: { comments: RatingComment[] }) {
-  if (comments.length === 0) return <p className={styles.quiet}>No comments shared yet.</p>
+function Comments({ providerId }: { providerId: string }) {
+  const query = useOwnComments(providerId)
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query
+  if (!query.data)
+    return loadFailed(query) ? (
+      <LoadError query={query}>The comments didn't load.</LoadError>
+    ) : (
+      <LoadingText>Loading comments…</LoadingText>
+    )
+
+  const comments = query.data.pages.flatMap((page) => page.items)
   return (
-    <ul className={styles.comments}>
-      {comments.map((comment) => (
-        <li key={comment.id}>
-          <p className={styles.commentText}>{comment.text}</p>
-          <p className={styles.commentDate}>{formatDate(comment.createdAt)}</p>
-        </li>
-      ))}
-    </ul>
+    <>
+      {comments.length === 0 ? (
+        <p className={styles.quiet}>
+          {hasNextPage ? 'The reviews so far have only stars.' : 'No comments shared yet.'}
+        </p>
+      ) : (
+        <ul className={styles.comments}>
+          {comments.map((comment, i) => (
+            // Comments have no ID, and only get added at the end.
+            <li key={i}>
+              <p className={styles.commentText}>{comment.text}</p>
+              <p className={styles.commentDate}>{formatDate(comment.createdAt)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {isFetchNextPageError ? (
+        <Alert
+          tone="error"
+          action={
+            <Button
+              variant="secondary"
+              size="small"
+              busy={isFetchingNextPage}
+              onClick={() => void fetchNextPage()}
+            >
+              Try again
+            </Button>
+          }
+        >
+          More comments didn't load.
+        </Alert>
+      ) : hasNextPage ? (
+        <Button
+          className={styles.moreComments}
+          variant="secondary"
+          busy={isFetchingNextPage}
+          onClick={() => void fetchNextPage()}
+        >
+          Show more comments
+        </Button>
+      ) : null}
+    </>
   )
 }

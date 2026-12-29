@@ -34,7 +34,6 @@ const tenma: SearchResult = {
   roomsFree: 5,
   fromPrice: 9800,
   currency: 'JPY',
-  rating: null,
 }
 
 function open(path = base) {
@@ -50,9 +49,8 @@ function open(path = base) {
       city: 'Osaka',
       countryCode: 'JP',
       rooms: [],
-      ratings: null,
-      comments: [],
     },
+    'GET /search/ratings': [{ providerId: 'prv-tenma', overallRatingCount: 0 }],
   })
   const { router } = renderScreen(
     [
