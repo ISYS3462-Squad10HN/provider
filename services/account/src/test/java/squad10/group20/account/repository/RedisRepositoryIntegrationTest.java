@@ -136,7 +136,7 @@ class RedisRepositoryIntegrationTest {
 	static class TestApplication {
 		@Bean
 		LettuceConnectionFactory redisConnectionFactory() {
-			return new LettuceConnectionFactory("localhost", 6379);
+			return new LettuceConnectionFactory("localhost", Integer.getInteger("redis.integration.port", 6379));
 		}
 
 		@Bean

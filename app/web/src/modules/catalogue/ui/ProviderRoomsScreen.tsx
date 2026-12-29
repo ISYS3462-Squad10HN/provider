@@ -44,7 +44,8 @@ export function ProviderRoomsScreen() {
   const ownId = useSessionStore((s) => s.provider?.id)
   const today = useToday()
   const stay = useMemo(() => stayFrom(params, today), [params, today])
-  const rooms = useProviderRooms(providerId, stay, params.get('city') ?? '')
+  const city = params.get('city') ?? ''
+  const rooms = useProviderRooms(providerId, stay, city)
   const error = useLoadError(rooms)
   const backTo = `/room-search?${params.toString()}`
 
@@ -56,14 +57,14 @@ export function ProviderRoomsScreen() {
 
   const crumbs = <Breadcrumbs items={[{ label: 'Room search', to: backTo }]} />
 
-  if (!stay)
+  if (!stay || !city)
     return (
       <PageMessage
         picture={<SignpostPicture />}
-        title="Choose the dates first"
+        title="Choose a city and dates first"
         action={<PageLink to={backTo}>Back to Room search</PageLink>}
       >
-        This link has no dates or guests, so we can't say which rooms are free.
+        Choose a city, dates, and guests to see which rooms are free.
       </PageMessage>
     )
 
@@ -173,7 +174,7 @@ export function ProviderRoomsScreen() {
         {isYou ? (
           <>
             <h3 className={styles.commentsTitle}>Comments</h3>
-            <Comments providerId={provider.providerId} />
+            <PartnerComments providerId={provider.providerId} />
           </>
         ) : null}
       </section>
@@ -276,7 +277,7 @@ function Ratings({ providerId }: { providerId: string }) {
   )
 }
 
-function Comments({ providerId }: { providerId: string }) {
+export function PartnerComments({ providerId }: { providerId: string }) {
   const query = useOwnComments(providerId)
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query
   if (!query.data)

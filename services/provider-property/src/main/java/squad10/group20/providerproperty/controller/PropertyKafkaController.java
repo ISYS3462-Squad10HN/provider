@@ -41,7 +41,7 @@ public class PropertyKafkaController {
         String mode = recognizedMode(record.value());
         boolean ours;
         try {
-            ours = service.bindRequest("search", headers.idempotencyKey(), record.value());
+            ours = record.value() == null || service.bindRequest("search", headers.idempotencyKey(), record.value());
         } catch (DataAccessException down) {
             send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE));
             return;
@@ -93,8 +93,7 @@ public class PropertyKafkaController {
     private String recognizedMode(String value) {
         try {
             var request = json.readTree(value);
-            String mode = request == null ? null : request.path("matchMode").stringValue(null);
-            return "EXACT".equals(mode) || "FULL_TEXT_V1".equals(mode) ? mode : null;
+            return request == null ? null : SearchRequest.recognizedMode(request.path("matchMode").stringValue(null));
         } catch (RuntimeException unreadable) {
             return null;
         }

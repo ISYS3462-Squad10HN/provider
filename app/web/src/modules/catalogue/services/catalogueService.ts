@@ -178,11 +178,29 @@ const list = (values: string[]) => (values.length > 0 ? values.join(',') : undef
 
 // ---- What the catalogue service sends. Empty fields are left out, not sent as null. ----
 
-interface CatalogueRatings {
+export interface ProviderRatingStatistics {
   providerId: string
-  overallRating?: number
+  overallRating?: number | null
   overallRatingCount: number
-  subcategories?: { category: 'SERVICE' | 'FRIENDLINESS' | 'ROOM'; averageScore?: number }[]
+  subcategories?: {
+    category: 'SERVICE' | 'FRIENDLINESS' | 'ROOM'
+    averageScore?: number | null
+    ratingCount?: number | null
+    presetOptions?: {
+      starGroup: '1_2_STARS' | '3_STARS' | '4_5_STARS'
+      optionCode?: string
+      label: string
+      selectionCount: number
+      percentage: number
+    }[]
+  }[]
+}
+
+function ratingStatistics(providerIds: string[], asProvider?: string) {
+  return httpClient.get<ProviderRatingStatistics[]>(urls.search.ratings, {
+    query: { providerIds: providerIds.join(',') },
+    asProvider,
+  })
 }
 
 interface CatalogueComments {
@@ -399,14 +417,14 @@ export const catalogueService = {
       query: { ...stay, city: cityId || undefined },
     }),
 
+  ratingStatistics,
+
   /**
    * The ratings of up to 50 providers, by provider ID. The Customer Portal answers this one, so it can be slow or
    * down while the rooms are fine.
    */
   ratings: async (providerIds: string[]): Promise<Record<string, ProviderRatings>> => {
-    const found = await httpClient.get<CatalogueRatings[]>(urls.search.ratings, {
-      query: { providerIds: providerIds.join(',') },
-    })
+    const found = await ratingStatistics(providerIds)
     return Object.fromEntries(
       found.map(({ providerId, overallRating, overallRatingCount, subcategories = [] }) => {
         const score = (name: string) =>

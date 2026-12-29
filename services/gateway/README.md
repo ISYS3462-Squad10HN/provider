@@ -79,3 +79,5 @@ The gateway's own errors use `application/problem+json`, like the services. Erro
 ## Test
 
 `mvn -f services/gateway/pom.xml test` runs the tests that need nothing else. Add `-Dredis.integration=true` with a Redis on `localhost:6379` for the rest.
+
+Set `BOOKING_URL` to the Booking edge address reachable from the gateway. The edge routes provider booking requests to Booking and its standby. Draft and internal Booking endpoints stay outside the public gateway routes.

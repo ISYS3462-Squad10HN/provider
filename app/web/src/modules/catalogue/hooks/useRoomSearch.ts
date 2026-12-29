@@ -110,7 +110,7 @@ export function useProviderRooms(providerId: string, stay: Stay | null, cityId: 
       ? searchKeys.provider(providerId, stay, cityId)
       : ['room-search', 'provider', 'none'],
     queryFn: () => catalogueService.providerRooms(providerId, stay!, cityId),
-    enabled: stay !== null,
+    enabled: stay !== null && cityId !== '',
     staleTime: 60_000,
   })
 }

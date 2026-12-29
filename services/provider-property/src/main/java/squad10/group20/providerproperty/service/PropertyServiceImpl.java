@@ -41,55 +41,52 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     public SearchReply search(SearchRequest r) {
-        String mode = r != null && ("EXACT".equals(r.matchMode()) || "FULL_TEXT_V1".equals(r.matchMode())) ? r.matchMode() : null;
+        String mode = r == null ? null : SearchRequest.recognizedMode(r.matchMode());
         if (!validSearch(r)) return failure(mode, "ERR_INVALID_REQUEST", "Invalid search criteria.");
         try {
             var market = repository.market(r.country(), r.cityCode());
             if (market.isEmpty()) return failure(mode, "ERR_INVALID_LOCATION", "Unknown or mismatched market.");
-            boolean fullText = "FULL_TEXT_V1".equals(r.matchMode());
-            String scope = fullText ? null : scope(r, null);
+            var fullTextListings = "FULL_TEXT_V1".equals(mode)
+                    ? repository.listings(r.country(), r.cityCode(), null, null, r.checkInDate(), r.checkOutDate())
+                    : null;
+            var full = fullTextListings == null ? null : FullTextQuery.parse(r.q(), fullTextListings.stream()
+                    .filter(listing -> eligible(listing, r) && explicitFilters(listing, r)).toList());
+            String scope = scope(r,full);
             String after = null;
-            if (!fullText && r.cursor() != null) {
+            if (r.cursor() != null) {
                 after = decodeCursor(r.cursor(), scope);
                 if (after == null) return failure(mode, "ERR_INVALID_CURSOR", "Search cursor is invalid.");
             }
-            var grouped = new LinkedHashMap<String, List<Listing>>();
-            repository.listings(r.country(), r.cityCode(), null, null, r.checkInDate(), r.checkOutDate()).stream()
-                    .filter(l -> eligible(l, r))
-                    .filter(l -> "FULL_TEXT_V1".equals(r.matchMode()) ? matchesFullTextFilters(l, r) : matches(l, r))
-                    .sorted(Comparator.comparing((Listing l) -> lower(l.providerName())).thenComparing(Listing::providerId))
-                    .forEach(l -> grouped.computeIfAbsent(l.providerId(), ignored -> new ArrayList<>()).add(l));
-            List<String> ids = new ArrayList<>(grouped.keySet());
-            if (fullText) {
-                var namePhrases = new java.util.HashSet<String>();
-                for (var rooms : grouped.values()) {
-                    for (Listing listing : rooms) {
-                        addNamePhrase(namePhrases, listing.providerName());
-                        addNamePhrase(namePhrases, listing.roomName());
-                    }
-                }
-                FullTextQuery query = fullTextQuery(r.q(), namePhrases);
-                scope = scope(r, query);
-                if (r.cursor() != null) {
-                    after = decodeCursor(r.cursor(), scope);
-                    if (after == null) return failure(mode, "ERR_INVALID_CURSOR", "Search cursor is invalid.");
-                }
-                Map<String, Long> scores = new java.util.HashMap<>();
-                for (String id : ids) {
-                    var facts = new java.util.HashSet<String>();
-                    for (Listing listing : grouped.get(id)) {
-                        addNameFacts(facts, listing.providerName());
-                        addNameFacts(facts, listing.roomName());
-                        addLabelFacts(facts, listing.category());
-                        facts.addAll(typeFacts(listing.roomType()));
-                        if (listing.amenities().contains("FREE_WIFI")) facts.add("wifi");
-                        listing.amenities().forEach(a -> addLabelFacts(facts, a));
-                    }
-                    scores.put(id, query.terms().stream().filter(facts::contains).count());
-                }
-                if (query.noMatch() || !query.terms().isEmpty()) ids.removeIf(id -> scores.get(id) == 0);
-                ids.sort(Comparator.<String>comparingLong(scores::get).reversed().thenComparing(id -> id));
+            if (full!=null && full.punctuationOnly()) {
+                if (after!=null) return failure(mode,"ERR_INVALID_CURSOR","Search cursor is no longer valid.");
+                return new SearchReply(mode,"SUCCESS",List.of(),null,false,null);
             }
+            String term = r.q() == null ? "" : r.q().trim();
+            Map<String, Integer> keywords = mode == null && !term.isEmpty()
+                    ? repository.keywordScores(r.country(), r.cityCode(), term) : Map.of();
+            var grouped = new LinkedHashMap<String, List<Listing>>();
+            var providerHits = new java.util.HashMap<String,Set<String>>();
+            var listings = fullTextListings == null
+                    ? repository.listings(r.country(), r.cityCode(), null, null, r.checkInDate(), r.checkOutDate())
+                    : fullTextListings;
+            var eligible = listings.stream().filter(l -> eligible(l,r));
+            if (full==null) {
+                eligible.filter(l -> matches(l,r,keywords))
+                        .sorted(Comparator.comparingInt((Listing l) -> score(l,r,keywords)).reversed()
+                                .thenComparing(l -> lower(l.providerName())).thenComparing(Listing::providerId))
+                        .forEach(l -> grouped.computeIfAbsent(l.providerId(),ignored -> new ArrayList<>()).add(l));
+            } else {
+                eligible.filter(l -> explicitFilters(l,r)).forEach(l -> {
+                    var hits = full.phrases().isEmpty() ? Set.<String>of() : full.hits(l);
+                    if (full.phrases().isEmpty() || !hits.isEmpty()) {
+                        grouped.computeIfAbsent(l.providerId(),ignored -> new ArrayList<>()).add(l);
+                        providerHits.computeIfAbsent(l.providerId(),ignored -> new java.util.HashSet<>()).addAll(hits);
+                    }
+                });
+            }
+            List<String> ids = new ArrayList<>(grouped.keySet());
+            if (full!=null) ids.sort(Comparator.<String>comparingInt(id -> providerHits.get(id).size()).reversed()
+                    .thenComparing(Comparator.naturalOrder()));
             int start = 0;
             if (after != null) {
                 int index = ids.indexOf(after);
@@ -138,18 +135,42 @@ public class PropertyServiceImpl implements PropertyService {
             List<Room> rooms = listings.stream().filter(l -> l.availableQuantity() >= quantity)
                     .sorted(Comparator.comparing(Listing::roomId))
                     .map(l -> new Room(l.roomId(), l.branchId(), l.address(), l.roomName(), l.roomType(),
-                            l.availableQuantity(), prices.convert(l.price(), l.currency()), l.amenities(), l.images(), l.policy())).toList();
+                            l.availableQuantity(), prices.convert(l.price(), l.currency()), l.amenities(), l.photos().stream().map(Photo::url).toList(), l.policy())).toList();
             return new RoomsReply("SUCCESS", r.providerId(), first.providerName(), first.category(), rooms, null);
         } catch (DataAccessException | IllegalArgumentException exception) {
             return roomsFailure(r.providerId(), "FAILURE", "ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
         }
     }
 
+    @Override
+    public ProviderDetail providerDetail(String providerId, String city, LocalDate checkIn, LocalDate checkOut,
+            int adults, int children, int rooms) {
+        long guests = (long) adults + children;
+        if (providerId.isBlank() || providerId.length() > 64 || !city.matches("[A-Z]{2}-[A-Z]{3}")
+                || checkIn == null || !validDates(checkIn, checkOut)
+                || adults < 1 || children < 0 || rooms < 1 || rooms > guests)
+            throw new CatalogueException(CatalogueException.Kind.INVALID, "Invalid provider room request.");
+        String country = city.substring(0, 2);
+        var market = repository.market(country, city).orElseThrow(() ->
+                new CatalogueException(CatalogueException.Kind.MISSING, "Unknown market."));
+        var listings = repository.listings(country, city, providerId, null, checkIn, checkOut);
+        if (listings.isEmpty())
+            throw new CatalogueException(CatalogueException.Kind.MISSING, "Provider has no listings in this city.");
+        var provider = listings.getFirst();
+        var available = listings.stream().filter(l -> fitsStay(l, rooms, guests))
+                .sorted(Comparator.comparing(Listing::roomId))
+                .map(l -> new AvailableRoom(l.roomId(), l.roomName(), l.roomType(), l.amenities(),
+                        l.availableQuantity(), l.listedQuantity(), prices.convert(l.price(), l.currency()),
+                        "USD", l.photos(), l.address())).toList();
+        return new ProviderDetail(provider.providerId(), provider.providerName(), provider.category(),
+                provider.logoUrl(), market.name(), country, available);
+    }
+
     private boolean validSearch(SearchRequest r) {
-        return r != null && (!"FULL_TEXT_V1".equals(r.matchMode()) || "JP".equals(r.country()) || "KR".equals(r.country())) && r.city() != null && r.city().length() <= 100 && r.country() != null
+        return r != null && r.city() != null && r.city().length() <= 100 && r.country() != null
                 && r.country().matches("[A-Z]{2}") && r.cityCode() != null
                 && r.cityCode().matches("[A-Z]{2}-[A-Z]{3}")
-                && (r.matchMode() == null || r.matchMode().equals("EXACT") || r.matchMode().equals("FULL_TEXT_V1"))
+                && (r.matchMode() == null || SearchRequest.recognizedMode(r.matchMode()) != null)
                 && (r.q() == null || r.q().length() <= 128)
                 && r.limit() != null && r.limit() >= 1 && r.limit() <= 50
                 && validList(r.roomTypes(), TYPES) && validList(r.categories(), CATEGORIES)
@@ -172,114 +193,47 @@ public class PropertyServiceImpl implements PropertyService {
     private boolean eligible(Listing l, SearchRequest r) {
         int quantity = r.roomQuantity() == null ? 1 : r.roomQuantity();
         long guests = (r.adults() == null ? 0L : r.adults()) + (r.children() == null ? 0L : r.children());
+        return fitsStay(l, quantity, guests);
+    }
+
+    private boolean fitsStay(Listing l, int quantity, long guests) {
         return l.availableQuantity() >= quantity && guests <= (long) l.maxGuests() * quantity;
     }
 
-    private boolean matchesFullTextFilters(Listing l, SearchRequest r) {
+    private boolean matches(Listing l, SearchRequest r, Map<String, Integer> keywords) {
+        String q = lower(r.q() == null ? "" : r.q().trim());
+        if ("EXACT".equals(r.matchMode()))
+            return (q.isEmpty() || lower(l.providerName()).contains(q)) && explicitFilters(l,r);
+        boolean noFilters = q.isEmpty() && empty(r.roomTypes()) && empty(r.categories()) && empty(r.amenities());
+        return noFilters || score(l, r, keywords) > 0;
+    }
+
+    private boolean explicitFilters(Listing l,SearchRequest r) {
         return (empty(r.roomTypes()) || r.roomTypes().contains(l.roomType()))
                 && (empty(r.categories()) || r.categories().contains(l.category()))
                 && (empty(r.amenities()) || l.amenities().containsAll(r.amenities()));
     }
 
-    private static final Map<String, String> PHRASES = Map.ofEntries(
-            Map.entry("free wi-fi", "wifi"), Map.entry("free wifi", "wifi"),
-            Map.entry("wi-fi", "wifi"), Map.entry("wifi", "wifi"),
-            Map.entry("single bed", "twin"), Map.entry("single twin bed", "twin"),
-            Map.entry("twin", "twin"));
-
-    private record FullTextQuery(List<String> terms, boolean noMatch) {}
-
-    private List<String> words(String raw) {
-        String normalized = java.text.Normalizer.normalize(raw == null ? "" : raw, java.text.Normalizer.Form.NFC)
-                .toLowerCase(Locale.ROOT).replace("wi‑fi", "wi-fi");
-        return java.util.regex.Pattern.compile("[\\p{L}\\p{M}\\p{N}]+(?:-[\\p{L}\\p{M}\\p{N}]+)*")
-                .matcher(normalized).results().map(java.util.regex.MatchResult::group).toList();
-    }
-
-    private List<String> canonicalWords(String raw) {
-        List<String> words = words(raw);
-        var canonical = new ArrayList<String>();
-        for (int i = 0; i < words.size();) {
-            int end = words.size();
-            while (end > i + 1 && !PHRASES.containsKey(String.join(" ", words.subList(i, end)))) end--;
-            String phrase = String.join(" ", words.subList(i, end));
-            canonical.add(PHRASES.getOrDefault(phrase, phrase));
-            i = end;
+    private int score(Listing l, SearchRequest r, Map<String, Integer> keywords) {
+        if ("EXACT".equals(r.matchMode())) return 0;
+        int score = keywords.getOrDefault(l.roomId(), 0);
+        if (score == 0 && r.q() != null && !r.q().isBlank()
+                && lower(l.providerName()).contains(lower(r.q().trim()))) score = 1;
+        if (!empty(r.roomTypes()) && r.roomTypes().contains(l.roomType())) score++;
+        if (!empty(r.categories()) && r.categories().contains(l.category())) score++;
+        if (!empty(r.amenities())) {
+            for (String amenity : r.amenities()) if (l.amenities().contains(amenity)) score++;
         }
-        return canonical;
-    }
-
-    private FullTextQuery fullTextQuery(String raw, Set<String> namePhrases) {
-        List<String> words = canonicalWords(raw);
-        var terms = new ArrayList<String>();
-        for (int i = 0; i < words.size();) {
-            int end = words.size();
-            while (end > i + 1) {
-                String candidate = String.join(" ", words.subList(i, end));
-                if (PHRASES.containsKey(candidate) || namePhrases.contains(candidate)) break;
-                end--;
-            }
-            String phrase = String.join(" ", words.subList(i, end));
-            terms.add(PHRASES.getOrDefault(phrase, phrase));
-            i = end;
-        }
-        boolean blank = raw == null || raw.codePoints().allMatch(c -> c == 0x09 || c == 0x0a || c == 0x0b || c == 0x0c || c == 0x0d
-                || c == 0x20 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a)
-                || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff);
-        return new FullTextQuery(terms.stream().distinct().toList(), !blank && terms.isEmpty());
-    }
-
-    private void addNameFacts(Set<String> facts, String name) {
-        facts.addAll(words(name));
-        List<String> canonical = canonicalWords(name);
-        facts.addAll(canonical);
-        facts.add(String.join(" ", canonical));
-    }
-
-    private void addNamePhrase(Set<String> phrases, String name) {
-        List<String> words = canonicalWords(name);
-        if (words.size() > 1) phrases.add(String.join(" ", words));
-    }
-
-    private void addLabelFacts(Set<String> facts, String label) {
-        List<String> words = words(label.replace('_', ' '));
-        facts.addAll(words);
-        facts.add(String.join(" ", words));
-    }
-
-    private Set<String> typeFacts(String type) {
-        return switch (type) {
-            case "SINGLE_TWIN_BED" -> Set.of("twin", "single", "bed");
-            case "DOUBLE_BED" -> Set.of("double", "bed");
-            case "BUNK_BED" -> Set.of("bunk", "bed");
-            default -> Set.of();
-        };
-    }
-
-    private boolean matches(Listing l, SearchRequest r) {
-        String q = lower(r.q() == null ? "" : r.q().trim());
-        boolean types = empty(r.roomTypes()) || r.roomTypes().contains(l.roomType());
-        boolean categories = empty(r.categories()) || r.categories().contains(l.category());
-        boolean amenities = empty(r.amenities()) || l.amenities().containsAll(r.amenities());
-        if ("EXACT".equals(r.matchMode())) {
-            return (q.isEmpty() || lower(l.providerName()).contains(q)) && types && categories && amenities;
-        }
-        boolean noFilters = q.isEmpty() && empty(r.roomTypes()) && empty(r.categories()) && empty(r.amenities());
-        String text = lower(l.providerName() + " " + l.roomName() + " " + l.roomType() + " " + l.category()
-                + " " + String.join(" ", l.amenities())).replace('_', ' ');
-        boolean textMatch = !q.isEmpty() && java.util.Arrays.stream(q.split("\\s+")).anyMatch(text::contains);
-        return noFilters || textMatch || (!empty(r.roomTypes()) && types)
-                || (!empty(r.categories()) && categories)
-                || (!empty(r.amenities()) && r.amenities().stream().anyMatch(l.amenities()::contains));
+        return score;
     }
 
     private boolean empty(List<?> list) { return list == null || list.isEmpty(); }
     private String lower(String value) { return value.toLowerCase(Locale.ROOT); }
 
-    private String scope(SearchRequest r, FullTextQuery fullText) {
-        String query = "FULL_TEXT_V1".equals(r.matchMode()) ? fullText.toString()
-                : lower(r.q() == null ? "" : r.q().trim());
-        return hash(String.join("|", String.valueOf(r.matchMode()), query,
+    private String scope(SearchRequest r, FullTextQuery full) {
+        String term = full == null ? lower(r.q() == null ? "" : r.q().trim())
+                : full.punctuationOnly() ? "punctuation-only" : "phrases:" + String.join(",",full.phrases());
+        return hash(String.join("|", String.valueOf(r.matchMode()), term,
                 r.country(), r.cityCode(), sorted(r.roomTypes()), sorted(r.categories()), sorted(r.amenities()),
                 String.valueOf(r.checkInDate()), String.valueOf(r.checkOutDate()), String.valueOf(r.roomQuantity()),
                 String.valueOf(r.adults()), String.valueOf(r.children()), String.valueOf(r.limit())));

@@ -41,7 +41,7 @@ class PropertyServiceTest {
         assertEquals("C", second.items().getFirst().providerId());
         assertFalse(second.hasMore());
         assertEquals("ERR_INVALID_CURSOR", service.search(request(null, first.nextCursor())).error().errorCode());
-        assertEquals("A", service.search(request(null, null)).items().getFirst().providerId());
+        assertEquals("B", service.search(request(null, null)).items().getFirst().providerId());
         verify(repository, never()).listings(eq("KR"), any(), any(), any(), any(), any());
     }
 
