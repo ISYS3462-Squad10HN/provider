@@ -1,5 +1,5 @@
 // Checks the running setup from outside, over HTTPS like a browser. Run it after the sample data is in.
-// "node check.mjs --failover" also stops one web container for a moment.
+// "node check.mjs --failover" also stops one web container and booking for a moment.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -63,6 +63,51 @@ function call(path, { method = 'GET', json, token, cookie } = {}) {
 const signIn = (identifier, secret = password) =>
   call('/api/auth/login', { method: 'POST', json: { identifier, password: secret } })
 
+const bookingTopics = [
+  'booking-quote.request',
+  'booking-create.request',
+  'booking-status.request',
+  'booking-cancel.request',
+  'payment-settlement',
+]
+/** Every part of these topics has a reader in the group. Kafka needs a moment to share them out again. */
+async function listening(group, topics) {
+  let missing
+  for (let tries = 0; tries < 20; tries++) {
+    const rows = compose(
+      'exec',
+      '-T',
+      'kafka',
+      '/opt/kafka/bin/kafka-consumer-groups.sh',
+      '--bootstrap-server',
+      'kafka:9092',
+      '--describe',
+      '--group',
+      group,
+    )
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/))
+    // The columns: group, topic, partition, current offset, end offset, lag, consumer.
+    missing = topics.filter((topic) => {
+      const parts = rows.filter((row) => row[1] === `rs.cp.pp.${topic}`)
+      return parts.length !== 3 || parts.some((row) => row[6] === '-')
+    })
+    if (missing.length === 0) return
+    await sleep(2000)
+  }
+  assert.fail(`${group}: nobody reads ${missing.join(', ')}`)
+}
+
+/** Stops a container while the test runs. */
+async function without(container, test) {
+  docker(['stop', container])
+  try {
+    await test()
+  } finally {
+    docker(['start', container])
+  }
+}
+
 const checks = {
   'HTTPS serves the web app': async () => {
     const page = await call('/sign-in')
@@ -75,6 +120,7 @@ const checks = {
     assert.equal((await call('/api/catalogue-media/JP/none')).status, 404)
     assert.equal((await call('/api/providers/me')).status, 401)
     assert.equal((await call('/api/catalogue/JP/branches')).status, 401)
+    assert.equal((await call('/api/bookings')).status, 401)
   },
 
   'providers of both shards sign in and see their branches': async () => {
@@ -129,34 +175,42 @@ const checks = {
     assert.equal((await signIn('office@jejuresort.example')).status, 401)
   },
 
-  'property listens for the Customer Portal on Kafka': () => {
-    const group = compose(
-      'exec',
-      '-T',
-      'kafka',
-      '/opt/kafka/bin/kafka-consumer-groups.sh',
-      '--bootstrap-server',
-      'kafka:9092',
-      '--describe',
-      '--group',
-      'pp-property',
-    )
-    for (const topic of ['rs.cp.pp.room-search.request', 'rs.cp.pp.provider-rooms.request'])
-      assert.ok(group.includes(topic), `nobody reads ${topic}`)
+  'booking knows the signed-in provider': async () => {
+    const token = (await signIn('reception@sakurastay.example')).json().accessToken
+    const counts = await call('/api/bookings/counts', { token })
+    assert.equal(counts.status, 200)
+    assert.deepEqual(Object.keys(counts.json()).sort(), [
+      'ARCHIVED',
+      'CANCELLED',
+      'CONFIRMED',
+      'PENDING',
+    ])
+  },
+
+  'property and booking listen for the Customer Portal on Kafka': async () => {
+    await listening('pp-property', ['room-search.request', 'provider-rooms.request'])
+    await listening('pp-booking', bookingTopics)
   },
 }
 
-if (process.argv.includes('--failover'))
+if (process.argv.includes('--failover')) {
   checks['the web app stays up when one web container stops'] = async () => {
     const [first, second] = compose('ps', '-q', 'web').split('\n')
     assert.ok(second, 'two web containers are running')
-    docker(['stop', first])
-    try {
+    await without(first, async () => {
       for (let i = 0; i < 20; i++) assert.equal((await call('/')).status, 200)
-    } finally {
-      docker(['start', first])
-    }
+    })
   }
+
+  checks['the standby takes over when booking stops, for the web app and on Kafka'] = async () => {
+    const token = (await signIn('reception@sakurastay.example')).json().accessToken
+    await without(compose('ps', '-q', 'booking'), async () => {
+      for (let i = 0; i < 20; i++)
+        assert.equal((await call('/api/bookings/counts', { token })).status, 200)
+      await listening('pp-booking', bookingTopics)
+    })
+  }
+}
 
 // After a start the gateway needs a few seconds to find the services.
 const answersFrom = async (path) => (await call(path)).status < 500

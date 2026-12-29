@@ -1,6 +1,6 @@
 # The whole Provider Portal on one computer. How to use it: README.md in this folder.
 #
-#   browser ──HTTPS──▶ caddy ──▶ web (two) ──▶ gateway ──▶ account, property
+#   browser ──HTTPS──▶ caddy ──▶ web (two) ──▶ gateway ──▶ account, property, booking (two)
 #
 # Only caddy, the test mailbox and the registry page are reachable from outside, on this computer alone by default.
 name: roomscanner-provider
@@ -10,7 +10,7 @@ x-java: &java
   mem_limit: 512m
 
 x-java-env: &java-env # The heap follows the container's limit instead of the computer's memory.
-  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60 -XX:+UseSerialGC
+  JAVA_TOOL_OPTIONS: &java-heap -XX:MaxRAMPercentage=60 -XX:+UseSerialGC
   EUREKA_HOST: discovery:8761
   EUREKA_PASSWORD: ${EUREKA_PASSWORD:?run "node setup.mjs" first}
 
@@ -45,6 +45,29 @@ x-property-db: &property-db
 x-property-db-env: &property-db-env
   POSTGRES_USER: property
   POSTGRES_PASSWORD: ${PROPERTY_DB_PASSWORD:?run "node setup.mjs" first}
+
+# The two run the same way, on the same database and in the same Kafka group (PP-BOOK-U01).
+x-booking: &booking
+  <<: *java
+  build: ../services/booking
+  image: roomscanner-provider/booking
+  networks: [app, booking-data]
+  environment:
+    JAVA_TOOL_OPTIONS: *java-heap
+    BOOKING_ACCOUNT_URL: http://account:8081
+    BOOKING_PROPERTY_URL: http://property:8082
+    BOOKING_INTERNAL_KEY: ${BOOKING_INTERNAL_KEY:?missing in .env, see "Add a service" in README.md}
+    BOOKING_JDBC_URL: jdbc:postgresql://booking-db:5432/booking
+    BOOKING_DB_USER: booking
+    BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:?missing in .env, see "Add a service" in README.md}
+    BOOKING_KAFKA_ENABLED: 'true'
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+  healthcheck:
+    test: ['CMD', 'bash', '-c', '</dev/tcp/127.0.0.1/8083']
+    interval: 5s
+    timeout: 3s
+    retries: 36
 
 services:
   # --- What the browser reaches ---
@@ -98,6 +121,7 @@ services:
       ACCOUNT_JWE_KEY: ${ACCOUNT_JWE_KEY:?run "node setup.mjs" first}
       ACCOUNT_REDIS_HOST: redis
       ACCOUNT_REDIS_PASSWORD: ${ACCOUNT_REDIS_PASSWORD:?run "node setup.mjs" first}
+      BOOKING_URL: http://booking-edge:8083
       # Every private address. Safe because only web can reach the gateway, and caddy starts the list of addresses
       # itself instead of keeping what the browser sent.
       GATEWAY_TRUSTED_PROXIES: '10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*'
@@ -177,6 +201,9 @@ services:
       <<: [*java-env, *register]
       EUREKA_INSTANCE_HOSTNAME: property
       PROPERTY_ACCOUNT_URL: http://account:8081
+      # Before it archives a room, it asks booking to stop taking bookings for it.
+      BOOKING_URL: http://booking-edge:8083
+      BOOKING_INTERNAL_KEY: ${BOOKING_INTERNAL_KEY}
       PROPERTY_PUBLIC_URL: ${PUBLIC_URL:-https://localhost:8443}
       PROPERTY_FRONTEND_ORIGIN: ${PUBLIC_URL:-https://localhost:8443}
       PROPERTY_DIRECTORY_JDBC_URL: jdbc:postgresql://property-directory:5432/property_directory
@@ -201,6 +228,40 @@ services:
       kafka-topics:
         condition: service_completed_successfully
       discovery:
+        condition: service_healthy
+
+  # Sends every request to booking, and to the standby when booking doesn't answer.
+  booking-edge:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    networks: [app]
+    volumes:
+      - ../services/booking/booking-edge.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '8083']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      booking:
+        condition: service_healthy
+      booking-standby:
+        condition: service_healthy
+
+  booking:
+    <<: *booking
+    depends_on:
+      booking-db:
+        condition: service_healthy
+      kafka-topics:
+        condition: service_completed_successfully
+
+  # Starts second, because both create the tables.
+  booking-standby:
+    <<: *booking
+    depends_on:
+      booking:
         condition: service_healthy
 
   # --- Databases: each service has its own, and only that service can reach them ---
@@ -245,6 +306,15 @@ services:
       <<: *property-db-env
       POSTGRES_DB: property_kr
     volumes: [property_kr:/var/lib/postgresql/data]
+
+  booking-db:
+    <<: *postgres
+    networks: [booking-data]
+    environment:
+      POSTGRES_USER: booking
+      POSTGRES_PASSWORD: ${BOOKING_DB_PASSWORD}
+      POSTGRES_DB: booking
+    volumes: [booking:/var/lib/postgresql/data]
 
   # Sessions, the sign-out list and the request counts. Shared by account and the gateway.
   redis:
@@ -300,15 +370,26 @@ services:
     networks: [app]
     environment:
       KAFKA_HEAP_OPTS: -Xmx128m
+      # Each command is a short program of its own, so it only has to start fast.
+      KAFKA_JVM_PERFORMANCE_OPTS: -XX:TieredStopAtLevel=1 -XX:+UseSerialGC
     entrypoint: ['bash', '-ec']
     command:
       - |
-        for topic in \
-          rs.cp.pp.room-search.request rs.pp.cp.room-search.reply rs.cp.pp.room-search.request.dlq \
-          rs.cp.pp.provider-rooms.request rs.pp.cp.provider-rooms.reply rs.cp.pp.provider-rooms.request.dlq
-        do
-          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-            --topic "$$topic" --partitions 3 --replication-factor 1 --config retention.ms=604800000
+        topics() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 "$$@"; }
+        names='rs.pp.cp.booking-outcome rs.cp.pp.payment-settlement rs.cp.pp.payment-settlement.dlq'
+        # The Customer Portal asks, we answer.
+        for name in room-search provider-rooms booking-quote booking-create booking-status booking-cancel; do
+          names="$$names rs.cp.pp.$$name.request rs.cp.pp.$$name.request.dlq rs.pp.cp.$$name.reply"
+        done
+        # We ask, the Customer Portal answers.
+        for name in rating-statistics public-reviews; do
+          names="$$names rs.pp.cp.$$name.request rs.cp.pp.$$name.reply"
+        done
+        there=$$(topics --list)
+        for topic in $$names; do
+          grep -qxF "$$topic" <<< "$$there" ||
+            topics --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1 \
+              --config retention.ms=604800000
         done
     depends_on:
       kafka:
@@ -346,6 +427,8 @@ networks:
     internal: true
   property-data:
     internal: true
+  booking-data:
+    internal: true
 
 volumes:
   caddy_data:
@@ -355,5 +438,6 @@ volumes:
   property_directory:
   property_jp:
   property_kr:
+  booking:
   redis:
   kafka:
