@@ -31,7 +31,7 @@ function PageProblem({ notLoaded, inShell }: { notLoaded: boolean; inShell: bool
     return () => leaving.abort()
   }, [reloading])
 
-  if (reloading) {
+  if (reloading === 'by itself') {
     return (
       <div className="page-loading" role="status">
         Loading…
@@ -43,7 +43,7 @@ function PageProblem({ notLoaded, inShell }: { notLoaded: boolean; inShell: bool
   const shared: Pick<ComponentProps<typeof PageMessage>, 'picture' | 'action'> = {
     picture: <ClosedSignPicture size={64} />,
     action: (
-      <Button variant="primary" onClick={() => setReloading('asked')}>
+      <Button variant="primary" busy={reloading === 'asked'} onClick={() => setReloading('asked')}>
         Try again
       </Button>
     ),

@@ -23,17 +23,48 @@ public class CatalogueServiceImpl implements CatalogueService {
     private final CatalogueRepository catalogue;
     private final PropertyRepository property;
 
-    public CatalogueServiceImpl(CatalogueRepository catalogue, PropertyRepository property) {
+    private final BookingRoomGuard booking;
+
+    public CatalogueServiceImpl(CatalogueRepository catalogue, PropertyRepository property, BookingRoomGuard booking) {
+        this.booking = booking;
         this.catalogue = catalogue;
         this.property = property;
     }
 
     private void country(String country) {
-        if (!Set.of("JP", "KR").contains(country)) throw invalid("Unsupported country.");
+        if (country == null || !Set.of("JP", "KR").contains(country)) throw invalid("Unsupported country.");
     }
 
     private CatalogueException invalid(String message) { return new CatalogueException(CatalogueException.Kind.INVALID, message); }
     private CatalogueException missing() { return new CatalogueException(CatalogueException.Kind.MISSING, "Catalogue item not found."); }
+
+    public boolean verifyDiscount(DiscountEvidence evidence) {
+        if (evidence == null || evidence.sentAt() == null || evidence.sentAt().isAfter(java.time.Instant.now()))
+            throw invalid("Invalid discount evidence.");
+        HistoricalPolicy policy = historicalPolicy(evidence.country(), evidence.roomId(), evidence.sentAt());
+        return PolicyVerification.matches(policy, evidence);
+    }
+
+    public HistoricalPolicy historicalPolicy(String country, String roomId, java.time.Instant at) {
+        country(country);
+        if (roomId == null || roomId.isBlank() || roomId.length() > 64 || at == null || at.isAfter(java.time.Instant.now()))
+            throw invalid("Invalid historical policy lookup.");
+        HistoricalPolicy p = catalogue.historicalPolicy(country, roomId, at).orElseThrow(this::missing);
+        String zone = property.market(country, p.cityCode()).orElseThrow(this::missing).timeZone();
+        return new HistoricalPolicy(p.policyId(), p.revision(), p.providerId(), p.cityCode(), p.percentage(),
+                p.startsOn(), p.endsOn(), p.active(), zone);
+    }
+
+    public RoomPolicy roomPolicy(String country, String roomId, java.time.Instant at) {
+        country(country);
+        if (roomId == null || roomId.isBlank() || roomId.length() > 64 || at == null || at.isAfter(java.time.Instant.now()))
+            throw invalid("Invalid room policy lookup.");
+        RoomPolicy p = catalogue.roomPolicy(country, roomId, at).orElseThrow(this::missing);
+        String zone = property.market(country, p.cityCode()).orElseThrow(this::missing).timeZone();
+        java.time.ZoneId.of(zone);
+        return new RoomPolicy(p.roomId(), p.providerId(), p.cityCode(), p.policyId(), p.revision(),
+                p.packageName(), p.percentage(), p.startsOn(), p.endsOn(), p.active(), zone, p.nightlyPrice(), p.currency());
+    }
 
     public ProviderView saveProvider(String country, Provider owner, ProviderInput input) {
         country(country);
@@ -71,7 +102,11 @@ public class CatalogueServiceImpl implements CatalogueService {
 
     public void archiveBranch(String country, String owner, String id) {
         country(country);
-        catalogue.archiveBranch(country, owner, id);
+        catalogue.withOwnerLock(country, owner, () -> {
+            var rooms = catalogue.rooms(country, owner, id).stream().map(Room::roomId).toList();
+            archiveWithBookingGuard(owner, rooms, () -> catalogue.archiveBranch(country, owner, id));
+            return null;
+        });
     }
 
     public List<Room> rooms(String country, String owner, String branchId) {
@@ -119,7 +154,25 @@ public class CatalogueServiceImpl implements CatalogueService {
 
     public void archiveRoom(String country, String owner, String id) {
         country(country);
-        catalogue.archiveRoom(country, owner, id);
+        catalogue.withOwnerLock(country, owner, () -> {
+            catalogue.room(country, owner, id);
+            archiveWithBookingGuard(owner, List.of(id), () -> catalogue.archiveRoom(country, owner, id));
+            return null;
+        });
+    }
+
+    private void archiveWithBookingGuard(String owner, List<String> rooms, Runnable archive) {
+        booking.close(owner, rooms);
+        try {
+            archive.run();
+        } catch (RuntimeException failure) {
+            try {
+                booking.reopen(owner, rooms);
+            } catch (RuntimeException recoveryFailure) {
+                failure.addSuppressed(recoveryFailure);
+            }
+            throw failure;
+        }
     }
 
     public List<Policy> policies(String country, String owner) {
@@ -138,6 +191,8 @@ public class CatalogueServiceImpl implements CatalogueService {
 
     public void savePolicyRooms(String country, String owner, String id, List<String> roomIds) {
         country(country);
+        if (roomIds == null || roomIds.stream().anyMatch(roomId -> roomId == null || roomId.isBlank() || roomId.length() > 64)
+                || roomIds.stream().distinct().count() != roomIds.size()) throw invalid("Invalid room selection.");
         catalogue.savePolicyRooms(country, owner, id, roomIds);
     }
 
@@ -191,6 +246,33 @@ public class CatalogueServiceImpl implements CatalogueService {
     public void removeImage(String country, String owner, String roomId, String imageId) {
         country(country);
         catalogue.removeImage(country, owner, roomId, imageId);
+    }
+
+    public Room savePortalRoom(String country, String owner, String branchId, String roomId, RoomInput input,
+            List<ImageOrder> photos) {
+        return catalogue.withOwnerLock(country, owner, () -> {
+            var saved = saveRoom(country, owner, branchId, roomId, input);
+            if (photos == null) return saved;
+            replacePhotos(country, owner, roomId, saved.images(), photos);
+            return room(country, owner, roomId);
+        });
+    }
+
+    public List<Image> replacePortalPhotos(String country, String owner, String roomId, List<ImageOrder> photos) {
+        return catalogue.withOwnerLock(country, owner,
+                () -> replacePhotos(country, owner, roomId, room(country, owner, roomId).images(), photos));
+    }
+
+    private List<Image> replacePhotos(String country, String owner, String roomId, List<Image> existing, List<ImageOrder> photos) {
+        var keep = photos.stream().map(ImageOrder::imageId).collect(java.util.stream.Collectors.toSet());
+        for (var image : existing)
+            if (!keep.contains(image.imageId())) removeImage(country, owner, roomId, image.imageId());
+        return orderImages(country, owner, roomId, photos);
+    }
+
+    public List<Image> addPortalImages(String country, String owner, String roomId, List<ImageUpload> uploads) {
+        return catalogue.withOwnerLock(country, owner, () -> uploads.stream()
+                .map(image -> addImage(country, owner, roomId, image)).toList());
     }
 
     public Media media(String country, String imageId) {

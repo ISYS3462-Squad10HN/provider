@@ -1,55 +1,49 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { installMockApi } from '@/dev/mockApi'
-import { urls } from '@/shared/config/urls'
-import type { RatingStatisticsReply } from '../services/ratingStatistics'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { RatingsScreen } from './RatingsScreen'
 
+const provider = { id: 'own-provider', email: 'owner@example.test', companyName: 'Example' }
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
 afterEach(() => {
   cleanup()
-  vi.unstubAllEnvs()
-  vi.unstubAllGlobals()
-  sessionStorage.clear()
   useSessionStore.getState().signOut()
+  vi.unstubAllGlobals()
 })
 
-function demoProvider(id = 'own-provider') {
-  vi.stubEnv('DEV', true)
-  vi.stubEnv('VITE_MOCK_API', 'true')
-  vi.stubEnv('VITE_LIVE_API', '')
-  useSessionStore.getState().signIn('local-test-token', {
-    id,
-    companyName: 'Sample Stay',
-    email: 'desk@example.test',
-  })
-}
-
-function renderRatings(client = new QueryClient()) {
-  render(
+function mountRatings(client = new QueryClient()) {
+  useSessionStore.getState().signIn('demo-token', provider)
+  return render(
     <QueryClientProvider client={client}>
       <RatingsScreen />
     </QueryClientProvider>,
   )
 }
 
-function requestRatings(load: (providerId: string) => Promise<RatingStatisticsReply>) {
-  demoProvider()
-  const fetch = vi.fn(async () => Response.json(await load('own-provider')))
-  vi.stubGlobal('fetch', fetch)
-  renderRatings()
+function renderRatings() {
+  mountRatings()
   fireEvent.click(screen.getByRole('button', { name: 'Request ratings' }))
-  return fetch
 }
 
-it('shows only its own aggregate and uses the percentage already calculated by Customer', async () => {
-  const load = vi.fn(async (): Promise<RatingStatisticsReply> => ({
-    status: 'SUCCESS',
-    providers: [
-      { providerId: 'other', overallRating: 1.3, overallRatingCount: 2, subcategories: [] },
+it('loads the signed-in provider’s aggregate and comments and displays the reported percentages', async () => {
+  const fetch = vi.fn(async (url: string) => {
+    if (url.includes('/comments')) {
+      return url.includes('cursor=next')
+        ? json({
+            items: [{ comment: 'Second comment', createdAt: '2026-12-20' }],
+            nextCursor: null,
+          })
+        : json({
+            items: [{ comment: 'First comment', createdAt: '2026-12-21' }],
+            nextCursor: 'next',
+          })
+    }
+    return json([
       {
-        providerId: 'own-provider',
+        providerId: provider.id,
         overallRating: 4.7,
         overallRatingCount: 42,
         subcategories: [
@@ -63,150 +57,106 @@ it('shows only its own aggregate and uses the percentage already calculated by C
                 optionCode: 'FOOD',
                 label: 'Delicious food',
                 selectionCount: 21,
-                percentage: 60,
+                percentage: 60.5,
               },
             ],
           },
         ],
       },
-    ],
-  }))
-  const fetch = requestRatings(load)
+    ])
+  })
+  vi.stubGlobal('fetch', fetch)
+  renderRatings()
 
   expect(await screen.findByText('4.7 / 5')).toBeTruthy()
   expect(screen.getByText('42 ratings')).toBeTruthy()
-  expect(screen.getByText('60% of guests who gave 4–5 stars (21 selected)')).toBeTruthy()
-  expect(screen.queryByText('1.3 / 5')).toBeNull()
-  expect(fetch).toHaveBeenCalledWith(
-    `/api${urls.ratings.sampleStatistics}`,
-    expect.objectContaining({ method: 'GET' }),
-  )
+  expect(screen.getByText('40 ratings')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '4–5 stars' })).toBeTruthy()
+  expect(screen.getByText('60.5% of guests who gave 4–5 stars (21 selected)')).toBeTruthy()
+  expect(await screen.findByText('First comment')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Show more comments' }))
+  expect(await screen.findByText('Second comment')).toBeTruthy()
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/search/ratings?providerIds=own-provider',
+    '/api/search/providers/own-provider/comments',
+    '/api/search/providers/own-provider/comments?cursor=next',
+  ])
 })
 
-it('distinguishes a failed request from zero reviews and allows a later successful request', async () => {
-  const load = vi
-    .fn<() => Promise<RatingStatisticsReply>>()
-    .mockResolvedValueOnce({
-      status: 'FAILURE',
-      providers: [],
-      error: { errorCode: 'ERR_RATING_SHARD_UNAVAILABLE' },
-    })
-    .mockResolvedValueOnce({
-      status: 'SUCCESS',
-      providers: [
+it('distinguishes unavailable ratings from zero reviews and can request them again', async () => {
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(async () => json({ message: 'Unavailable' }, 503))
+    .mockImplementationOnce(async () =>
+      json([
         {
-          providerId: 'own-provider',
-          overallRating: null,
+          providerId: provider.id,
           overallRatingCount: 0,
           subcategories: [],
         },
-      ],
-    })
-  requestRatings(load)
-
-  const error = await screen.findByRole('alert')
-  expect(within(error).getByText('Ratings are temporarily unavailable.')).toBeTruthy()
-  expect(screen.queryByText('No ratings yet.')).toBeNull()
-  fireEvent.click(within(error).getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByText('No ratings yet.')).toBeTruthy()
-  expect(load).toHaveBeenCalledTimes(2)
-})
-
-it('drops the previous result when a refresh has no statistics for the signed-in provider', async () => {
-  const load = vi
-    .fn<() => Promise<RatingStatisticsReply>>()
-    .mockResolvedValueOnce({
-      status: 'SUCCESS',
-      providers: [
-        {
-          providerId: 'own-provider',
-          overallRating: 4.7,
-          overallRatingCount: 42,
-          subcategories: [],
-        },
-      ],
-    })
-    .mockResolvedValueOnce({
-      status: 'SUCCESS',
-      providers: [
-        {
-          providerId: 'other-provider',
-          overallRating: 1.3,
-          overallRatingCount: 2,
-          subcategories: [],
-        },
-      ],
-    })
-  requestRatings(load)
-
-  expect(await screen.findByText('4.7 / 5')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh ratings' }))
-  expect(await screen.findByText('Ratings are temporarily unavailable.')).toBeTruthy()
-  expect(screen.queryByText('4.7 / 5')).toBeNull()
-  expect(screen.queryByText('1.3 / 5')).toBeNull()
-  expect(screen.queryByText('No ratings yet.')).toBeNull()
-})
-
-it('never offers demo ratings while the app uses a live Account service', () => {
-  vi.stubEnv('DEV', true)
-  vi.stubEnv('VITE_MOCK_API', 'true')
-  vi.stubEnv('VITE_LIVE_API', '/auth,/providers')
-  useSessionStore.getState().signIn('local-test-token', {
-    id: 'own-provider',
-    companyName: 'Sample Stay',
-    email: 'desk@example.test',
-  })
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RatingsScreen />
-    </QueryClientProvider>,
-  )
-  expect(screen.getByText('Ratings aren’t available yet.')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Request ratings' })).toBeNull()
-})
-
-it('groups the sample options by stars and reuses the provider’s fetched data on return', async () => {
-  demoProvider('prov-sakura')
-  sessionStorage.setItem('mock-api-signed-in', '1')
-  sessionStorage.setItem('mock-latency', '1')
-  vi.stubGlobal('fetch', vi.fn())
-  installMockApi()
-  const fetch = vi.spyOn(window, 'fetch')
-  const client = new QueryClient()
-  renderRatings(client)
-  fireEvent.click(screen.getByRole('button', { name: 'Request ratings' }))
-  await screen.findByText('4.7 / 5')
-  expect(
-    screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
-  ).toEqual(['1–2 stars', '3 stars', '4–5 stars'])
-  cleanup()
-
-  renderRatings(client)
-  expect(await screen.findByText('4.7 / 5')).toBeTruthy()
-  expect(fetch).toHaveBeenCalledTimes(1)
-  fetch.mockRestore()
-})
-
-it('keeps the retry button focused and ignores a second press while the sample is loading', async () => {
-  demoProvider('prov-sakura')
-  sessionStorage.setItem('mock-api-signed-in', '1')
-  sessionStorage.setItem('mock-down', urls.ratings.sampleStatistics)
-  sessionStorage.setItem('mock-latency', '30')
-  vi.stubGlobal('fetch', vi.fn())
-  installMockApi()
-  const fetch = vi.spyOn(window, 'fetch')
+      ]),
+    )
+    .mockImplementationOnce(async () => json({ items: [], nextCursor: null }))
+  vi.stubGlobal('fetch', fetch)
   renderRatings()
+
+  expect(await screen.findByText('Ratings are temporarily unavailable.')).toBeTruthy()
+  expect(screen.queryByText('No ratings yet')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText('No ratings yet')).toBeTruthy()
+})
+
+it('keeps the current scores and comments visible during a refresh', async () => {
+  let finishRefresh: (value: Response) => void = () => undefined
+  const stats = (score: number) =>
+    json([{ providerId: provider.id, overallRating: score, overallRatingCount: 1 }])
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(async () => stats(4.1))
+    .mockImplementationOnce(async () =>
+      json({ items: [{ comment: 'Our first review', createdAt: '2026-12-21' }] }),
+    )
+    .mockImplementationOnce(() => new Promise((resolve) => (finishRefresh = resolve)))
+  vi.stubGlobal('fetch', fetch)
+  renderRatings()
+
+  expect(await screen.findByText('4.1 / 5')).toBeTruthy()
+  const comment = await screen.findByText('Our first review')
+  const refresh = screen.getByRole('button', { name: 'Refresh ratings' })
+  refresh.focus()
+  fireEvent.click(refresh)
+  expect(screen.getByText('4.1 / 5')).toBeTruthy()
+  expect(screen.getByText('Our first review')).toBe(comment)
+  expect(document.activeElement).toBe(refresh)
+  finishRefresh(stats(4.8))
+  expect(await screen.findByText('4.8 / 5')).toBeTruthy()
+  expect(screen.queryByText('4.1 / 5')).toBeNull()
+  expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('keeps focus when the user retries a failed request after returning to Ratings', async () => {
+  let finishRetry: (value: Response) => void = () => undefined
+  const unavailable = () => json({ message: 'Unavailable' }, 503)
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(unavailable())
+      .mockImplementationOnce(() => new Promise((resolve) => (finishRetry = resolve))),
+  )
+  const client = new QueryClient()
+  const first = mountRatings(client)
   fireEvent.click(screen.getByRole('button', { name: 'Request ratings' }))
-  const retry = await screen.findByRole('button', { name: 'Try again' })
+  await screen.findByRole('button', { name: 'Try again' })
+  first.unmount()
+
+  mountRatings(client)
+  const retry = screen.getByRole('button', { name: 'Try again' })
   retry.focus()
   fireEvent.click(retry)
-  expect(retry.getAttribute('aria-busy')).toBe('true')
-  fireEvent.click(retry)
-  await screen.findByText('Requesting ratings…')
-  await screen.findByRole('alert')
-  await within(await screen.findByRole('alert')).findByRole('button', { name: 'Try again' })
+  await waitFor(() => expect(retry.getAttribute('aria-busy')).toBe('true'))
+  expect(document.activeElement).toBe(retry)
+  finishRetry(unavailable())
   await waitFor(() => expect(retry.hasAttribute('aria-busy')).toBe(false))
   expect(document.activeElement).toBe(retry)
-  expect(fetch).toHaveBeenCalledTimes(2)
-  fetch.mockRestore()
 })

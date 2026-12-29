@@ -131,8 +131,16 @@ describe('a page that can’t load because the server can’t be reached', () =>
     // The menu is still there.
     expect(screen.getByRole('link', { name: 'Go to ratings' })).toBeTruthy()
 
+    // Still no answer: the button stays, so the keyboard focus does too.
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    fireEvent.click(retry)
+    expect(retry.getAttribute('aria-busy')).toBe('true')
+    await waitFor(() => expect(retry.hasAttribute('aria-busy')).toBe(false))
+    expect(retry.isConnected).toBe(true)
+    expect(reload).not.toHaveBeenCalled()
+
     server.mockResolvedValue(new Response('<!doctype html>'))
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(retry)
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 })

@@ -22,7 +22,7 @@
  * Room search (W-12): Osaka has two pages of providers, Gangneung none; about half the providers have a sample logo; a provider
  * matches only if the chosen rooms are free every night and hold all the guests. sessionStorage.setItem('mock-search-partial',
  * '1') marks results as partial; sessionStorage.setItem('mock-down', '/search') makes the search unavailable;
- * sessionStorage.setItem('mock-ratings-down', '1') leaves only the ratings out.
+ * sessionStorage.setItem('mock-ratings-down', '1') leaves only the ratings and comments out.
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
@@ -32,7 +32,6 @@ import type {
   ProviderCategory,
   ProviderRatings,
   ProviderRooms,
-  RatingComment,
   Room,
   SearchResult,
   Stay,
@@ -40,13 +39,12 @@ import type {
 import type { Policy } from '@/modules/discounts/services/discountService'
 import { callingCodes } from '@/modules/auth'
 import type { Profile, ProfileUpdate } from '@/modules/profile/services/profileService'
-import type { RatingStatisticsReply } from '@/modules/ratings/services/ratingStatistics'
 import type {
   CheckoutStatus,
   PartnerNetwork,
   PartnerPayment,
 } from '@/modules/subscription/services/subscriptionService'
-import { API_BASE, urls } from '@/shared/config/urls'
+import { API_BASE } from '@/shared/config/urls'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
@@ -491,7 +489,7 @@ function makeBooking(seed: Seed, index: number): Booking {
   return {
     id,
     guestName: guest,
-    guestEmail: emailFor(guest, index),
+    guestEmail: '',
     premiumMember: premium,
     branchId: branch.id,
     branchName: branch.name,
@@ -522,14 +520,6 @@ function makeBooking(seed: Seed, index: number): Booking {
     createdAt: hoursAgo(ago),
     history,
   }
-}
-
-function emailFor(guest: string, index: number) {
-  const ascii = guest
-    .toLowerCase()
-    .replace(/[^a-z]+/g, '.')
-    .replace(/^\.|\.$/g, '')
-  return `${ascii || `guest${index + 1}`}@example.com`
 }
 
 const bookings = seeds.map(makeBooking)
@@ -1207,7 +1197,6 @@ interface SearchProvider {
   logoUrl: string | null
   rooms: SearchRoomSeed[]
   ratings: ProviderRatings
-  comments: RatingComment[]
 }
 
 const otherProviders: Record<string, string[]> = {
@@ -1268,13 +1257,17 @@ function sampleLogo(name: string, seed: number) {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`
 }
 
+// What guests wrote about Sakura Stay Co. One review has only stars.
+const COMMENTS_PER_PAGE = 3
 const sampleComments = [
   'Spotless room and the staff helped us book a day trip.',
+  null,
   'Quiet at night, a short walk to the station.',
   'Check-in was quick; the kitchen was handy for a longer stay.',
+  'Lovely garden view. We would stay again.',
 ]
 
-/** sessionStorage 'mock-ratings-down' = '1': the ratings can't be read, the rooms still can. */
+/** sessionStorage 'mock-ratings-down' = '1': the ratings and comments can't be read, the rooms still can. */
 const ratingsDown = () => sessionStorage.getItem('mock-ratings-down') === '1'
 
 function ratingsFor(seed: number, count: number): ProviderRatings {
@@ -1342,14 +1335,6 @@ function madeUpProvider(name: string, cityId: string, countryCode: CountryCode):
     logoUrl: seed % 2 === 0 ? sampleLogo(name, seed) : null,
     rooms,
     ratings: ratingsFor(seed, reviews),
-    comments:
-      seed % 3 === 0
-        ? sampleComments.slice(0, 2).map((text, i) => ({
-            id: `cm-${slug(name)}-${i}`,
-            text,
-            createdAt: hoursAgo(24 * (5 + i * 9)),
-          }))
-        : [],
   }
 }
 
@@ -1376,11 +1361,6 @@ function ownProviders(): SearchProvider[] {
         photos: room.photos.map(({ url, description }) => ({ url, description })),
       })),
     ratings: { overall: 4.4, count: 128, service: 4.5, friendliness: 4.6, room: 4.2 },
-    comments: sampleComments.map((text, i) => ({
-      id: `cm-sakura-${branch.id}-${i}`,
-      text,
-      createdAt: hoursAgo(24 * (3 + i * 11)),
-    })),
   }))
 }
 
@@ -1503,9 +1483,6 @@ function searchResult(provider: SearchProvider, stay: Stay): SearchResult {
     ),
     fromPrice: Math.min(...provider.rooms.map((r) => r.price)),
     currency: currencyOf[provider.countryCode],
-    rating: ratingsDown()
-      ? null
-      : { overall: provider.ratings.overall, count: provider.ratings.count },
   }
 }
 
@@ -1540,6 +1517,45 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
     })
   }
 
+  if (path === '/search/ratings') {
+    if (ratingsDown()) return new Reply(503, { detail: 'Partner feedback unavailable.' })
+    const all = searchProviders()
+    return new Reply(
+      200,
+      (params.get('providerIds') ?? '').split(',').map((id) => {
+        const { overall, count, service, friendliness, room } = all.find(
+          (p) => p.id === id,
+        )!.ratings
+        const scores = { SERVICE: service, FRIENDLINESS: friendliness, ROOM: room }
+        return {
+          providerId: id,
+          overallRating: overall,
+          overallRatingCount: count,
+          subcategories: Object.entries(scores).map(([category, averageScore]) => ({
+            category,
+            averageScore,
+          })),
+        }
+      }),
+    )
+  }
+
+  const about = path.match(/^\/search\/providers\/([^/]+)\/comments$/)
+  if (about) {
+    if (decodeURIComponent(about[1]) !== profile.id) return new Reply(403)
+    if (ratingsDown()) return new Reply(503, { detail: 'Partner feedback unavailable.' })
+    const start = Number(params.get('cursor') ?? 0)
+    const next = start + COMMENTS_PER_PAGE
+    return new Reply(200, {
+      status: 'OK',
+      items: sampleComments.slice(start, next).map((comment, i) => ({
+        comment,
+        createdAt: hoursAgo(24 * (3 + (start + i) * 11)),
+      })),
+      nextCursor: next < sampleComments.length ? String(next) : null,
+    })
+  }
+
   const one = path.match(/^\/search\/providers\/([^/]+)$/)
   if (one) {
     const id = decodeURIComponent(one[1])
@@ -1566,8 +1582,6 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
         photos: room.photos,
         branchAddress: room.branchAddress,
       })),
-      ratings: ratingsDown() ? null : first.ratings,
-      comments: first.comments,
     }
     return new Reply(200, reply)
   }
@@ -1591,86 +1605,6 @@ const inTab = (b: Booking, tab: BookingTab) =>
 const live = (import.meta.env.VITE_LIVE_API ?? '').split(',').filter(Boolean) as string[]
 const isLive = (path: string) =>
   live.some((start) => path === start || path.startsWith(`${start}/`))
-
-function sampleRatingStatistics(providerId: string): RatingStatisticsReply {
-  const fixture = sessionStorage.getItem('mock-ratings')
-  if (fixture === 'unavailable') {
-    return {
-      status: 'FAILURE',
-      providers: [],
-      error: { errorCode: 'ERR_RATING_SHARD_UNAVAILABLE' },
-    }
-  }
-  if (fixture === 'empty' || sessionStorage.getItem('mock-api-empty') === '1') {
-    return {
-      status: 'SUCCESS',
-      providers: [{ providerId, overallRating: null, overallRatingCount: 0, subcategories: [] }],
-    }
-  }
-  return {
-    status: 'SUCCESS',
-    providers: [
-      {
-        providerId,
-        overallRating: 4.7,
-        overallRatingCount: 42,
-        subcategories: [
-          {
-            category: 'SERVICE',
-            averageScore: 4.8,
-            ratingCount: 40,
-            presetOptions: [
-              {
-                starGroup: '4_5_STARS',
-                optionCode: 'SERVICE_FOOD_DELICIOUS',
-                label: 'The food is delicious',
-                selectionCount: 21,
-                percentage: 60,
-              },
-              {
-                starGroup: '4_5_STARS',
-                optionCode: 'SERVICE_HELPFUL',
-                label: 'The service was helpful',
-                selectionCount: 24,
-                percentage: 69,
-              },
-              {
-                starGroup: '1_2_STARS',
-                optionCode: 'SERVICE_LONG_WAIT',
-                label: 'The wait was too long',
-                selectionCount: 1,
-                percentage: 50,
-              },
-              {
-                starGroup: '1_2_STARS',
-                optionCode: 'SERVICE_UNCLEAR',
-                label: 'The instructions were unclear',
-                selectionCount: 1,
-                percentage: 50,
-              },
-              {
-                starGroup: '3_STARS',
-                optionCode: 'SERVICE_ACCEPTABLE_WAIT',
-                label: 'The wait was acceptable',
-                selectionCount: 2,
-                percentage: 67,
-              },
-              {
-                starGroup: '3_STARS',
-                optionCode: 'SERVICE_BASIC',
-                label: 'The service met basic expectations',
-                selectionCount: 3,
-                percentage: 100,
-              },
-            ],
-          },
-          { category: 'FRIENDLINESS', averageScore: 4.9, ratingCount: 39, presetOptions: [] },
-          { category: 'ROOM', averageScore: 4.6, ratingCount: 41, presetOptions: [] },
-        ],
-      },
-    ],
-  }
-}
 
 function route(method: string, path: string, params: URLSearchParams, body: unknown): Reply {
   // With real sign-in, the account service keeps the session; the app asks for sample data only when signed in.
@@ -1699,9 +1633,6 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   if (method === 'POST' && path === '/auth/sso/exchange') return ssoExchange(body)
   if (method === 'POST' && path === '/auth/sso/register') return ssoRegister(body)
   if (!signedIn) return new Reply(401)
-
-  if (method === 'GET' && path === urls.ratings.sampleStatistics)
-    return new Reply(200, sampleRatingStatistics(profile.id))
 
   if (path.startsWith('/catalogue/')) return withoutEmpty(catalogueRoutes(method, path, body))
 

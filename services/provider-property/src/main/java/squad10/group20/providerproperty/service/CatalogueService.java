@@ -7,6 +7,11 @@ import squad10.group20.providerproperty.dto.Catalogue.*;
 import squad10.group20.providerproperty.dto.PropertyMessages.Market;
 
 public interface CatalogueService {
+    Room savePortalRoom(String country, String owner, String branchId, String roomId, RoomInput input, List<ImageOrder> photos);
+    List<Image> addPortalImages(String country, String owner, String roomId, List<ImageUpload> uploads);
+    boolean verifyDiscount(DiscountEvidence evidence);
+    HistoricalPolicy historicalPolicy(String country, String roomId, java.time.Instant at);
+    RoomPolicy roomPolicy(String country, String roomId, java.time.Instant at);
     ProviderView saveProvider(String country, Provider owner, ProviderInput input);
     String syncProvider(String country, Provider owner);
     List<ArchivedRoom> archivedRooms(String country, String owner);
@@ -26,6 +31,7 @@ public interface CatalogueService {
     Policy savePolicy(String country, String owner, String id, PolicyInput input);
     void savePolicyRooms(String country, String owner, String id, List<String> roomIds);
     Image addImage(String country, String owner, String roomId, ImageUpload upload);
+    List<Image> replacePortalPhotos(String country, String owner, String roomId, List<ImageOrder> photos);
     List<Image> orderImages(String country, String owner, String roomId, List<ImageOrder> images);
     void removeImage(String country, String owner, String roomId, String imageId);
     Media media(String country, String imageId);
