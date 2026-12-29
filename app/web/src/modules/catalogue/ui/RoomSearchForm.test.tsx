@@ -34,7 +34,6 @@ const tenma: SearchResult = {
   roomsFree: 5,
   fromPrice: 9800,
   currency: 'JPY',
-  rating: null,
 }
 
 function open(path = base) {
@@ -50,9 +49,8 @@ function open(path = base) {
       city: 'Osaka',
       countryCode: 'JP',
       rooms: [],
-      ratings: null,
-      comments: [],
     },
+    'GET /search/ratings': [{ providerId: 'prv-tenma', overallRatingCount: 0 }],
   })
   const { router } = renderScreen(
     [
@@ -250,6 +248,29 @@ describe('W-12 results', () => {
     press('Try again')
     expect(await screen.findByText('Kansai Stays')).toBeTruthy()
     expect(nextCalls()).toBe(2)
+  })
+
+  it('keeps the button while the next page loads, and doesn’t call that trying again', async () => {
+    let next: (page: object) => void = () => undefined
+    const { server, router } = open('/')
+    server.answer(SEARCH, ({ query }: { query: Record<string, string> }) =>
+      query.cursor
+        ? new Promise((resolve) => (next = resolve))
+        : { items: [tenma], nextCursor: 'c2', partial: true },
+    )
+    void router.navigate(base)
+    const more = await screen.findByRole('button', { name: 'Show more providers' })
+    fireEvent.click(more)
+    await waitFor(() => expect(more.getAttribute('aria-busy')).toBe('true'))
+    expect(more.isConnected).toBe(true)
+    expect(screen.getByText(/some providers may be missing/)).toBeTruthy()
+    await waitFor(() => expect(server.calls(SEARCH)).toHaveLength(2))
+    next({
+      items: [{ ...tenma, providerId: 'prv-2', providerName: 'Kansai Stays' }],
+      nextCursor: null,
+      partial: false,
+    })
+    expect(await screen.findByText('Kansai Stays')).toBeTruthy()
   })
 
   it('keeps the results when they can’t be refreshed, and says so', async () => {

@@ -45,7 +45,7 @@ public class ProviderAccess implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(this).addPathPatterns("/api/catalogue/**");
+        registry.addInterceptor(this).addPathPatterns("/api/catalogue/**", "/api/cities", "/api/search/rooms", "/api/search/ratings", "/api/search/providers/**", "/api/branches", "/api/branches/**", "/api/rooms/archived");
     }
 
     @Override

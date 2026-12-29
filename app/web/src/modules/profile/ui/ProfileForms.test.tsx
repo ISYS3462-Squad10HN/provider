@@ -126,6 +126,12 @@ describe('W-09 save', () => {
     })
   })
 
+  it('shows the calling code before the country, so a long name never hides it', async () => {
+    await open({ phone: '+50021234' })
+    const [chosen] = screen.getByLabelText<HTMLSelectElement>('Calling code').selectedOptions
+    expect(chosen.text).toMatch(/^\+500 Falkland Islands/)
+  })
+
   it('sends a phone number nobody touched back as it was saved', async () => {
     const server = await open({ phone: '+8109012345678' })
     type(/Company name/, 'Sakura Stay Namba')

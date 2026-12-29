@@ -103,7 +103,7 @@ describe('W-10 paying', () => {
     fireEvent.click(button)
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/1'))
     // The browser is on its way out: the button stays off.
-    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(button)
     expect(server.calls(CHECKOUT)).toHaveLength(1)
   })
@@ -119,7 +119,7 @@ describe('W-10 paying', () => {
     expect(await screen.findByText(message)).toBeTruthy()
     expect(assign).not.toHaveBeenCalled()
     await act(async () => {})
-    expect((button as HTMLButtonElement).disabled).toBe(false)
+    expect(button.hasAttribute('aria-disabled')).toBe(false)
   })
 })
 

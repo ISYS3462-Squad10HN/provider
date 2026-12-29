@@ -20,7 +20,7 @@
     transform var(--dur-instant) var(--ease-out);
 }
 
-.button:active:not(:disabled) {
+.button:active:not(:disabled, [aria-disabled='true']) {
   transform: translateY(1px);
 }
 
@@ -47,11 +47,11 @@
   color: var(--on-brand);
 }
 
-.accent:hover:not(:disabled) {
+.accent:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--brand-hover);
 }
 
-.accent:active:not(:disabled) {
+.accent:active:not(:disabled, [aria-disabled='true']) {
   background: var(--brand-pressed);
 }
 
@@ -61,7 +61,7 @@
   color: var(--card);
 }
 
-.primary:hover:not(:disabled) {
+.primary:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--ink-hover);
 }
 
@@ -71,7 +71,7 @@
   border-color: var(--ink);
 }
 
-.secondary:hover:not(:disabled) {
+.secondary:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--hover-fill);
 }
 
@@ -82,7 +82,7 @@
 }
 
 /* Hover fills red so the step is unmistakable (white on #9B1C2E is 8.6:1). */
-.danger:hover:not(:disabled) {
+.danger:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--error-text);
   color: var(--surface);
 }
@@ -95,7 +95,7 @@
   text-underline-offset: 3px;
 }
 
-.ghost:hover:not(:disabled) {
+.ghost:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--hover-fill);
 }
 
@@ -111,7 +111,7 @@
   text-underline-offset: 3px;
 }
 
-.quiet:hover:not(:disabled) {
+.quiet:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--hover-fill);
 }
 

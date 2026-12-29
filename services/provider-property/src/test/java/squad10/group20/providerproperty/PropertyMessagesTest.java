@@ -118,6 +118,27 @@ class PropertyMessagesTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"EXACT", "FULL_TEXT_V1"})
+    void recognizedModesSurviveEverySearchFailure(String mode) throws Exception {
+        String body = SEARCH.replace("{", "{\"matchMode\":\"" + mode + "\",");
+        when(repository.bindRequest(any(), any(), any())).thenThrow(new DataAccessResourceFailureException("down"));
+        messages.search(request(body, "search.reply", Map.of()));
+        assertFailure(mode, "ERR_SOURCE_UNAVAILABLE");
+        doReturn(false).when(repository).bindRequest(any(), any(), any());
+        messages.search(request(body, "search.reply", Map.of()));
+        assertFailure(mode, "ERR_IDEMPOTENCY_CONFLICT");
+        when(repository.bindRequest(any(), any(), any())).thenReturn(true);
+        messages.search(request("{\"matchMode\":\"" + mode + "\",\"limit\":\"many\"}", "search.reply", Map.of()));
+        assertFailure(mode, "ERR_INVALID_REQUEST");
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.empty());
+        messages.search(request(body, "search.reply", Map.of()));
+        assertFailure(mode, "ERR_INVALID_LOCATION");
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(new Market("JP", "JP-TYO", "Tokyo", "Asia/Tokyo")));
+        messages.search(request(body.replace("\"limit\":10", "\"limit\":10,\"cursor\":\"invalid\""), "search.reply", Map.of()));
+        assertFailure(mode, "ERR_INVALID_CURSOR");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"{\"city\":\"Tokyo\"}", "{\"matchMode\":\"FUZZY\"}", "{\"matchMode\":1}", "[]", "null", "not json"})
     void aFailureNamesNoModeItDoesNotKnow(String value) throws Exception {
         when(repository.bindRequest(any(), any(), any())).thenThrow(new DataAccessResourceFailureException("down"));
@@ -130,6 +151,9 @@ class PropertyMessagesTest {
         assertEquals("FAILURE", reply.path("status").asString());
         assertEquals(code, reply.path("error").path("errorCode").asString());
         assertEquals(mode, reply.path("matchMode").stringValue(null));
+        assertTrue(reply.path("items").isArray() && reply.path("items").isEmpty());
+        assertTrue(reply.path("nextCursor").isNull());
+        assertFalse(reply.path("hasMore").asBoolean());
         clearInvocations(kafka);
     }
 

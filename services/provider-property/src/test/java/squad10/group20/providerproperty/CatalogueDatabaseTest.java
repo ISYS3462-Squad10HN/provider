@@ -251,7 +251,8 @@ class CatalogueDatabaseTest {
             @Override public java.sql.Connection getConnection() throws SQLException { throw new SQLException("down"); }
         };
         var catalogue = new JdbcCatalogueRepository(source, down, source, "https://pp.example");
-        var service = new CatalogueServiceImpl(catalogue, new JdbcPropertyRepository(source, source, source, "https://pp.example"));
+        var service = new CatalogueServiceImpl(catalogue, new JdbcPropertyRepository(source, source, source, "https://pp.example"),
+                org.mockito.Mockito.mock(squad10.group20.providerproperty.service.BookingRoomGuard.class));
         var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service)).setControllerAdvice(new CatalogueErrors()).build();
         for (var request : List.of(get("/api/catalogue/JP/branches"), delete("/api/catalogue/JP/branches/b"), post("/api/catalogue/JP/branches")
                 .contentType("application/json").content("{\"name\":\"B\",\"address\":\"x\",\"cityCode\":\"JP-TYO\"}")))

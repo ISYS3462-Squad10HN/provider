@@ -9,14 +9,23 @@ import {
 import { authService } from '../services/authService'
 
 /** A Google sign-in that can't go on: a failure that may pass (S-02), or the ticket is old, used or missing (null). */
-export function GoogleProblem({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+export function GoogleProblem({
+  error,
+  busy = false,
+  onRetry,
+}: {
+  error: unknown
+  /** Trying again: the page stays until the answer comes. */
+  busy?: boolean
+  onRetry?: () => void
+}) {
   if (error && isTemporary(error)) {
     return (
       <MessagePage
         picture={<ClosedSignPicture size={64} />}
         title="Back in a moment"
         action={
-          <Button variant="primary" onClick={onRetry}>
+          <Button variant="primary" busy={busy} onClick={onRetry}>
             Try again
           </Button>
         }

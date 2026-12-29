@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { HttpError } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import {
@@ -35,7 +35,6 @@ const result = (id: string, name: string): SearchResult => ({
   roomsFree: 5,
   fromPrice: 9800,
   currency: 'JPY',
-  rating: name === 'Tenma House' ? { overall: null, count: 0 } : { overall: 4.6, count: 52 },
 })
 
 const page = (items: SearchResult[], nextCursor: string | null, partial = false): SearchPage => ({
@@ -58,7 +57,16 @@ function renderAt(path: string) {
   )
 }
 
+const noRatings = { overall: null, count: 0, service: null, friendliness: null, room: null }
+const rated = { overall: 4.6, count: 52, service: 4.7, friendliness: 4.8, room: 4.4 }
+let ratings: MockInstance<typeof catalogueService.ratings>
+
 beforeEach(() => {
+  ratings = vi
+    .spyOn(catalogueService, 'ratings')
+    .mockImplementation(async (ids) =>
+      Object.fromEntries(ids.map((id) => [id, id === 'prv-tenma' ? noRatings : rated])),
+    )
   vi.spyOn(catalogueService, 'cities').mockImplementation(async (country) =>
     country === 'JP' ? [{ id: 'ct-osaka', name: 'Osaka' }] : [{ id: 'ct-seoul', name: 'Seoul' }],
   )
@@ -83,19 +91,28 @@ describe('W-12 room search', () => {
       null,
     )
     expect(screen.getByText('You')).toBeTruthy()
-    expect(screen.getByText('No reviews yet')).toBeTruthy()
+    expect(await screen.findByText('No reviews yet')).toBeTruthy()
+    expect(screen.getByText('(52 reviews)')).toBeTruthy()
+    expect(ratings).toHaveBeenCalledWith(['prov-sakura', 'prv-tenma'])
     expect(screen.getByRole('link', { name: 'Tenma House' }).getAttribute('href')).toBe(
       `/room-search/providers/prv-tenma?city=ct-osaka&${stay}&amenity=FREE_WIFI`,
     )
   })
 
-  it('doesn’t say “no reviews” when the rating couldn’t be read', async () => {
+  it('shows the results before their ratings, and doesn’t say “no reviews” when those can’t be read', async () => {
+    let fail: (error: Error) => void = () => undefined
+    ratings.mockImplementation(() => new Promise((_, reject) => (fail = reject)))
     vi.spyOn(catalogueService, 'searchRooms').mockResolvedValue(
-      page([{ ...result('prv-1', 'Kansai Stays'), rating: null }], null),
+      page([result('prv-1', 'Kansai Stays')], null),
     )
     renderAt(`/room-search?city=ct-osaka&${stay}`)
+    expect(await screen.findByText('Kansai Stays')).toBeTruthy()
+    expect(screen.getByText('Loading rating…')).toBeTruthy()
+
+    fail(new HttpError(503, {}))
     expect(await screen.findByText('Rating unavailable')).toBeTruthy()
     expect(screen.queryByText('No reviews yet')).toBeNull()
+    expect(ratings).toHaveBeenCalledTimes(1)
   })
 
   it('loads the next page when the end of the list comes into view', async () => {
@@ -186,12 +203,12 @@ describe('W-13 provider rooms', () => {
         branchAddress: '1-2-3 Tenma, Kita-ku',
       },
     ],
-    ratings: { overall: 4.6, count: 52, service: 4.7, friendliness: 4.8, room: 4.4 },
-    comments: [],
   }
 
   it('shows the rooms free for the stay, the ratings, and links back to the same search', async () => {
     const load = vi.spyOn(catalogueService, 'providerRooms').mockResolvedValue(rooms)
+    const comments = vi.spyOn(catalogueService, 'comments')
+    ratings.mockResolvedValue({ 'prv-tenma': rated })
     renderAt(`/room-search/providers/prv-tenma?city=ct-osaka&${stay}`)
 
     expect(await screen.findByRole('heading', { name: 'Tenma House' })).toBeTruthy()
@@ -204,8 +221,10 @@ describe('W-13 provider rooms', () => {
     // One branch: its address goes in the header, next to the city.
     expect(screen.getByText(/1-2-3 Tenma, Kita-ku, Osaka, Japan/)).toBeTruthy()
     expect(screen.getByText(/For your stay:/)).toBeTruthy()
-    expect(screen.getByText('4.6')).toBeTruthy()
-    expect(screen.getByText('No comments shared yet.')).toBeTruthy()
+    expect(await screen.findByText('4.6')).toBeTruthy()
+    // Comments are only shared with the provider they are about.
+    expect(screen.queryByRole('heading', { name: 'Comments' })).toBeNull()
+    expect(comments).not.toHaveBeenCalled()
     expect(screen.queryByText(/your own listing/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Next photo of Garden double' }))
@@ -216,18 +235,20 @@ describe('W-13 provider rooms', () => {
   })
 
   it('tells no reviews yet from ratings that couldn’t be read', async () => {
-    const none = { overall: null, count: 0, service: null, friendliness: null, room: null }
-    const load = vi.spyOn(catalogueService, 'providerRooms')
-    load.mockResolvedValue({ ...rooms, ratings: none })
+    vi.spyOn(catalogueService, 'providerRooms').mockResolvedValue(rooms)
+    ratings.mockResolvedValue({ 'prv-tenma': noRatings })
     renderAt(`/room-search/providers/prv-tenma?city=ct-osaka&${stay}`)
     expect(await screen.findByText('No reviews yet.')).toBeTruthy()
-    expect(screen.getByText('No comments shared yet.')).toBeTruthy()
     cleanup()
-    load.mockResolvedValue({ ...rooms, ratings: null })
+
+    ratings.mockRejectedValueOnce(new HttpError(503, {}))
     renderAt(`/room-search/providers/prv-tenma?city=ct-osaka&${stay}`)
-    expect(await screen.findByText(/ratings can't be shown right now/)).toBeTruthy()
+    expect(await screen.findByText("The ratings didn't load.")).toBeTruthy()
+    // The rooms don't wait for them.
+    expect(screen.getByText('3 of 4 rooms free for these dates')).toBeTruthy()
     expect(screen.queryByText('No reviews yet.')).toBeNull()
-    expect(screen.queryByText('No comments shared yet.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('No reviews yet.')).toBeTruthy()
   })
 
   it('says when the provider is no longer listed', async () => {
