@@ -32,19 +32,29 @@ The password of all of them is `SEED_PASSWORD` in `.env`.
 | --- | --- |
 | `reception@sakurastay.example` | A hotel with branches in Japan and South Korea, rooms, photos and packages. Account database `shard-0` |
 | `hello@haneulhouse.example` | A homestay in Busan. Account database `shard-1` |
+| `desk@asakusabunks.example` | A hostel with two branches in Tokyo and one in Fukuoka |
+| `stay@northwoods.example` | A resort in Sapporo and Nara |
+| `front@hangangstay.example` | A hotel in Seoul, Incheon, Daegu and Jeju |
 | `welcome@fujihostel.example` | A new provider with nothing added yet |
 | `office@jejuresort.example` | Signed up but not activated, so it can't sign in |
 
-The data is in [`seed/data.mjs`](seed/data.mjs). The script adds it through the gateway, so it follows the same rules as the web app. Running it again adds only what is missing. Google accounts can't be made this way.
+The data is in [`seed/data.mjs`](seed/data.mjs). The script adds it through the gateway, so it follows the same rules as the web app. It takes a minute or two, because it waits when it reaches the gateway's limit on sign-ups. Running it again adds only what is missing.
+
+- **Every main city** of the Customer Portal (six in Japan, five in South Korea) has rooms, with the city codes both teams use. Every property category, room type and amenity is there too.
+- **Some rooms are nearly or fully taken** on days in the next three weeks, counted from the day the script runs. Packages are running, ended, about to end and not started yet.
+- **Provider IDs are new in every installation.** The script prints them, for data on the Customer Portal's side that has to match, such as reviews.
+- **Google accounts** can't be added this way: sign up once with a real one.
+- **Bookings, subscriptions and ratings** follow with their services.
 
 ## Check
 
 ```sh
-node check.mjs              # HTTPS, both shards, session cookie, photos, booking, Kafka
+node check.mjs              # HTTPS, both shards, session cookie, photos, booking, room search and price quotes over Kafka
 node check.mjs --failover   # also stops one web container and booking for a moment
+node check.mjs --messages   # also prints the Kafka messages of the room lookups and price quotes
 ```
 
-Run it after the sample data is in. CI runs the same on every change here or in a service ([`deploy.yml`](../.github/workflows/deploy.yml)).
+Run it after the sample data is in. The sold-out nights in that data end 16 days after it was added; then add it again first. CI runs the same on every change here or in a service ([`deploy.yml`](../.github/workflows/deploy.yml)).
 
 ## Everyday commands
 

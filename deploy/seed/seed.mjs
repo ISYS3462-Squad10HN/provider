@@ -128,8 +128,12 @@ async function account({ email, phone, countryCode, companyName, address, activa
   return token
 }
 
+/** A date as the services write it, some days from today. */
+const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+
 async function category(token, wanted) {
   const { body: profile } = await call('GET', '/api/providers/me', { token })
+  console.log(`  Provider ID ${profile.id}`)
   if (!wanted || profile.category) return
   const { companyName, phone, address } = profile
   await call('PUT', '/api/providers/me', {
@@ -153,21 +157,37 @@ async function addPhotos(token, base, room, files) {
   }
 }
 
-async function catalogue(token, country, { packages, branches }) {
+/** Writes the busy days once: a room that has any coming day filled in is left alone. */
+async function addBusyDays(token, base, room, busy) {
+  const path = `${base}/rooms/${room.roomId}/inventory`
+  const { body: known } = await call('GET', `${path}?from=${inDays(1)}&to=${inDays(90)}`, { token })
+  if (known.length) return
+  const days = busy.flatMap(({ from, nights, left }) =>
+    Array.from({ length: nights }, (_, night) => ({
+      date: inDays(from + night),
+      availableQuantity: left,
+    })),
+  )
+  await call('PUT', path, { token, json: days })
+  added(`busy days for ${room.name}`)
+}
+
+async function catalogue(token, country, { packages = [], branches }) {
   const base = `/api/catalogue/${country}`
   const list = async (path) => (await call('GET', base + path, { token })).body
   const currency = { JP: 'JPY', KR: 'KRW' }[country]
 
   const policies = await list('/policies')
   const policyId = {}
-  for (const { packageName, discountPercentage, ended = false } of packages) {
+  for (const sample of packages) {
+    const { packageName, discountPercentage, ended = false, startsInDays, endsInDays } = sample
     let policy = policies.find((p) => p.packageName === packageName)
     const input = {
       packageName,
       description: null,
       discountPercentage,
-      startsOn: null,
-      endsOn: null,
+      startsOn: startsInDays === undefined ? null : inDays(startsInDays),
+      endsOn: endsInDays === undefined ? null : inDays(endsInDays),
     }
     if (!policy) {
       policy = (await call('POST', `${base}/policies`, { token, json: { ...input, active: true } }))
@@ -195,7 +215,14 @@ async function catalogue(token, country, { packages, branches }) {
       if (archived.some((r) => r.name === sample.name && r.branchId === branch.branchId)) continue
       let room = existingRooms.find((r) => r.name === sample.name)
       if (!room) {
-        const { package: packageName, shared = false, photos: _, archived: __, ...fields } = sample
+        const {
+          package: packageName,
+          shared = false,
+          photos: _,
+          busy: __,
+          archived: ___,
+          ...fields
+        } = sample
         room = (
           await call('POST', `${base}/branches/${branch.branchId}/rooms`, {
             token,
@@ -211,6 +238,7 @@ async function catalogue(token, country, { packages, branches }) {
       }
       // From the first missing one on: an earlier run may have stopped halfway.
       await addPhotos(token, base, room, (sample.photos ?? []).slice(room.images.length))
+      if (sample.busy) await addBusyDays(token, base, room, sample.busy)
       if (sample.archived) await call('DELETE', `${base}/rooms/${room.roomId}`, { token })
     }
   }
