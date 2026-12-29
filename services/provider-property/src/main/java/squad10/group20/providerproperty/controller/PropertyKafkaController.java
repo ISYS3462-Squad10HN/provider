@@ -2,6 +2,7 @@ package squad10.group20.providerproperty.controller;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -11,6 +12,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import squad10.group20.providerproperty.dto.PropertyMessages.*;
 import squad10.group20.providerproperty.dto.PropertyMessages.Error;
@@ -71,14 +73,37 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.rooms-request}")
     public void rooms(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, roomsReply);
-        if (!service.bindRequest("rooms", headers.idempotencyKey(), record.value())) {
-            throw new IllegalArgumentException("Request key was reused");
+        var body = json.readTree(record.value());
+        String providerId = body == null ? null : body.path("providerId").stringValue(null);
+        if (providerId == null || providerId.isBlank() || providerId.length() > 64) {
+            throw new IllegalArgumentException("Invalid provider ID");
         }
-        RoomsRequest request = json.readValue(record.value(), RoomsRequest.class);
-        if (request == null || request.providerId() == null || request.providerId().isBlank()) {
-            throw new IllegalArgumentException("Missing provider ID");
+        String city = body.path("cityCode").stringValue(null);
+        boolean invalidCity = body.hasNonNull("cityCode") && (city == null || !city.matches("[A-Z]{2}-[A-Z]{3}"));
+        if (invalidCity || (body.hasNonNull("roomId") && !body.path("roomId").isString())
+                || (body.hasNonNull("roomQuantity") && !body.path("roomQuantity").isIntegralNumber())) {
+            send(record, headers, roomsFailure(providerId, invalidCity ? null : city,
+                    "ERR_INVALID_REQUEST", "Invalid room request."));
+            return;
         }
-        send(record, headers, service.rooms(request));
+        RoomsReply reply;
+        try {
+            RoomsRequest request = json.treeToValue(body, RoomsRequest.class);
+            if (service.bindRequest("rooms", headers.idempotencyKey(), record.value())) {
+                reply = service.rooms(request);
+            } else {
+                reply = roomsFailure(providerId, city, "ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.");
+            }
+        } catch (JacksonException exception) {
+            reply = roomsFailure(providerId, city, "ERR_INVALID_REQUEST", "Invalid room request.");
+        } catch (DataAccessException exception) {
+            reply = roomsFailure(providerId, city, "ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
+        }
+        send(record, headers, reply);
+    }
+
+    private static RoomsReply roomsFailure(String providerId, String city, String code, String message) {
+        return new RoomsReply("FAILURE", providerId, null, null, List.of(), new Error(code, message), city);
     }
 
     private RequestHeaders headers(ConsumerRecord<String, String> record, String expectedReply) {

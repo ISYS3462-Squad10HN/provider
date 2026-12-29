@@ -15,9 +15,12 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import squad10.group20.providerproperty.config.ProviderAccess.Provider;
 import squad10.group20.providerproperty.dto.Catalogue.*;
+import squad10.group20.providerproperty.dto.PropertyMessages.RoomsRequest;
 import squad10.group20.providerproperty.repository.JdbcCatalogueRepository;
 import squad10.group20.providerproperty.repository.JdbcPropertyRepository;
 import squad10.group20.providerproperty.service.CatalogueException;
+import squad10.group20.providerproperty.service.PropertyServiceImpl;
+import squad10.group20.providerproperty.service.UsdPrices;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -98,6 +101,47 @@ class CataloguePostgresTest {
         var branch = catalogue.saveBranch("JP", newProvider.id(), null, new BranchInput("Tokyo", "Street", "JP-TYO"));
         assertNotNull(branch.branchId());
         catalogue.syncProvider("KR", newProvider);
+    }
+
+    @Test void roomRepliesPreservePublicIdsAndFilterTheMarketBeforeReadingAvailability() {
+        var provider = new Provider("scoped-owner", "Scoped Hotel", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+        catalogue.syncProvider("JP", provider);
+        db.update("INSERT INTO market VALUES ('JP','JP-TYO','Tokyo','Asia/Tokyo') ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO market VALUES ('JP','JP-OSA','Osaka','Asia/Tokyo') ON CONFLICT DO NOTHING");
+        var tokyo = catalogue.saveBranch("JP", provider.id(), null, new BranchInput("Tokyo", "Tokyo address", "JP-TYO"));
+        var osaka = catalogue.saveBranch("JP", provider.id(), null, new BranchInput("Osaka", "Osaka address", "JP-OSA"));
+        var tokyoRoom = catalogue.saveRoom("JP", provider.id(), tokyo.branchId(), null, input(null, 3));
+        catalogue.saveRoom("JP", provider.id(), osaka.branchId(), null, input(null, 2));
+        var image = catalogue.addImage("JP", provider.id(), tokyoRoom.roomId(),
+                new ImageUpload(new byte[] {1, 2}, "image/png", null));
+        var service = new PropertyServiceImpl(property, new UsdPrices(new BigDecimal("150"), new BigDecimal("1350")));
+
+        var undated = service.rooms(new RoomsRequest(provider.id(), null, null, null, null, "JP-TYO"));
+        assertEquals("SUCCESS", undated.status(), () -> String.valueOf(undated.error()));
+        assertEquals(provider.id(), undated.providerId());
+        assertEquals("JP-TYO", undated.cityCode());
+        assertEquals(1, undated.rooms().size());
+        var listing = undated.rooms().getFirst();
+        assertEquals(tokyoRoom.roomId(), listing.roomId());
+        assertEquals(tokyo.branchId(), listing.branchId());
+        assertEquals("Tokyo address", listing.branchAddress());
+        assertEquals(3, listing.availableQuantity());
+        assertEquals(0, new BigDecimal("80.00").compareTo(listing.pricePerNight()));
+        assertEquals(List.of(image.url()), listing.images());
+
+        var wrongMarket = service.rooms(new RoomsRequest(provider.id(), tokyoRoom.roomId(), null, null, null, "JP-OSA"));
+        assertEquals("NOT_FOUND", wrongMarket.status());
+        assertEquals("JP-OSA", wrongMarket.cityCode());
+        assertTrue(wrongMarket.rooms().isEmpty());
+
+        var start = LocalDate.now(ZoneId.of("Asia/Tokyo")).plusDays(1);
+        catalogue.saveInventory("JP", provider.id(), tokyoRoom.roomId(), List.of(new InventoryDay(start.plusDays(1), 0)));
+        var soldOut = service.rooms(new RoomsRequest(provider.id(), tokyoRoom.roomId(), start, start.plusDays(2), null, "JP-TYO"));
+        assertEquals("SUCCESS", soldOut.status());
+        assertEquals(0, soldOut.rooms().getFirst().availableQuantity());
+        catalogue.archiveRoom("JP", provider.id(), tokyoRoom.roomId());
+        assertEquals("NOT_FOUND",
+                service.rooms(new RoomsRequest(provider.id(), tokyoRoom.roomId(), null, null, null, "JP-TYO")).status());
     }
 
     @Test void catalogueLifecycleAndOwnership() {

@@ -85,9 +85,11 @@ Browser requests from a separate frontend origin must include credentials (for e
 
 ## Sharding and routing
 
-`countryCode` (country of residence) is the shard key. Placement is explicit: JP uses `shard-0`, KR uses `shard-1`, and other supported countries use `shard-0`. The route directory stores the selected shard for later lookups. Country changes move the account record and are subject to a two-month cooldown. Changing shard topology requires an explicit migration.
+`countryCode` (country of residence) is the shard key. Placement is explicit: JP uses `shard-0`, KR uses `shard-1`, and other supported countries use `shard-0`. A country change within one shard updates the record in place. A move copies the complete record, including any logo, before committing the account and login routes together in the directory. The provider ID stays the same. Country changes have a two-month cooldown, and repeating a request for the current country leaves the cooldown unchanged.
 
-The directory database enforces unique email, phone, and provider-subject identifiers. Redis caches hashed email/phone lookup keys; cache misses query the directory and then only the selected account shard. A route is never treated as authentication. Login circuit breakers protect both directory and shard database calls.
+If a move stops before the directory commits, the source is still authoritative. A retry overwrites any unfinished destination copy. After the directory commits, the old row can be deleted. If deletion fails, the directory retains the cleanup marker so a profile read or repeat country request can retry it. Cleanup locks the route and checks that the old shard is still retired before deleting.
+
+The directory enforces unique email, phone, and provider-subject identifiers. Email and phone sign-in resolve the committed directory route before querying a shard. Redis uses hashed identifier keys and its cached routes are corrected when they differ from the directory. Login circuit breakers protect both directory and shard database calls.
 
 The country-of-residence key is required during account onboarding and groups related account records without relying on mutable login identifiers. The default login breaker opens after three destination failures for ten seconds, then lets one request probe recovery.
 

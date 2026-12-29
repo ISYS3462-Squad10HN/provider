@@ -31,7 +31,6 @@ import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoIdentity;
-import squad10.group20.account.model.ProviderLogo;
 import squad10.group20.account.service.AccountConflictException;
 import squad10.group20.account.service.ShardResolver;
 
@@ -85,15 +84,11 @@ class JdbcAccountRepositoryTest {
 		when(databases.directory()).thenReturn(directory);
 		when(databases.shard("shard-1")).thenReturn(source);
 		when(databases.shard("shard-0")).thenReturn(target);
-		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", null)))
+		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", null, null)))
 				.when(directory).query(
 						anyString(), ArgumentMatchers.<RowMapper<MigrationRoute>>any(), any(Object[].class));
-		doReturn(List.of(account)).when(source).query(
-				anyString(), ArgumentMatchers.<RowMapper<AccountRecord>>any(), any(Object[].class));
-		doReturn(List.of()).when(source).query(
-				ArgumentMatchers.contains("SELECT logo_content"),
-				ArgumentMatchers.<RowMapper<ProviderLogo>>any(),
-				any(Object[].class));
+		doReturn(List.of(new AccountSnapshot(account, null, null, null))).when(source).query(
+				anyString(), ArgumentMatchers.<RowMapper<AccountSnapshot>>any(), any(Object[].class));
 		doAnswer(invocation -> {
 			TransactionCallback<?> callback = invocation.getArgument(0);
 			return callback.doInTransaction(null);
@@ -127,7 +122,7 @@ class JdbcAccountRepositoryTest {
 		java.time.Instant changedAt = java.time.Instant.now().minus(java.time.Duration.ofDays(30));
 
 		when(databases.directory()).thenReturn(directory);
-		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", changedAt)))
+		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", changedAt, null)))
 				.when(directory).query(
 						anyString(), ArgumentMatchers.<RowMapper<MigrationRoute>>any(), any(Object[].class));
 		doAnswer(invocation -> {

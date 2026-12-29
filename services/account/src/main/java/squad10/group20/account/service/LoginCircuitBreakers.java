@@ -50,6 +50,10 @@ public class LoginCircuitBreakers {
 			}
 			breaker.succeed();
 			throw exception;
+		} catch (Error error) {
+			// Without this a check that ends in an Error would never be followed by another one.
+			breaker.fail(clock.instant(), failureThreshold, openDuration);
+			throw error;
 		}
 	}
 

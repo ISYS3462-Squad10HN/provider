@@ -71,7 +71,7 @@ EXACT applies filters to one room before grouping and paging. Omitted mode retai
 
 ### Request and reply examples
 
-Publish JSON to the request topics with UTF-8 headers `correlationId` (UUID), `idempotencyKey` (16–128 characters), `replyTo` (the matching reply topic), and `sentAt` (ISO instant). Optional `traceparent` is copied to the reply. Invalid headers and invalid room requests are sent through the configured retry/dead-letter handling.
+CP publishes requests and PP publishes responses using the [shared AsyncAPI contract](https://github.com/ISYS3462-Squad10HN/api-contract/blob/main/API%20contracts/customer-provider.asyncapi.yaml). Publish JSON with UTF-8 headers `correlationId` (UUID), `idempotencyKey` (16–128 characters), `replyTo` (the matching reply topic), and `sentAt` (ISO instant). Optional `traceparent` is copied to the reply. Replies use the request key and correlation ID. Requests with invalid headers, unreadable JSON, or no usable provider ID use the configured retry and dead-letter handling, as do reply publication failures.
 
 Search request:
 
@@ -86,12 +86,14 @@ Search replies contain `status`, `items`, `nextCursor`, `hasMore`, optional `mat
 Rooms request:
 
 ```json
-{"providerId":"...","roomId":"...","checkInDate":"2026-12-24","checkOutDate":"2026-12-26","roomQuantity":1}
+{"providerId":"provider-1","roomId":"room-1","checkInDate":"2026-12-24","checkOutDate":"2026-12-26","roomQuantity":1}
 ```
 
-Only `providerId` is required. Rooms replies contain `status`, provider details and `rooms` with branch address, availability, USD nightly price, amenities, image URLs and nullable discount policy. Failures include `error.errorCode` and `error.message`.
+Only `providerId` is required. Supply both stay dates or neither. Undated requests use listed quantity. Dated requests use the lowest available quantity across the nights of the stay, excluding checkout. Replies carry public provider and room fields, including the original room and branch IDs, ordered image URLs, a public branch address when available, and a nullable discount policy.
 
-The room request contract currently has no branch or market selector. Booking must verify the selected provider and room against the returned branch and obtain an authoritative quote. This service does not implement booking creation, payment, PMS routing or inventory reservation.
+The baseline schema supports requests without a city. For the proposed [market-scoped lookup](https://github.com/ISYS3462-Squad10HN/api-contract/issues/22), PP also accepts `"cityCode":"JP-TYO"`, filters by that market before returning any room, and echoes the city on scoped replies. A room in another city yields a scoped `NOT_FOUND`. A scoped individual-room request without `roomQuantity` can return zero availability. When a minimum quantity is requested, a known listing with insufficient inventory yields an empty successful reply. Booking still verifies the selected branch and issues the authoritative quote.
+
+For requests with a valid provider ID and reply headers, malformed fields return `ERR_INVALID_REQUEST`, a reused key with different bytes returns `ERR_IDEMPOTENCY_CONFLICT`, and temporary storage failures return `ERR_SOURCE_UNAVAILABLE`. A retry can reuse the same correlation ID, idempotency key, and request bytes. The requester can accept one matching reply.
 
 ## Verification
 
