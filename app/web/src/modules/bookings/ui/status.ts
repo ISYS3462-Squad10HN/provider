@@ -45,6 +45,13 @@ export function statusSummary(b: Booking): StatusSummary {
     }
   }
   if (b.status === 'CONFIRMED') {
+    // The booking stands. Only the payout went wrong, and the service gets no reason for that.
+    if (b.paymentStatus === 'FAILED')
+      return {
+        tone: 'problem',
+        title: `Confirmed${on}`,
+        detail: `Paying you ${money} failed. The booking still stands.`,
+      }
     return {
       tone: 'done',
       title: `Confirmed${on}`,

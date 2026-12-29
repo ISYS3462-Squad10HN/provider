@@ -196,6 +196,19 @@ describe('booking rules', () => {
     expect(statusSummary(at(failed)).detail).toBe(detail)
   })
 
+  it('says when paying the provider failed, not that it is still pending', () => {
+    const confirmed = { status: 'CONFIRMED', decidedAt: '2026-12-21T03:00:00Z' } as const
+    expect(statusSummary(at({ ...confirmed, paymentStatus: 'FAILED' }))).toEqual({
+      tone: 'problem',
+      title: 'Confirmed 21 Dec 2026',
+      detail: 'Paying you ¥64,800 failed. The booking still stands.',
+    })
+    expect(statusSummary(at({ ...confirmed, paymentStatus: 'HELD' }))).toMatchObject({
+      tone: 'done',
+      detail: 'Payment release is pending.',
+    })
+  })
+
   it('doesn’t call a refund done while it is on its way', () => {
     const { tone, detail } = statusSummary(
       at({ status: 'CANCELLED', cancelledBy: 'PROVIDER', paymentStatus: 'REFUND_PENDING' }),
