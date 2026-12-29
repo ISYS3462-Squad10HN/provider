@@ -60,7 +60,13 @@ public class PropertyKafkaController {
                     new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
             return;
         }
-        send(record, headers, service.search(request));
+        SearchReply reply;
+        try {
+            reply = service.search(request);
+        } catch (DataAccessException down) {
+            reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE);
+        }
+        send(record, headers, reply);
     }
 
     @KafkaListener(topics = "${property.kafka.rooms-request}")

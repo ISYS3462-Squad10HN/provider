@@ -31,6 +31,7 @@ public interface CatalogueService {
     Policy savePolicy(String country, String owner, String id, PolicyInput input);
     void savePolicyRooms(String country, String owner, String id, List<String> roomIds);
     Image addImage(String country, String owner, String roomId, ImageUpload upload);
+    List<Image> replacePortalPhotos(String country, String owner, String roomId, List<ImageOrder> photos);
     List<Image> orderImages(String country, String owner, String roomId, List<ImageOrder> images);
     void removeImage(String country, String owner, String roomId, String imageId);
     Media media(String country, String imageId);

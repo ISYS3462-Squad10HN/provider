@@ -102,13 +102,9 @@ public class CatalogueServiceImpl implements CatalogueService {
 
     public void archiveBranch(String country, String owner, String id) {
         country(country);
-        var rooms = catalogue.rooms(country, owner, id).stream().map(Room::roomId).toList();
-        booking.close(owner, rooms);
         catalogue.withOwnerLock(country, owner, () -> {
-            var liveRooms = catalogue.rooms(country, owner, id).stream().map(Room::roomId).collect(java.util.stream.Collectors.toSet());
-            if (!liveRooms.equals(java.util.Set.copyOf(rooms)))
-                throw new CatalogueException(CatalogueException.Kind.CONFLICT,"Branch rooms changed. Retry the archive.");
-            catalogue.archiveBranch(country, owner, id);
+            var rooms = catalogue.rooms(country, owner, id).stream().map(Room::roomId).toList();
+            archiveWithBookingGuard(owner, rooms, () -> catalogue.archiveBranch(country, owner, id));
             return null;
         });
     }
@@ -158,9 +154,25 @@ public class CatalogueServiceImpl implements CatalogueService {
 
     public void archiveRoom(String country, String owner, String id) {
         country(country);
-        catalogue.room(country, owner, id);
-        booking.close(owner, List.of(id));
-        catalogue.archiveRoom(country, owner, id);
+        catalogue.withOwnerLock(country, owner, () -> {
+            catalogue.room(country, owner, id);
+            archiveWithBookingGuard(owner, List.of(id), () -> catalogue.archiveRoom(country, owner, id));
+            return null;
+        });
+    }
+
+    private void archiveWithBookingGuard(String owner, List<String> rooms, Runnable archive) {
+        booking.close(owner, rooms);
+        try {
+            archive.run();
+        } catch (RuntimeException failure) {
+            try {
+                booking.reopen(owner, rooms);
+            } catch (RuntimeException recoveryFailure) {
+                failure.addSuppressed(recoveryFailure);
+            }
+            throw failure;
+        }
     }
 
     public List<Policy> policies(String country, String owner) {
@@ -241,12 +253,21 @@ public class CatalogueServiceImpl implements CatalogueService {
         return catalogue.withOwnerLock(country, owner, () -> {
             var saved = saveRoom(country, owner, branchId, roomId, input);
             if (photos == null) return saved;
-            var keep = photos.stream().map(ImageOrder::imageId).collect(java.util.stream.Collectors.toSet());
-            for (var existing : saved.images())
-                if (!keep.contains(existing.imageId())) removeImage(country, owner, roomId, existing.imageId());
-            orderImages(country, owner, roomId, photos);
+            replacePhotos(country, owner, roomId, saved.images(), photos);
             return room(country, owner, roomId);
         });
+    }
+
+    public List<Image> replacePortalPhotos(String country, String owner, String roomId, List<ImageOrder> photos) {
+        return catalogue.withOwnerLock(country, owner,
+                () -> replacePhotos(country, owner, roomId, room(country, owner, roomId).images(), photos));
+    }
+
+    private List<Image> replacePhotos(String country, String owner, String roomId, List<Image> existing, List<ImageOrder> photos) {
+        var keep = photos.stream().map(ImageOrder::imageId).collect(java.util.stream.Collectors.toSet());
+        for (var image : existing)
+            if (!keep.contains(image.imageId())) removeImage(country, owner, roomId, image.imageId());
+        return orderImages(country, owner, roomId, photos);
     }
 
     public List<Image> addPortalImages(String country, String owner, String roomId, List<ImageUpload> uploads) {

@@ -39,7 +39,7 @@ function GoogleMark() {
   )
 }
 
-type Errors = Partial<Record<'identifier' | 'password', string>>
+type Errors = Partial<Record<'identifier' | 'dialCountry' | 'password', string>>
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^\+[1-9]\d{6,14}$/
@@ -84,7 +84,10 @@ export function SignInForm() {
         ? toE164(dialCode, trimmed)
         : trimmed
     const found = check(normalized, password)
-    if (localPhone && !dialCode) found.identifier = 'Choose a country calling code.'
+    if (localPhone && !dialCode) {
+      delete found.identifier
+      found.dialCountry = 'Choose a country calling code.'
+    }
     setErrors(found)
     if (Object.keys(found).length) {
       setAttempts((n) => n + 1)
@@ -121,6 +124,7 @@ export function SignInForm() {
           <SelectField
             label="Country calling code"
             value={dialCountry}
+            error={errors.dialCountry}
             onChange={(e) => setDialCountry(e.target.value)}
           >
             <option value="">Choose your country</option>

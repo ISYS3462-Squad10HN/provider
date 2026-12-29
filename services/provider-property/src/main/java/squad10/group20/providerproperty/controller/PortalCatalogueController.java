@@ -37,6 +37,7 @@ public class PortalCatalogueController {
             String discountPackageId, String discountPackageName, boolean onPartnerSites,
             List<Photo> photos, String coverPhotoUrl) {}
     record Page(List<RoomView> items, String nextCursor) {}
+    record PhotoOrder(List<PhotoEdit> photos) {}
     record PhotoEdit(String id, String description) {}
     record RoomForm(String name, String description, String type, Integer count, Integer maxGuests,
             BigDecimal nightlyPrice, List<String> amenities, String discountPackageId, Boolean onPartnerSites,
@@ -202,6 +203,19 @@ public class PortalCatalogueController {
         var branch = locate(owner.id(), id);
         ownedRoom(branch, owner, roomId);
         service.archiveRoom(branch.country(), owner.id(), roomId);
+    }
+
+    @PutMapping("/branches/{id}/rooms/{roomId}/photos")
+    public List<Photo> orderPhotos(@RequestAttribute("catalogueProvider") Provider owner, @PathVariable String id,
+            @PathVariable String roomId, @RequestBody PhotoOrder form) {
+        var branch = locate(owner.id(), id);
+        ownedRoom(branch, owner, roomId);
+        if (form.photos() == null || form.photos().stream().anyMatch(java.util.Objects::isNull))
+            throw new CatalogueException(CatalogueException.Kind.INVALID, "Invalid photo order.");
+        var order = form.photos().stream().map(photo -> new ImageOrder(photo.id(), photo.description())).toList();
+        order.forEach(this::validate);
+        return service.replacePortalPhotos(branch.country(), owner.id(), roomId, order).stream()
+                .map(image -> new Photo(image.imageId(), image.url(), image.caption(), image.imageId())).toList();
     }
 
     @PostMapping("/branches/{id}/rooms/{roomId}/photos")

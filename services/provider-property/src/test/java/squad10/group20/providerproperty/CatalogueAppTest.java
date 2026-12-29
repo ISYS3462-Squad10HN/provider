@@ -45,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CatalogueAppTest {
     private static final String RUN = UUID.randomUUID().toString().replace("-", "");
     private static final java.util.Set<String> PENDING_ROOMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Set<String> REOPENED_ROOMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final HttpServer DEPENDENCIES = dependencies();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -113,6 +114,17 @@ class CatalogueAppTest {
                 exchange.sendResponseHeaders(status, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
+            });
+            server.createContext("/internal/room-archive/reopen", exchange -> {
+                try (exchange) {
+                    if (!"property-test-booking-key".equals(exchange.getRequestHeaders().getFirst("X-Internal-Key"))) {
+                        exchange.sendResponseHeaders(403, -1);
+                        return;
+                    }
+                    var roomIds = JSON.readTree(exchange.getRequestBody().readAllBytes()).path("roomIds");
+                    roomIds.forEach(id -> REOPENED_ROOMS.add(id.asString()));
+                    exchange.sendResponseHeaders(204, -1);
+                }
             });
             server.createContext("/internal/room-archive", exchange -> {
                 try (exchange) {
@@ -346,6 +358,18 @@ class CatalogueAppTest {
 
     // ---- Doing it twice
 
+    @Test void failedArchiveReopensBooking() throws Exception {
+        admin().execute("ALTER TABLE app_jp_" + RUN + ".property_room_archive ADD CONSTRAINT test_archive_failure CHECK (room_id <> '"
+                + room + "')");
+        try {
+            assertTrue(send("owner", "DELETE", "/rooms/" + room, null).status() >= 400);
+            assertTrue(REOPENED_ROOMS.remove(room));
+            assertEquals(200, send("owner", "GET", "/rooms/" + room, null).status());
+        } finally {
+            admin().execute("ALTER TABLE app_jp_" + RUN + ".property_room_archive DROP CONSTRAINT test_archive_failure");
+        }
+    }
+
     @Test void pendingBookingBlocksArchive() throws Exception {
         PENDING_ROOMS.add(room);
         try {
@@ -391,6 +415,26 @@ class CatalogueAppTest {
         bytes.write(picture());
         bytes.write("\r\n--b--\r\n".getBytes(StandardCharsets.UTF_8));
         assertEquals(400, send("owner", "POST", "/api/catalogue/JP/rooms/" + room + "/images", "multipart/form-data; boundary=b", bytes.toByteArray()).status());
+    }
+
+    @Test void portalUploadCanSavePhotoMetadata() throws Exception {
+        String path = "/api/branches/" + branch + "/rooms/" + room + "/photos";
+        var multipart = new ByteArrayOutputStream();
+        multipart.write(("--b\r\nContent-Disposition: form-data; name=\"photos\"; filename=\"room.png\"\r\n"
+                + "Content-Type: image/png\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        multipart.write(picture());
+        multipart.write("\r\n--b--\r\n".getBytes(StandardCharsets.UTF_8));
+        var upload = send("owner", "POST", path, "multipart/form-data; boundary=b", multipart.toByteArray());
+        assertEquals(200, upload.status());
+        String id = upload.body().path(0).path("id").asString();
+        assertFalse(id.isBlank());
+
+        byte[] order = ("{\"photos\":[{\"id\":\"" + id + "\",\"description\":\"Window view\"}]}")
+                .getBytes(StandardCharsets.UTF_8);
+        var saved = send("owner", "PUT", path, "application/json", order);
+        assertEquals(200, saved.status());
+        assertEquals(id, saved.body().path(0).path("id").asString());
+        assertEquals("Window view", saved.body().path(0).path("description").asString());
     }
 
     @Test void photosKeepTheirOrderAndCaptions() throws Exception {

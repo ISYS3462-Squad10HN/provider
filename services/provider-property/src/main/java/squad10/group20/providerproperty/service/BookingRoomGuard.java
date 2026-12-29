@@ -24,9 +24,17 @@ public class BookingRoomGuard {
     }
 
     public void close(String owner, List<String> rooms) {
+        change(owner, rooms, "/internal/room-archive");
+    }
+
+    public void reopen(String owner, List<String> rooms) {
+        change(owner, rooms, "/internal/room-archive/reopen");
+    }
+
+    private void change(String owner, List<String> rooms, String path) {
         if (rooms.isEmpty()) return;
         try {
-            client.post().uri("/internal/room-archive").header("X-Internal-Key",key)
+            client.post().uri(path).header("X-Internal-Key",key)
                     .body(Map.of("providerId",owner,"roomIds",rooms)).retrieve().toBodilessEntity();
         } catch (RestClientResponseException error) {
             if (error.getStatusCode().value() == 409)

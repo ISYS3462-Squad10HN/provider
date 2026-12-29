@@ -49,7 +49,8 @@ public class PropertyServiceImpl implements PropertyService {
             var fullTextListings = "FULL_TEXT_V1".equals(mode)
                     ? repository.listings(r.country(), r.cityCode(), null, null, r.checkInDate(), r.checkOutDate())
                     : null;
-            var full = fullTextListings == null ? null : FullTextQuery.parse(r.q(), fullTextListings);
+            var full = fullTextListings == null ? null : FullTextQuery.parse(r.q(), fullTextListings.stream()
+                    .filter(listing -> eligible(listing, r) && explicitFilters(listing, r)).toList());
             String scope = scope(r,full);
             String after = null;
             if (r.cursor() != null) {

@@ -12,13 +12,13 @@ record FullTextQuery(List<String> phrases, boolean punctuationOnly) {
             "single bed","twin","single twin bed","twin","twin","twin");
 
     static FullTextQuery parse(String raw, List<Listing> listings) {
-        List<String> words = words(raw == null ? "" : raw);
+        List<String> words = canonicalWords(raw == null ? "" : raw);
         var names = new HashSet<String>();
         for (var room : listings) {
             addPhrase(names,room.providerName());
             addPhrase(names,room.roomName());
         }
-        return new FullTextQuery(List.copyOf(phrases(words,names)),raw!=null && !raw.matches("(?U)\\s*") && words.isEmpty());
+        return new FullTextQuery(List.copyOf(phrases(words,names)),raw!=null && !raw.matches("(?U)[\\s\\x{FEFF}]*") && words.isEmpty());
     }
 
     private static List<String> words(String text) {
@@ -26,8 +26,21 @@ record FullTextQuery(List<String> phrases, boolean punctuationOnly) {
                         .replace("wi‑fi","wi-fi")).results().map(match -> match.group()).toList();
     }
 
+    private static List<String> canonicalWords(String text) {
+        var tokens = words(text);
+        var canonical = new ArrayList<String>();
+        for (int start = 0; start < tokens.size();) {
+            int end = tokens.size();
+            while (end > start + 1 && !DICTIONARY.containsKey(String.join(" ", tokens.subList(start, end)))) end--;
+            String phrase = String.join(" ", tokens.subList(start, end));
+            canonical.add(DICTIONARY.getOrDefault(phrase, phrase));
+            start = end;
+        }
+        return canonical;
+    }
+
     private static void addPhrase(Set<String> names, String value) {
-        var tokens = words(value);
+        var tokens = canonicalWords(value);
         if (!tokens.isEmpty()) names.add(String.join(" ",tokens));
     }
 
@@ -58,7 +71,8 @@ record FullTextQuery(List<String> phrases, boolean punctuationOnly) {
     }
 
     private static void addName(Set<String> facts, String name) {
-        var words = words(name);
+        var words = canonicalWords(name);
+        facts.addAll(words(name));
         facts.addAll(words);
         facts.addAll(phrases(words,Set.of()));
         if (!words.isEmpty()) facts.add(String.join(" ",words));
