@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { MultiSelect } from '@/headless/MultiSelect'
 import { countries, countryName, type CountryCode } from '@/shared/config/countries'
 import { formatDate, formatMoney } from '@/shared/format'
+import { loadFailed } from '@/shared/http/loadError'
 import {
   Alert,
   Button,
+  LoadError,
   SelectField,
   SidePanelActions,
   TextField,
@@ -180,18 +182,9 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
         required
       />
 
-      {choices.isLoadingError ? (
-        <Alert
-          tone="error"
-          action={
-            <Button variant="secondary" size="small" onClick={() => void choices.refetch()}>
-              Try again
-            </Button>
-          }
-        >
-          Couldn’t load your rooms.
-        </Alert>
-      ) : choices.isPending ? (
+      {!choices.data && loadFailed(choices) ? (
+        <LoadError query={choices}>Couldn’t load your rooms.</LoadError>
+      ) : !choices.data ? (
         <LoadingText>Loading your rooms…</LoadingText>
       ) : rooms.length === 0 ? (
         <p className={styles.muted}>

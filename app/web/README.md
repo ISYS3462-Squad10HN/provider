@@ -159,7 +159,8 @@ Each is a hook with the behaviour plus a default component with our look; screen
 - **Fields**: `TextField` (counter, prefix / suffix such as ¥ or %), `TextAreaField`, `SelectField`, `SearchField`
   (with its own clear button).
 - **Page parts**: `PageHeader`, `Breadcrumbs`, `Tabs`, `FactList`, `RoomThumb`, `EmptyState`, `PageMessage`
-  (full-page message), `MessagePage` (the same outside the signed-in layout), `SidePanel` (+ `SidePanelActions`), `LoadingText`, `Alert`, `NoticeCard`, `InlineNote`,
+  (full-page message), `MessagePage` (the same outside the signed-in layout), `SidePanel` (+ `SidePanelActions`), `LoadingText`, `LoadError` (a page that
+  couldn't load, with Try again; show it for as long as `loadFailed(query)` says, so the button keeps the focus), `Alert`, `NoticeCard`, `InlineNote`,
   `Card`.
 - **Value box**: `ValueBox`, a value shown in the shape of a field but not typed into (password dots, a Google
   account's email), with an optional action inside.

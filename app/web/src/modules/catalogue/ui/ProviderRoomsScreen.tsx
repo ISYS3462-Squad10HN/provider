@@ -4,21 +4,22 @@ import { countryName } from '@/shared/config/countries'
 import { formatDate, formatMoney, plural } from '@/shared/format'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { useLoadError } from '@/shared/http/loadError'
 import {
-  Alert,
   BedIcon,
   BedPicture,
   BuildingIcon,
   DoorIcon,
+  LoadError,
   PinIcon,
   Breadcrumbs,
-  Button,
   ClosedSignPicture,
   EmptyState,
   LoadingText,
   PageHeader,
   PageLink,
   PageMessage,
+  RetryButton,
   SignpostPicture,
 } from '@/shared/ui'
 import { useProviderRooms, useToday } from '../hooks/useRoomSearch'
@@ -42,6 +43,7 @@ export function ProviderRoomsScreen() {
   const today = useToday()
   const stay = useMemo(() => stayFrom(params, today), [params, today])
   const rooms = useProviderRooms(providerId, stay, params.get('city') ?? '')
+  const error = useLoadError(rooms)
   const backTo = `/room-search?${params.toString()}`
 
   // A new page: start at the top, not where the results list was scrolled to. Braces: newer browsers return a
@@ -63,16 +65,8 @@ export function ProviderRoomsScreen() {
       </PageMessage>
     )
 
-  if (rooms.isPending)
-    return (
-      <div>
-        <PageHeader title="Provider" above={crumbs} />
-        <LoadingText>Loading rooms…</LoadingText>
-      </div>
-    )
-
-  if (rooms.isError) {
-    if (rooms.error instanceof HttpError && rooms.error.status === 404)
+  if (error) {
+    if (error instanceof HttpError && error.status === 404)
       return (
         <PageMessage
           picture={<SignpostPicture />}
@@ -85,30 +79,29 @@ export function ProviderRoomsScreen() {
     return (
       <div>
         <PageHeader title="Provider" above={crumbs} />
-        {isUnavailable(rooms.error) ? (
+        {isUnavailable(error) ? (
           <PageMessage
             level={2}
             picture={<ClosedSignPicture />}
             title="Back in a moment"
-            action={<Button onClick={() => void rooms.refetch()}>Try again</Button>}
+            action={<RetryButton query={rooms} />}
           >
             Room search can't be reached right now. Try again in a few minutes.
           </PageMessage>
         ) : (
-          <Alert
-            tone="error"
-            action={
-              <Button variant="secondary" size="small" onClick={() => void rooms.refetch()}>
-                Try again
-              </Button>
-            }
-          >
-            The rooms didn't load.
-          </Alert>
+          <LoadError query={rooms}>The rooms didn't load.</LoadError>
         )}
       </div>
     )
   }
+
+  if (!rooms.data)
+    return (
+      <div>
+        <PageHeader title="Provider" above={crumbs} />
+        <LoadingText>Loading rooms…</LoadingText>
+      </div>
+    )
 
   const provider = rooms.data
   const isYou = provider.providerId === ownId
