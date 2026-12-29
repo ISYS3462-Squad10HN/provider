@@ -112,3 +112,11 @@ docker compose -p property-test -f compose.test.yaml down
 ```
 
 The test database is temporary and uses port 5439. The environment variables enable the PostgreSQL tests, which otherwise skip. CI supplies its own PostgreSQL service. Run the shared Kafka contract examples against the configured broker and populated shards for integration evidence. Verify reply ACLs, retry and dead letter delivery, database restart and actual cross-service traces before activation.
+
+## Premium discount history
+
+Packages remain in the Property database. Policy edits and cancellations create immutable revisions. Room assignments and market changes are recorded in room policy history. Cancelled packages cannot be reactivated. A room can reference a future active package.
+
+Set `PROPERTY_INTERNAL_TOKEN` to enable authenticated internal policy lookup. With that bearer token, POST `{"country":"JP","roomId":"...","at":"2026-12-31T14:59:59Z"}` to `/internal/room-policy` for the room and policy at submission time. POST the same body to `/internal/room-policy/history` for historical policy evidence, including after room archival. The receiving service must validate the trusted submission against that evidence. Dates use the market's timezone and are inclusive. Legacy rows are seeded with their currently stored policy because earlier edits cannot be reconstructed.
+
+For a discounted submission, the receiver can POST trusted booking evidence to `/internal/room-policy/verify`. Supply `country`, `roomId`, `providerId`, `policyId`, `revision`, `percentage`, `timeZone`, `membershipTier`, `membershipValidUntil`, `sentAt`, `subtotalMinor`, `discountMinor` and `totalMinor`. The endpoint checks historical assignment, revision, dates, membership expiry and arithmetic. Authenticate the calling service and verify submission authenticity before forwarding evidence. A missing historical policy returns 404.

@@ -9,6 +9,7 @@ on:
       - "services/*/src/main/**"
       - "services/*/pom.xml"
       - "services/*/Dockerfile"
+      - "services/booking/booking-edge.conf"
       - "app/web/Dockerfile"
       - "app/web/docker/**"
       - ".github/workflows/deploy.yml"

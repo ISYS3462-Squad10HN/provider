@@ -64,10 +64,11 @@
   color: var(--error-text);
 }
 
-/* Calling code + number on one line; the legend is the field label. */
+/* Calling code + number on one line; the legend is the field label. The first box fits the longest country name
+   with its code. */
 .phone {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-columns: 22rem minmax(0, 1fr);
   gap: var(--space-2) var(--space-3);
   align-items: start;
   margin: 0;

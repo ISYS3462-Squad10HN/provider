@@ -39,12 +39,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The whole service over real HTTP and PostgreSQL. Only the Account service is a stand-in. */
+/** The whole service over real HTTP and PostgreSQL. Account and Booking use HTTP stand-ins. */
 @EnabledIfEnvironmentVariable(named = "PROPERTY_TEST_JDBC_URL", matches = ".+")
 @SpringBootTest(classes = PropertyApplication.class, webEnvironment = WebEnvironment.RANDOM_PORT)
 class CatalogueAppTest {
     private static final String RUN = UUID.randomUUID().toString().replace("-", "");
-    private static final HttpServer ACCOUNT = account();
+    private static final java.util.Set<String> PENDING_ROOMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Set<String> REOPENED_ROOMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final HttpServer DEPENDENCIES = dependencies();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ROOM = """
@@ -72,13 +74,15 @@ class CatalogueAppTest {
         registry.add("property.database.password", () -> System.getenv("PROPERTY_TEST_DB_PASSWORD"));
         registry.add("property.prices.jpy-per-usd", () -> "150");
         registry.add("property.prices.krw-per-usd", () -> "1400");
-        registry.add("property.account-url", () -> "http://127.0.0.1:" + ACCOUNT.getAddress().getPort());
+        registry.add("property.account-url", () -> "http://127.0.0.1:" + DEPENDENCIES.getAddress().getPort());
+        registry.add("BOOKING_URL", () -> "http://127.0.0.1:" + DEPENDENCIES.getAddress().getPort());
+        registry.add("BOOKING_INTERNAL_KEY", () -> "property-test-booking-key");
         registry.add("property.frontend-origin", () -> "https://portal.example");
         registry.add("spring.kafka.listener.auto-startup", () -> "false");
     }
 
     @AfterAll static void cleanup() {
-        ACCOUNT.stop(0);
+        DEPENDENCIES.stop(0);
         for (String part : new String[] {"directory", "jp", "kr"})
             admin().execute("DROP SCHEMA IF EXISTS app_" + part + "_" + RUN + " CASCADE");
     }
@@ -88,8 +92,7 @@ class CatalogueAppTest {
                 System.getenv("PROPERTY_TEST_DB_USER"), System.getenv("PROPERTY_TEST_DB_PASSWORD")));
     }
 
-    /** The bearer token says which answer the Account service gives. */
-    private static HttpServer account() {
+    private static HttpServer dependencies() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
             server.createContext("/api/providers/me", exchange -> {
@@ -111,6 +114,33 @@ class CatalogueAppTest {
                 exchange.sendResponseHeaders(status, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
+            });
+            server.createContext("/internal/room-archive/reopen", exchange -> {
+                try (exchange) {
+                    if (!"property-test-booking-key".equals(exchange.getRequestHeaders().getFirst("X-Internal-Key"))) {
+                        exchange.sendResponseHeaders(403, -1);
+                        return;
+                    }
+                    var roomIds = JSON.readTree(exchange.getRequestBody().readAllBytes()).path("roomIds");
+                    roomIds.forEach(id -> REOPENED_ROOMS.add(id.asString()));
+                    exchange.sendResponseHeaders(204, -1);
+                }
+            });
+            server.createContext("/internal/room-archive", exchange -> {
+                try (exchange) {
+                    if (!"property-test-booking-key".equals(exchange.getRequestHeaders().getFirst("X-Internal-Key"))) {
+                        exchange.sendResponseHeaders(403, -1);
+                        return;
+                    }
+                    var roomIds = JSON.readTree(exchange.getRequestBody().readAllBytes()).path("roomIds");
+                    for (var room : roomIds) {
+                        if (PENDING_ROOMS.contains(room.asString())) {
+                            exchange.sendResponseHeaders(409, -1);
+                            return;
+                        }
+                    }
+                    exchange.sendResponseHeaders(204, -1);
+                }
             });
             server.start();
             return server;
@@ -328,6 +358,29 @@ class CatalogueAppTest {
 
     // ---- Doing it twice
 
+    @Test void failedArchiveReopensBooking() throws Exception {
+        admin().execute("ALTER TABLE app_jp_" + RUN + ".property_room_archive ADD CONSTRAINT test_archive_failure CHECK (room_id <> '"
+                + room + "')");
+        try {
+            assertTrue(send("owner", "DELETE", "/rooms/" + room, null).status() >= 400);
+            assertTrue(REOPENED_ROOMS.remove(room));
+            assertEquals(200, send("owner", "GET", "/rooms/" + room, null).status());
+        } finally {
+            admin().execute("ALTER TABLE app_jp_" + RUN + ".property_room_archive DROP CONSTRAINT test_archive_failure");
+        }
+    }
+
+    @Test void pendingBookingBlocksArchive() throws Exception {
+        PENDING_ROOMS.add(room);
+        try {
+            assertEquals(409, send("owner", "DELETE", "/rooms/" + room, null).status());
+            assertEquals(409, send("owner", "DELETE", "/branches/" + branch, null).status());
+            assertEquals(200, send("owner", "GET", "/rooms/" + room, null).status());
+        } finally {
+            PENDING_ROOMS.remove(room);
+        }
+    }
+
     @Test void archivingTwiceOrEditingAfterwardsFindsNothing() throws Exception {
         assertEquals(204, send("owner", "DELETE", "/rooms/" + room, null).status());
         assertEquals(404, send("owner", "DELETE", "/rooms/" + room, null).status());
@@ -362,6 +415,26 @@ class CatalogueAppTest {
         bytes.write(picture());
         bytes.write("\r\n--b--\r\n".getBytes(StandardCharsets.UTF_8));
         assertEquals(400, send("owner", "POST", "/api/catalogue/JP/rooms/" + room + "/images", "multipart/form-data; boundary=b", bytes.toByteArray()).status());
+    }
+
+    @Test void portalUploadCanSavePhotoMetadata() throws Exception {
+        String path = "/api/branches/" + branch + "/rooms/" + room + "/photos";
+        var multipart = new ByteArrayOutputStream();
+        multipart.write(("--b\r\nContent-Disposition: form-data; name=\"photos\"; filename=\"room.png\"\r\n"
+                + "Content-Type: image/png\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        multipart.write(picture());
+        multipart.write("\r\n--b--\r\n".getBytes(StandardCharsets.UTF_8));
+        var upload = send("owner", "POST", path, "multipart/form-data; boundary=b", multipart.toByteArray());
+        assertEquals(200, upload.status());
+        String id = upload.body().path(0).path("id").asString();
+        assertFalse(id.isBlank());
+
+        byte[] order = ("{\"photos\":[{\"id\":\"" + id + "\",\"description\":\"Window view\"}]}")
+                .getBytes(StandardCharsets.UTF_8);
+        var saved = send("owner", "PUT", path, "application/json", order);
+        assertEquals(200, saved.status());
+        assertEquals(id, saved.body().path(0).path("id").asString());
+        assertEquals("Window view", saved.body().path(0).path("description").asString());
     }
 
     @Test void photosKeepTheirOrderAndCaptions() throws Exception {

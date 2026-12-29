@@ -35,7 +35,7 @@ describe('usePagedTable (headless behaviour, no markup)', () => {
     const { result } = renderHook(() => usePagedTable({ queryKey: ['fail'], loadPage }), {
       wrapper,
     })
-    await waitFor(() => expect(result.current.isError).toBe(true))
+    await waitFor(() => expect(result.current.error).toBeTruthy())
     expect(result.current.rows).toEqual([])
   })
 })

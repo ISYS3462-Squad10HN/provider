@@ -94,10 +94,11 @@ The checks to run before a pull request are in the [web app README](app/web/READ
 |---|---|---|---|
 | [`account`](services/account/README.md) | 8081 | Registration, sign-in, sessions, provider profile | PostgreSQL: directory 5433, `shard-0` 5434, `shard-1` 5435. Redis 6379 |
 | [`provider-property`](services/provider-property/README.md) | 8082 | Branches, rooms, photos, discount packages, room search for the Customer Portal | PostgreSQL: directory, Japan, South Korea (inside Docker only) |
+| [`booking`](services/booking/README.md) | 8083 | Quotes and bookings of the Customer Portal, booking list, approval and cancellation | PostgreSQL (inside Docker only) |
 
-Each README lists the settings and the commands to start the service with Docker Compose. `provider-property` also needs a Kafka broker.
+Each README lists the settings and the commands to start the service with Docker Compose. `provider-property` also needs a Kafka broker, and asks `booking` before it archives a room.
 
-The [`gateway`](services/gateway/README.md) (port 8080) and the [`discovery`](services/discovery/README.md) registry (port 8761) connect them. Booking and the other services will be added here as they are merged.
+The [`gateway`](services/gateway/README.md) (port 8080) and the [`discovery`](services/discovery/README.md) registry (port 8761) connect them.
 
 ## Milestone 1 design documents
 

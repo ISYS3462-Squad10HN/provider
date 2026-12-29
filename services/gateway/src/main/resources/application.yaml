@@ -86,7 +86,11 @@ spring:
             - id: property-catalogue
               uri: lb://provider-property
               predicates:
-                - Path=/api/catalogue/**
+                - Path=/api/catalogue/**,/api/search/**,/api/branches,/api/branches/**,/api/cities,/api/rooms/archived
+            - id: booking-workflow
+              uri: "${BOOKING_URL:http://localhost:8083}"
+              predicates:
+                - Path=/api/bookings,/api/bookings/**
 
 gateway:
   jwe-key: ${ACCOUNT_JWE_KEY:}

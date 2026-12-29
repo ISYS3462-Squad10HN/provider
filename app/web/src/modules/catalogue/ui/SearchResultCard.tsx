@@ -2,13 +2,15 @@ import { Link } from 'react-router'
 import { countryName } from '@/shared/config/countries'
 import { formatMoney, plural } from '@/shared/format'
 import { BedIcon, BuildingIcon, DoorIcon, PinIcon } from '@/shared/ui'
-import type { RatingSummary, SearchResult } from '../services/catalogueService'
+import type { ProviderRatings, SearchResult } from '../services/catalogueService'
 import { amenities, bedTypeLabel, categoryLabel } from './options'
 import { ProviderLogo } from './ProviderLogo'
 import styles from './SearchResultCard.module.css'
 
 interface SearchResultCardProps {
   result: SearchResult
+  /** Null when it couldn't be read, which is not the same as nobody having rated yet. */
+  rating: ProviderRatings | 'loading' | null
   /** The signed-in provider's own result, marked "You". */
   isYou: boolean
   to: string
@@ -19,7 +21,7 @@ interface SearchResultCardProps {
  * each piece with its icon. The whole card opens W-13: the name is the link, stretched over the card
  * (DESIGN.md §8.5).
  */
-export function SearchResultCard({ result, isYou, to }: SearchResultCardProps) {
+export function SearchResultCard({ result, rating, isYou, to }: SearchResultCardProps) {
   const offered = amenities.filter((option) => result.amenities.includes(option.value))
   return (
     <article className={styles.card}>
@@ -40,7 +42,7 @@ export function SearchResultCard({ result, isYou, to }: SearchResultCardProps) {
             <PinIcon />
             {result.city}, {countryName(result.countryCode)}
           </span>
-          <Rating rating={result.rating} />
+          <Rating rating={rating} />
         </div>
       </div>
       <p className={styles.price}>
@@ -83,7 +85,8 @@ export function SearchResultCard({ result, isYou, to }: SearchResultCardProps) {
   )
 }
 
-export function Rating({ rating }: { rating: RatingSummary | null }) {
+function Rating({ rating }: Pick<SearchResultCardProps, 'rating'>) {
+  if (rating === 'loading') return <span className={styles.noRating}>Loading rating…</span>
   if (!rating) return <span className={styles.noRating}>Rating unavailable</span>
   if (rating.overall === null || rating.count === 0)
     return <span className={styles.noRating}>No reviews yet</span>

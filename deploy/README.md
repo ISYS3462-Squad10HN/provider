@@ -1,10 +1,12 @@
 # Deployment
 
-The whole Provider Portal on one computer: web app, gateway, registry, account, property, their databases, Kafka and HTTPS. Splitting it over the squad's machines (DEP-U01 to DEP-U05) comes next (#114), and booking joins when it is merged.
+The whole Provider Portal on one computer: web app, gateway, registry, account, property, booking, their databases, Kafka and HTTPS. Splitting it over the squad's machines (DEP-U01 to DEP-U05) comes next (#114).
+
+The Customer Portal isn't part of it. So no bookings arrive, and ratings and comments show as unavailable.
 
 ## Start
 
-You need Docker with Compose 2.24 or newer, 3 GB of memory for it (right after the start it uses about 2 GB), and Node.js 24. In this folder:
+You need Docker with Compose 2.24 or newer, 4 GB of memory for it, and Node.js 24. In this folder:
 
 ```sh
 node setup.mjs                          # once: writes .env with new passwords
@@ -12,7 +14,7 @@ docker compose up -d --build --wait     # the first time takes several minutes
 docker compose run --rm seed            # adds the sample data
 ```
 
-On a computer with little memory, build one image at a time first: `docker compose build account`, then `property`, `gateway`, `discovery` and `web`.
+On a computer with little memory, build one image at a time first: `docker compose build account`, then `property`, `booking`, `gateway`, `discovery` and `web`.
 
 | Address | What |
 | --- | --- |
@@ -47,8 +49,8 @@ The data is in [`seed/data.mjs`](seed/data.mjs). The script adds it through the 
 ## Check
 
 ```sh
-node check.mjs              # HTTPS, both shards, session cookie, photos, room search over Kafka
-node check.mjs --failover   # also stops one web container for a moment
+node check.mjs              # HTTPS, both shards, session cookie, photos, booking, room search over Kafka
+node check.mjs --failover   # also stops one web container and booking for a moment
 ```
 
 Run it after the sample data is in. The sold-out nights in that data end 16 days after it was added; then add it again first. CI runs the same on every change here or in a service ([`deploy.yml`](../.github/workflows/deploy.yml)).
@@ -81,12 +83,15 @@ They are in `.env`, with a comment for each in [`.env.example`](.env.example). `
 ```
 browser ──HTTPS──▶ caddy ──▶ web (two) ──▶ gateway ──▶ account ──▶ directory, shard-0, shard-1
                                               │    └──▶ property ─▶ directory, Japan, South Korea
-                                              │                └──▶ kafka
+                                              │    │            └──▶ kafka
+                                              │    └──▶ booking-edge ──▶ booking, or its standby ──▶ booking-db, kafka
                                               └──▶ redis (shared with account), discovery
 ```
 
 - **Only caddy is open to the browser.** The databases have no port on the computer, and only their own service can reach them.
 - **Two web containers:** caddy skips one that has stopped.
+- **Two booking containers** (PP-BOOK-U01): `booking-edge` sends requests to `booking`, and to `booking-standby` when it doesn't answer. Both use the same database and read Kafka in one group, so the one left takes over the messages of the Customer Portal too.
+- **Property and booking** also call each other: property asks before it archives a room, booking takes and releases rooms. Both go by `BOOKING_INTERNAL_KEY`.
 - **Services register under their name** (`account`, `property`), not their address, because each is in two Docker networks.
 - **Kafka has no login here**, since it can only be reached inside this setup. The shared broker needs one (#99).
 - **All clients can look like one address** in Docker Desktop, so they share the gateway's limit of 20 sign-ins a minute.
@@ -95,5 +100,5 @@ browser ──HTTPS──▶ caddy ──▶ web (two) ──▶ gateway ──�
 
 1. Copy the `property` block in [`compose.yaml`](compose.yaml), with its databases, and give them their own network.
 2. Add its topics to `kafka-topics`.
-3. Add its passwords to `.env.example` with an empty value. `setup.mjs` fills them in for a new `.env`; add them by hand to an existing one.
+3. Add its passwords to `.env.example` with an empty value. `setup.mjs` fills them in for a new `.env`; add them by hand to an existing one, each with a new random value.
 4. Add its route to the [gateway](../services/gateway/README.md#routes) and its sample data to `seed/`.
