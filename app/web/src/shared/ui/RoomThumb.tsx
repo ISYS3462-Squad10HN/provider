@@ -4,7 +4,7 @@ import styles from './RoomThumb.module.css'
  * A room's cover photo at list size (56×40). With no photo: a grey box with an outline and a bed icon, so it
  * still reads as "no photo yet" on a white page (DESIGN.md §6.2).
  */
-export function RoomThumb({ url }: { url: string | null }) {
+export function RoomThumb({ url }: { url?: string | null }) {
   return url ? (
     <img className={styles.thumb} src={url} alt="" width={56} height={40} loading="lazy" />
   ) : (

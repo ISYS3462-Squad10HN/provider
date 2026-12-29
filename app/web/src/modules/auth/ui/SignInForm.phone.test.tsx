@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 describe('F-01 sign in with a phone number', () => {
-  it('signs in with the number typed as in our own example', async () => {
+  const renderSignIn = () => {
     // Like the account service: the stored number, or "Invalid credentials".
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
       if (String(url) === '/api/providers/me')
@@ -39,10 +39,28 @@ describe('F-01 sign in with a phone number', () => {
         <RouterProvider router={router} />
       </QueryClientProvider>,
     )
+    return router
+  }
 
+  it('signs in with the number typed as in our own example', async () => {
+    const router = renderSignIn()
     fireEvent.change(screen.getByLabelText(/Email or phone/), {
       target: { value: '+81 90 1234 5678' },
     })
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'Secret-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/bookings'))
+  })
+
+  it('signs in with a local number and a country, the code first as in Profile and Google sign-up', async () => {
+    const router = renderSignIn()
+    fireEvent.change(screen.getByLabelText(/Email or phone/), {
+      target: { value: '090 1234 5678' },
+    })
+    const country = screen.getByLabelText<HTMLSelectElement>('Country calling code')
+    fireEvent.change(country, { target: { value: 'JP' } })
+    expect(country.selectedOptions[0].text).toBe('+81 Japan')
     fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'Secret-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 

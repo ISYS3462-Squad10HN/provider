@@ -15,14 +15,14 @@ export interface Booking {
   /** booking_id: opaque, up to 64 characters (contract PpId). */
   id: string
   guestName: string
-  /** Empty: the Customer Portal sends the guest's name only, no email or phone number. */
-  guestEmail: string
+  /** Missing or empty for guests of the Customer Portal, which sends no email or phone number. */
+  guestEmail?: string | null
   premiumMember: boolean
   branchId: string
   branchName: string
   roomName: string
-  /** Cover photo of the room (the first photo in Catalogue), or null when the room has none. */
-  roomPhotoUrl: string | null
+  /** Cover photo of the room (the first photo in Catalogue), if it has one. */
+  roomPhotoUrl?: string | null
   roomCount: number
   checkIn: string
   checkOut: string
