@@ -286,7 +286,7 @@ function Form({
             <option value="">Code</option>
             {callingCodes.map((c) => (
               <option key={c.country} value={c.country}>
-                {c.name} ({c.code})
+                {c.label}
               </option>
             ))}
           </SelectField>

@@ -398,12 +398,11 @@ function ProfileForm({ profile }: { profile: Profile }) {
             <SelectField
               label="Calling code"
               value={dialCountry}
-              className={styles.dial}
               onChange={(e) => setDialCountry(e.target.value)}
             >
               {callingCodes.map((c) => (
                 <option key={c.country} value={c.country}>
-                  {c.name} ({c.code})
+                  {c.label}
                 </option>
               ))}
             </SelectField>
