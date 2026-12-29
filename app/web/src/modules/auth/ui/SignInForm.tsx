@@ -130,7 +130,7 @@ export function SignInForm() {
             <option value="">Choose your country</option>
             {callingCodes.map((country) => (
               <option key={country.country} value={country.country}>
-                {country.name} ({country.code})
+                {country.label}
               </option>
             ))}
           </SelectField>

@@ -208,15 +208,20 @@ it('keeps the demo pending rows newest first and preserves the record through ar
   })
 })
 
-it('shows a booking as the real service sends it: no email, and empty fields left out', async () => {
+it.each([
+  ['an empty email', { guestEmail: '' }],
+  ['no email', {}],
+])('shows a booking with %s and the empty fields left out', async (_name, email) => {
   const {
     guestEmail: _,
-    refundFailureReason: __,
-    discount: ___,
-    decidedAt: ____,
+    roomPhotoUrl: __,
+    cancelledBy: ___,
+    refundFailureReason: ____,
+    discount: _____,
+    decidedAt: ______,
     ...rest
   } = booking
-  const sent = { ...rest, cancelledBy: undefined, guestEmail: '' } as Booking
+  const sent: Booking = { ...rest, ...email }
   vi.spyOn(bookingService, 'list').mockResolvedValue({ items: [sent], nextCursor: null })
   vi.spyOn(bookingService, 'counts').mockResolvedValue({
     PENDING: 1,
@@ -228,6 +233,7 @@ it('shows a booking as the real service sends it: no email, and empty fields lef
   renderBookings(['/bookings/bk-new'])
   expect(await screen.findByText('Waiting for your approval')).toBeTruthy()
   expect(screen.getByText('Membership')).toBeTruthy()
+  expect(screen.getByText('No photo yet')).toBeTruthy()
   expect(screen.queryByText('Email')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Copy email' })).toBeNull()
   expect(screen.queryByText(/Premium discount/)).toBeNull()
