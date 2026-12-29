@@ -92,8 +92,12 @@ function ActivationRejected({ message }: { message: string }) {
       }
     >
       <p>{message}</p>
-      <Link to="/sign-in">Sign in</Link>
-      <Link to="/register">Back to registration</Link>
+      <p>
+        <Link to="/sign-in">Sign in</Link>
+      </p>
+      <p>
+        <Link to="/register">Back to registration</Link>
+      </p>
     </MessagePage>
   )
 }
