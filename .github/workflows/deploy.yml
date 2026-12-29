@@ -50,10 +50,16 @@ jobs:
         run: docker compose up -d --wait --wait-timeout 300
 
       - name: Add the sample data
-        run: docker compose run --rm seed
+        run: |
+          docker compose run --rm seed
+          node seed-bookings.mjs
 
       - name: Adding it again changes nothing
-        run: docker compose run --rm seed | tee seed.log && grep -q 'nothing added' seed.log
+        run: |
+          docker compose run --rm seed | tee seed.log
+          grep -q 'nothing added' seed.log
+          node seed-bookings.mjs | tee seed.log
+          grep -q 'nothing added' seed.log
 
       - name: Check
         run: node check.mjs --failover --messages
@@ -63,7 +69,8 @@ jobs:
         run: |
           docker compose exec -T property-jp psql -U property -d property_jp -v ON_ERROR_STOP=1 \
             -c 'UPDATE room_inventory_day SET stay_date = stay_date - 10'
-          docker compose run --rm seed | tee seed.log && grep -q 'nothing added' seed.log
+          docker compose run --rm seed | tee seed.log
+          grep -q 'nothing added' seed.log
           node check.mjs
 
       - name: Stop, start and check again
