@@ -56,7 +56,7 @@ jobs:
         run: docker compose run --rm seed | tee seed.log && grep -q 'nothing added' seed.log
 
       - name: Check
-        run: node check.mjs --failover
+        run: node check.mjs --failover --messages
 
       # The sample data's sold-out nights are counted from the day it was added, so they come closer every day.
       - name: Check again as if the sample data were 10 days old

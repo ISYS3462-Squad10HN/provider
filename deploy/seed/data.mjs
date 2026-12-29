@@ -243,6 +243,23 @@ export const providers = [
             ],
           },
           {
+            // A second branch in the same city: the Customer Portal must keep the two apart.
+            name: 'Tokyo Ueno',
+            cityCode: 'JP-TYO',
+            address: '6-4-12 Ueno, Taito-ku',
+            rooms: [
+              {
+                name: 'Compact double',
+                roomType: 'DOUBLE_BED',
+                description: 'Double bed, five minutes from Ueno park.',
+                listedQuantity: 4,
+                maxGuests: 2,
+                nightlyPrice: 9600,
+                amenities: [wifi],
+              },
+            ],
+          },
+          {
             name: 'Fukuoka Hakata',
             cityCode: 'JP-FUK',
             address: '3-22-8 Hakataekimae, Hakata-ku',

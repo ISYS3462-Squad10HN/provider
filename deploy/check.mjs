@@ -1,5 +1,6 @@
 // Checks the running setup from outside, over HTTPS like a browser. Run it after the sample data is in.
 // "node check.mjs --failover" also stops one web container and booking for a moment.
+// "node check.mjs --messages" also prints the Kafka messages of the room lookups and price quotes.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -66,28 +67,36 @@ function call(path, { method = 'GET', json, token, cookie } = {}) {
 const signIn = (identifier, secret = password) =>
   call('/api/auth/login', { method: 'POST', json: { identifier, password: secret } })
 
-/** Asks property for rooms over Kafka, as the Customer Portal does, and returns the answers in the same order. */
-function searchRooms(searches) {
-  const script = (name) => ['compose', 'exec', '-T', 'kafka', `/opt/kafka/bin/${name}.sh`]
+const tokens = {}
+/** One sign-in per account for the checks that only need a token, because the gateway limits them. */
+const tokenOf = async (email) => (tokens[email] ??= (await signIn(email)).json().accessToken)
+
+/**
+ * Sends requests over Kafka as the Customer Portal does, and returns the answers in the same order.
+ * `keyOf` gives a message its key: booking only takes the order's ID.
+ */
+function ask(name, requests, keyOf = () => randomUUID()) {
+  const script = (command) => ['compose', 'exec', '-T', 'kafka', `/opt/kafka/bin/${command}.sh`]
   const server = ['--bootstrap-server', 'kafka:9092']
-  const reply = 'rs.pp.cp.room-search.reply'
-  const ids = searches.map(() => randomUUID())
-  const lines = searches.map((search, i) => {
+  const reply = `rs.pp.cp.${name}.reply`
+  const ids = requests.map(() => randomUUID())
+  const lines = requests.map((request, i) => {
     const headers = {
       correlationId: ids[i],
       idempotencyKey: randomUUID(),
       replyTo: reply,
       sentAt: new Date().toISOString(),
     }
-    const written = Object.entries(headers).map(([name, value]) => `${name}:${value}`)
-    return `${written.join(',')}\t${JSON.stringify({ matchMode: 'EXACT', limit: 20, ...search })}\n`
+    const written = Object.entries(headers).map(([header, value]) => `${header}:${value}`)
+    return `${written.join(',')}\t${keyOf(request)}\t${JSON.stringify(request)}\n`
   })
-  const topic = ['--topic', 'rs.cp.pp.room-search.request']
-  execFileSync(
-    'docker',
-    [...script('kafka-console-producer'), ...server, ...topic, '--property', 'parse.headers=true'],
-    { cwd: folder, input: lines.join(''), stdio: ['pipe', 'ignore', 'pipe'] },
-  )
+  const parse = ['--property', 'parse.headers=true', '--property', 'parse.key=true']
+  const topic = ['--topic', `rs.cp.pp.${name}.request`]
+  execFileSync('docker', [...script('kafka-console-producer'), ...server, ...topic, ...parse], {
+    cwd: folder,
+    input: lines.join(''),
+    stdio: ['pipe', 'ignore', 'pipe'],
+  })
   // Reads everything there is, also answers of earlier runs, and stops after 6 quiet seconds.
   const read = [...script('kafka-console-consumer'), ...server, '--topic', reply]
   const { stdout } = spawnSync(
@@ -98,10 +107,15 @@ function searchRooms(searches) {
   const answers = stdout.split('\n')
   return ids.map((id, i) => {
     const line = answers.find((answer) => answer.includes(`correlationId:${id}`))
-    assert.ok(line, `no answer for ${searches[i].city}`)
+    assert.ok(line, `no ${name} answer for ${JSON.stringify(requests[i])}`)
     return JSON.parse(line.slice(line.indexOf('{')))
   })
 }
+const searchRooms = (searches) =>
+  ask(
+    'room-search',
+    searches.map((search) => ({ matchMode: 'EXACT', limit: 20, ...search })),
+  )
 
 const cities = {
   'JP-TYO': 'Tokyo',
@@ -227,7 +241,7 @@ const checks = {
   },
 
   'room photos open at the address people use': async () => {
-    const token = (await signIn('reception@sakurastay.example')).json().accessToken
+    const token = await tokenOf('reception@sakurastay.example')
     const branches = (await call('/api/catalogue/JP/branches', { token })).json()
     const { branchId } = branches.find((branch) => branch.name === 'Osaka Namba')
     const rooms = (await call(`/api/catalogue/JP/branches/${branchId}/rooms`, { token })).json()
@@ -244,7 +258,7 @@ const checks = {
   },
 
   'booking knows the signed-in provider': async () => {
-    const token = (await signIn('reception@sakurastay.example')).json().accessToken
+    const token = await tokenOf('reception@sakurastay.example')
     const counts = await call('/api/bookings/counts', { token })
     assert.equal(counts.status, 200)
     assert.deepEqual(Object.keys(counts.json()).sort(), [
@@ -273,7 +287,7 @@ const checks = {
   'a search leaves out rooms that are taken on those days': async () => {
     // The Garden suite is the only double room in Kyoto. The sample data sells it out for a week, counted from the
     // day it was added, so the nights come from the service and not from today's date.
-    const token = (await signIn('reception@sakurastay.example')).json().accessToken
+    const token = await tokenOf('reception@sakurastay.example')
     const read = async (path) => (await call(`/api/catalogue/JP/${path}`, { token })).json()
     const { branchId } = (await read('branches')).find((branch) => branch.name === 'Kyoto Gion')
     const { roomId } = (await read(`branches/${branchId}/rooms`)).find(
@@ -291,6 +305,61 @@ const checks = {
     assert.equal(always.items.length, 1)
     assert.deepEqual([taken.status, taken.items.length], ['SUCCESS', 0])
   },
+
+  // What the Customer Portal asked to see with real IDs: ISYS3462-Squad10HN/api-contract#35.
+  'two Tokyo branches keep their rooms apart, and too many guests get no quote': async () => {
+    const email = 'desk@asakusabunks.example'
+    const token = await tokenOf(email)
+    const read = async (path) => (await call(path, { token })).json()
+    const { id: providerId } = await read('/api/providers/me')
+    const branches = await read('/api/catalogue/JP/branches')
+    const pick = async (branchName, roomName) => {
+      const { branchId } = branches.find((branch) => branch.name === branchName)
+      const rooms = await read(`/api/catalogue/JP/branches/${branchId}/rooms`)
+      return { branchId, roomId: rooms.find((room) => room.name === roomName).roomId }
+    }
+    const a = await pick('Tokyo Asakusa', 'Small twin')
+    const b = await pick('Tokyo Ueno', 'Compact double')
+
+    const stay = { checkInDate: inDays(30), checkOutDate: inDays(32), roomQuantity: 1 }
+    const lookups = [a, b].map(({ roomId }) => ({ providerId, roomId, ...stay }))
+    const found = ask('provider-rooms', lookups, (request) => request.providerId)
+
+    const quote = (roomId, adults) => ({
+      originSquadId: 'SQUAD-10',
+      orderId: randomUUID(),
+      providerId,
+      roomId,
+      ...stay,
+      adults,
+      children: 0,
+      membershipTier: 'STANDARD',
+    })
+    const quotes = [quote(a.roomId, 2), quote(b.roomId, 2), quote(a.roomId, 3)]
+    const offers = ask('booking-quote', quotes, (request) => request.orderId)
+
+    if (process.argv.includes('--messages')) {
+      console.log(JSON.stringify({ branchA: a, branchB: b }, null, 2))
+      const print = (name, sent, got) =>
+        console.log(`${name}\n  request ${JSON.stringify(sent)}\n  reply   ${JSON.stringify(got)}`)
+      lookups.forEach((lookup, i) => print('provider-rooms', lookup, found[i]))
+      quotes.forEach((request, i) => print('booking-quote', request, offers[i]))
+    }
+
+    // A lookup names no branch. The answer has the one the room is really in, and only that room.
+    for (const [i, { roomId, branchId }] of [a, b].entries()) {
+      assert.equal(found[i].status, 'SUCCESS')
+      assert.deepEqual(
+        found[i].rooms.map((room) => [room.roomId, room.branchId]),
+        [[roomId, branchId]],
+      )
+      assert.equal(offers[i].status, 'QUOTED')
+      const cents = Math.round(found[i].rooms[0].pricePerNight * 100)
+      assert.equal(offers[i].amountMinor, cents * 2, 'two nights at the price of the lookup')
+    }
+    assert.equal(offers[2].status, 'REJECTED')
+    assert.equal(offers[2].error.errorCode, 'ERR_ROOM_UNAVAILABLE')
+  },
 }
 
 if (process.argv.includes('--failover')) {
@@ -303,7 +372,7 @@ if (process.argv.includes('--failover')) {
   }
 
   checks['the standby takes over when booking stops, for the web app and on Kafka'] = async () => {
-    const token = (await signIn('reception@sakurastay.example')).json().accessToken
+    const token = await tokenOf('reception@sakurastay.example')
     await without(compose('ps', '-q', 'booking'), async () => {
       for (let i = 0; i < 20; i++)
         assert.equal((await call('/api/bookings/counts', { token })).status, 200)
