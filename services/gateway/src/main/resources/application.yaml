@@ -91,6 +91,10 @@ spring:
               uri: "${BOOKING_URL:http://localhost:8083}"
               predicates:
                 - Path=/api/bookings,/api/bookings/**
+            - id: subscription
+              uri: lb://subscription
+              predicates:
+                - Path=/api/subscriptions/**
 
 gateway:
   jwe-key: ${ACCOUNT_JWE_KEY:}

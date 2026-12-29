@@ -13,3 +13,5 @@ spring:
               - uri: ${ACCOUNT_URL:http://localhost:8081}
             provider-property:
               - uri: ${PROPERTY_URL:http://localhost:8082}
+            subscription:
+              - uri: ${SUBSCRIPTION_URL:http://localhost:8084}

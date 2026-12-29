@@ -32,6 +32,7 @@ They are in [`application.yaml`](src/main/resources/application.yaml). **A route
 | `/api/providers/**` | account | yes |
 | `/api/catalogue-media/**` | property | no |
 | `/api/catalogue/**` | property | yes |
+| `/api/subscriptions/**` | subscription | yes |
 
 To add a service, add its route there; nothing else changes. Kafka messages between services don't go through the gateway.
 

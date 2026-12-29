@@ -7,6 +7,7 @@
 | [`account`](./account/README.md) | Registration (`PP-REG-U01`–`PP-REG-U03`), login (`PP-LOGIN-U01`–`PP-LOGIN-U04`, `PP-LOGIN-U06`), and profile management (`PP-PROFILE-U01`–`PP-PROFILE-U02`). Keep account identity, shard routing, and lifecycle in one bounded context. |
 | [`provider-property`](./provider-property/README.md) | Branches, rooms, photos, daily availability and Premium discount packages, split by country (Japan, South Korea). Answers the Customer Portal's room searches over Kafka. |
 | `booking` | Coming with #106 and #109: quotes, reservations, and the receptionist's confirm or reject. |
+| [`subscription`](./subscription/README.md) | The yearly Partner network payment through Stripe's test mode, the paid year and past payments (`PP-PMS-S01`). |
 
 ## Add a service
 

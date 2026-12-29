@@ -91,6 +91,7 @@ The checks to run before a pull request are in the [web app README](app/web/READ
 |---|---|---|---|
 | [`account`](services/account/README.md) | 8081 | Registration, sign-in, sessions, provider profile | PostgreSQL: directory 5433, `shard-0` 5434, `shard-1` 5435. Redis 6379 |
 | [`provider-property`](services/provider-property/README.md) | 8082 | Branches, rooms, photos, discount packages, room search for the Customer Portal | PostgreSQL: directory, Japan, South Korea (inside Docker only) |
+| [`subscription`](services/subscription/README.md) | 8084 | The yearly Partner network payment (Stripe test mode), the paid year, past payments | PostgreSQL 5439. Reads account's Redis |
 
 Each README lists the settings and the commands to start the service with Docker Compose. `provider-property` also needs a Kafka broker.
 

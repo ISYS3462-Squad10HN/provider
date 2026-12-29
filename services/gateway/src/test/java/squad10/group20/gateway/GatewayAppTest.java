@@ -38,6 +38,7 @@ class GatewayAppTest {
 	private static final StandInService ACCOUNT = new StandInService("account");
 	private static final StandInService PROPERTY = new StandInService("property");
 	private static final StandInService BOOKING = new StandInService("booking");
+	private static final StandInService SUBSCRIPTION = new StandInService("subscription");
 	private static final AtomicInteger ADDRESSES = new AtomicInteger();
 	private static final int RUN = (int) (System.currentTimeMillis() / 1000 % 60_000);
 
@@ -54,6 +55,7 @@ class GatewayAppTest {
 		settings.add("ACCOUNT_URL", ACCOUNT::url);
 		settings.add("PROPERTY_URL", PROPERTY::url);
 		settings.add("BOOKING_URL", BOOKING::url);
+		settings.add("SUBSCRIPTION_URL", SUBSCRIPTION::url);
 	}
 
 	@BeforeEach
@@ -62,6 +64,7 @@ class GatewayAppTest {
 		ACCOUNT.reset();
 		PROPERTY.reset();
 		BOOKING.reset();
+		SUBSCRIPTION.reset();
 		breakers.getCircuitBreakerRegistry().find(SignInBreaker.NAME).ifPresent(CircuitBreaker::reset);
 	}
 
@@ -70,6 +73,7 @@ class GatewayAppTest {
 		ACCOUNT.stop();
 		PROPERTY.stop();
 		BOOKING.stop();
+		SUBSCRIPTION.stop();
 	}
 
 	/** Each test is another caller, so they don't use up each other's limit. */
@@ -100,7 +104,10 @@ class GatewayAppTest {
 			"GET,/api/catalogue/JP/branches,property", "DELETE,/api/catalogue/KR/rooms/1,property",
             "GET,/api/search/rooms,property", "GET,/api/search/ratings,property",
             "GET,/api/search/providers/1/comments,property", "GET,/api/branches,property", "GET,/api/cities,property",
-            "GET,/api/rooms/archived,property", "GET,/api/bookings,booking", "POST,/api/bookings/1/approval,booking"})
+            "GET,/api/rooms/archived,property", "GET,/api/bookings,booking", "POST,/api/bookings/1/approval,booking",
+			"GET,/api/subscriptions/partner-network,subscription",
+			"POST,/api/subscriptions/partner-network/checkout,subscription",
+			"GET,/api/subscriptions/checkouts/cs_test_1,subscription"})
 	void protectedAddressesNeedAToken(String method, String path, String service) {
 		HttpResponse<String> refused = gateway.send(method, path);
 		isProblem(refused, 401, "Sign in to continue.");
@@ -110,6 +117,7 @@ class GatewayAppTest {
 		assertThat(ACCOUNT.seen).isEmpty();
 		assertThat(PROPERTY.seen).isEmpty();
 		assertThat(BOOKING.seen).isEmpty();
+		assertThat(SUBSCRIPTION.seen).isEmpty();
 
 		String token = TestTokens.valid(newProvider());
 		HttpResponse<String> answer = gateway.send(method, path + "?cursor=a%20b", Calls.signedIn(token));
@@ -119,6 +127,7 @@ class GatewayAppTest {
 		StandInService destination = switch (service) {
             case "account" -> ACCOUNT;
             case "booking" -> BOOKING;
+            case "subscription" -> SUBSCRIPTION;
             default -> PROPERTY;
         };
         StandInService.Seen seen = destination.seen.getFirst();

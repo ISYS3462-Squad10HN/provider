@@ -27,9 +27,9 @@ EUREKA_PASSWORD=<password> mvn -f services/discovery/pom.xml spring-boot:run
 
 ## Register a service
 
-Account and property register when they start with `EUREKA_ENABLED=true` and the same `EUREKA_PASSWORD` (and `EUREKA_HOST` when the registry isn't on `localhost:8761`). Without it they run on their own, and the gateway can only reach them with its `local` profile.
+Account, property and subscription register when they start with `EUREKA_ENABLED=true` and the same `EUREKA_PASSWORD` (and `EUREKA_HOST` when the registry isn't on `localhost:8761`). Without it they run on their own, and the gateway can only reach them with its `local` profile.
 
-A new service needs `spring-cloud-starter-netflix-eureka-client` (Spring Cloud `2026.0.1`) and the `eureka` block from [account's settings](../account/src/main/resources/application.yaml). Its name is `spring.application.name`. The gateway expects `account` and `provider-property`.
+A new service needs `spring-cloud-starter-netflix-eureka-client` (Spring Cloud `2026.0.1`) and the `eureka` block from [account's settings](../account/src/main/resources/application.yaml). Its name is `spring.application.name`. The gateway expects `account`, `provider-property` and `subscription`.
 
 Each service registers its own IP address and port. In a container that is the container's address, so the gateway must run in the same Docker network, or set `EUREKA_INSTANCE_IP_ADDRESS` to one it can reach.
 

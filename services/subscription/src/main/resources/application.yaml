@@ -1,0 +1,60 @@
+spring:
+  application:
+    name: subscription
+  config:
+    # The account service's file too: both read the same ACCOUNT_JWE_KEY and Redis settings.
+    import: >-
+      optional:file:./services/account/.env[.properties],
+      optional:file:./services/subscription/.env[.properties],
+      optional:file:./.env[.properties]
+  datasource:
+    url: ${SUBSCRIPTION_JDBC_URL:jdbc:postgresql://localhost:5439/subscription}
+    username: ${SUBSCRIPTION_DB_USER:subscription}
+    password: ${SUBSCRIPTION_DB_PASSWORD:}
+    hikari:
+      # A database that is down is reported within seconds.
+      connection-timeout: 3000
+      maximum-pool-size: 5
+  sql:
+    init:
+      mode: always
+  data:
+    redis:
+      host: ${ACCOUNT_REDIS_HOST:localhost}
+      port: ${ACCOUNT_REDIS_PORT:6379}
+      password: ${ACCOUNT_REDIS_PASSWORD:}
+      timeout: 2s
+      connect-timeout: 2s
+
+server:
+  port: ${SUBSCRIPTION_PORT:8084}
+  shutdown: graceful
+
+subscription:
+  jwe-key: ${ACCOUNT_JWE_KEY:}
+  web-url: ${SUBSCRIPTION_WEB_URL:http://localhost:5173}
+  # How often unfinished payments are looked up at Stripe, for people who closed the page after paying.
+  check-every: ${SUBSCRIPTION_CHECK_EVERY:60s}
+  stripe:
+    secret-key: ${STRIPE_SECRET_KEY:}
+    # Another address only for tests.
+    api-base: ${STRIPE_API_BASE:https://api.stripe.com}
+
+eureka:
+  client:
+    # Off by default, so the service also runs without a registry. On, it needs the registry's password.
+    enabled: ${EUREKA_ENABLED:false}
+    # It only registers itself; the gateway is the one that looks services up.
+    fetch-registry: false
+    service-url:
+      # Letters and digits only in the password: it is part of an address.
+      defaultZone: http://${EUREKA_USER:roomscanner}:${EUREKA_PASSWORD:}@${EUREKA_HOST:localhost:8761}/eureka/
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
+
+logging:
+  level:
+    # At INFO it writes the registry's address, with the password in it, whenever the registry can't be reached.
+    com.netflix.discovery.shared.transport.decorator.RedirectingEurekaHttpClient: WARN

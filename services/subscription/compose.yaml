@@ -1,0 +1,20 @@
+# The service's own database, for running it from source.
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: subscription
+      POSTGRES_USER: ${SUBSCRIPTION_DB_USER:?set SUBSCRIPTION_DB_USER}
+      POSTGRES_PASSWORD: ${SUBSCRIPTION_DB_PASSWORD:?set SUBSCRIPTION_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5439:5432"
+    volumes:
+      - database_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d subscription"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  database_data:
