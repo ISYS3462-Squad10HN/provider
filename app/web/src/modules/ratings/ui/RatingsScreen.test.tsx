@@ -69,7 +69,7 @@ it('loads the signed-in provider’s aggregate and comments and displays the rep
   expect(screen.getByText('40 ratings')).toBeTruthy()
   expect(screen.getByText(/21 selected · 60.5%/)).toBeTruthy()
   expect(await screen.findByText('First comment')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Load more comments' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show more comments' }))
   expect(await screen.findByText('Second comment')).toBeTruthy()
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     '/api/search/ratings?providerIds=own-provider',

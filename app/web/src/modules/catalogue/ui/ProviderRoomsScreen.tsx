@@ -1,17 +1,17 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
-import { catalogueService } from '../services/catalogueService'
 import { useEffect, useMemo } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { countryName } from '@/shared/config/countries'
 import { formatDate, formatMoney, plural } from '@/shared/format'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { loadFailed, useLoadError } from '@/shared/http/loadError'
 import {
   Alert,
   BedIcon,
   BedPicture,
   BuildingIcon,
   DoorIcon,
+  LoadError,
   PinIcon,
   Breadcrumbs,
   Button,
@@ -21,15 +21,16 @@ import {
   PageHeader,
   PageLink,
   PageMessage,
+  RetryButton,
   SignpostPicture,
 } from '@/shared/ui'
-import { usePartnerRatings, useProviderRooms, useToday } from '../hooks/useRoomSearch'
-import type {
-  ProviderRatings,
-  ProviderRoom,
-  RatingComment,
-  Stay,
-} from '../services/catalogueService'
+import {
+  useOwnComments,
+  useProviderRatings,
+  useProviderRooms,
+  useToday,
+} from '../hooks/useRoomSearch'
+import type { ProviderRoom, Stay } from '../services/catalogueService'
 import { amenities, bedTypeLabel, categoryLabel } from './options'
 import { PhotoStepper } from './PhotoStepper'
 import { ProviderLogo } from './ProviderLogo'
@@ -43,10 +44,9 @@ export function ProviderRoomsScreen() {
   const ownId = useSessionStore((s) => s.provider?.id)
   const today = useToday()
   const stay = useMemo(() => stayFrom(params, today), [params, today])
-  const rooms = useProviderRooms(providerId, stay, params.get('city') ?? '')
-  const ratings = usePartnerRatings(
-    rooms.data && rooms.data.ratings === undefined ? [[providerId]] : [],
-  )
+  const city = params.get('city') ?? ''
+  const rooms = useProviderRooms(providerId, stay, city)
+  const error = useLoadError(rooms)
   const backTo = `/room-search?${params.toString()}`
 
   // A new page: start at the top, not where the results list was scrolled to. Braces: newer browsers return a
@@ -57,7 +57,7 @@ export function ProviderRoomsScreen() {
 
   const crumbs = <Breadcrumbs items={[{ label: 'Room search', to: backTo }]} />
 
-  if (!stay || !params.get('city'))
+  if (!stay || !city)
     return (
       <PageMessage
         picture={<SignpostPicture />}
@@ -68,16 +68,8 @@ export function ProviderRoomsScreen() {
       </PageMessage>
     )
 
-  if (rooms.isPending)
-    return (
-      <div>
-        <PageHeader title="Provider" above={crumbs} />
-        <LoadingText>Loading rooms…</LoadingText>
-      </div>
-    )
-
-  if (rooms.isError) {
-    if (rooms.error instanceof HttpError && rooms.error.status === 404)
+  if (error) {
+    if (error instanceof HttpError && error.status === 404)
       return (
         <PageMessage
           picture={<SignpostPicture />}
@@ -90,30 +82,29 @@ export function ProviderRoomsScreen() {
     return (
       <div>
         <PageHeader title="Provider" above={crumbs} />
-        {isUnavailable(rooms.error) ? (
+        {isUnavailable(error) ? (
           <PageMessage
             level={2}
             picture={<ClosedSignPicture />}
             title="Back in a moment"
-            action={<Button onClick={() => void rooms.refetch()}>Try again</Button>}
+            action={<RetryButton query={rooms} />}
           >
             Room search can't be reached right now. Try again in a few minutes.
           </PageMessage>
         ) : (
-          <Alert
-            tone="error"
-            action={
-              <Button variant="secondary" size="small" onClick={() => void rooms.refetch()}>
-                Try again
-              </Button>
-            }
-          >
-            The rooms didn't load.
-          </Alert>
+          <LoadError query={rooms}>The rooms didn't load.</LoadError>
         )}
       </div>
     )
   }
+
+  if (!rooms.data)
+    return (
+      <div>
+        <PageHeader title="Provider" above={crumbs} />
+        <LoadingText>Loading rooms…</LoadingText>
+      </div>
+    )
 
   const provider = rooms.data
   const isYou = provider.providerId === ownId
@@ -178,18 +169,12 @@ export function ProviderRoomsScreen() {
         <h2 id="ratings-title" className={styles.sectionTitle}>
           Ratings
         </h2>
-        <Ratings
-          ratings={provider.ratings === undefined ? ratings[providerId] : provider.ratings}
-        />
-        {provider.comments === undefined && isYou ? (
+        <Ratings providerId={provider.providerId} />
+        {/* The Customer Portal shares comments only with the provider they are about. */}
+        {isYou ? (
           <>
             <h3 className={styles.commentsTitle}>Comments</h3>
-            <PartnerComments providerId={providerId} />
-          </>
-        ) : provider.comments?.length || provider.ratings ? (
-          <>
-            <h3 className={styles.commentsTitle}>Comments</h3>
-            <Comments comments={provider.comments} />
+            <PartnerComments providerId={provider.providerId} />
           </>
         ) : null}
       </section>
@@ -253,9 +238,15 @@ function RoomTile({ room, showAddress }: { room: ProviderRoom; showAddress: bool
   )
 }
 
-function Ratings({ ratings }: { ratings: ProviderRatings | null | undefined }) {
+function Ratings({ providerId }: { providerId: string }) {
+  const query = useProviderRatings(providerId)
+  const ratings = query.data
   if (!ratings)
-    return <p className={styles.quiet}>The ratings can't be shown right now. Try again later.</p>
+    return loadFailed(query) ? (
+      <LoadError query={query}>The ratings didn't load.</LoadError>
+    ) : (
+      <LoadingText>Loading ratings…</LoadingText>
+    )
   if (ratings.overall === null || ratings.count === 0)
     return <p className={styles.quiet}>No reviews yet.</p>
   const criteria = [
@@ -270,68 +261,76 @@ function Ratings({ ratings }: { ratings: ProviderRatings | null | undefined }) {
         <span>out of 5, from {plural(ratings.count, 'review')}</span>
       </p>
       <dl className={styles.criteria}>
-        {criteria.map(({ label, value }) =>
-          value == null ? null : (
-            <div key={label} className={styles.criterion}>
-              <dt>{label}</dt>
-              <dd>
-                <span className={styles.bar} aria-hidden="true">
-                  <span style={{ width: `${((value ?? 0) / 5) * 100}%` }} />
-                </span>
-                {value === null ? 'None yet' : value.toFixed(1)}
-              </dd>
-            </div>
-          ),
-        )}
+        {criteria.map(({ label, value }) => (
+          <div key={label} className={styles.criterion}>
+            <dt>{label}</dt>
+            <dd>
+              <span className={styles.bar} aria-hidden="true">
+                <span style={{ width: `${((value ?? 0) / 5) * 100}%` }} />
+              </span>
+              {value === null ? 'None yet' : value.toFixed(1)}
+            </dd>
+          </div>
+        ))}
       </dl>
     </div>
   )
 }
 
-function Comments({ comments }: { comments: RatingComment[] | undefined }) {
-  if (comments === undefined) return <p className={styles.quiet}>Comments unavailable.</p>
-  if (comments.length === 0) return <p className={styles.quiet}>No comments shared yet.</p>
-  return (
-    <ul className={styles.comments}>
-      {comments.map((comment) => (
-        <li key={comment.id}>
-          <p className={styles.commentText}>{comment.text}</p>
-          <p className={styles.commentDate}>{formatDate(comment.createdAt)}</p>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 export function PartnerComments({ providerId }: { providerId: string }) {
-  const feed = useInfiniteQuery({
-    queryKey: ['room-search', 'comments', providerId],
-    queryFn: ({ pageParam }) => catalogueService.comments(providerId, pageParam),
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-    retry: false,
-  })
-  if (feed.isPending) return <LoadingText>Loading comments…</LoadingText>
-  if (!feed.data)
-    return (
-      <p>
-        Comments unavailable. <Button onClick={() => void feed.refetch()}>Try again</Button>
-      </p>
+  const query = useOwnComments(providerId)
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query
+  if (!query.data)
+    return loadFailed(query) ? (
+      <LoadError query={query}>The comments didn't load.</LoadError>
+    ) : (
+      <LoadingText>Loading comments…</LoadingText>
     )
-  const comments = feed.data.pages.flatMap((page, p) =>
-    page.items.flatMap((item, i) =>
-      item.comment ? [{ id: p + '-' + i, text: item.comment, createdAt: item.createdAt }] : [],
-    ),
-  )
+
+  const comments = query.data.pages.flatMap((page) => page.items)
   return (
     <>
-      {comments.length || !feed.hasNextPage ? <Comments comments={comments} /> : null}
-      {feed.isFetchNextPageError && <p>More comments could not be loaded.</p>}
-      {feed.hasNextPage && (
-        <Button disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
-          Load more comments
-        </Button>
+      {comments.length === 0 ? (
+        <p className={styles.quiet}>
+          {hasNextPage ? 'The reviews so far have only stars.' : 'No comments shared yet.'}
+        </p>
+      ) : (
+        <ul className={styles.comments}>
+          {comments.map((comment, i) => (
+            // Comments have no ID, and only get added at the end.
+            <li key={i}>
+              <p className={styles.commentText}>{comment.text}</p>
+              <p className={styles.commentDate}>{formatDate(comment.createdAt)}</p>
+            </li>
+          ))}
+        </ul>
       )}
+      {isFetchNextPageError ? (
+        <Alert
+          tone="error"
+          action={
+            <Button
+              variant="secondary"
+              size="small"
+              busy={isFetchingNextPage}
+              onClick={() => void fetchNextPage()}
+            >
+              Try again
+            </Button>
+          }
+        >
+          More comments didn't load.
+        </Alert>
+      ) : hasNextPage ? (
+        <Button
+          className={styles.moreComments}
+          variant="secondary"
+          busy={isFetchingNextPage}
+          onClick={() => void fetchNextPage()}
+        >
+          Show more comments
+        </Button>
+      ) : null}
     </>
   )
 }

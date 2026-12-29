@@ -1,5 +1,6 @@
 import { formatDate } from '@/shared/format'
-import { Alert, Button, LoadingText, PageLink, StatusMark, type StatusKind } from '@/shared/ui'
+import { loadFailed } from '@/shared/http/loadError'
+import { LoadError, LoadingText, PageLink, StatusMark, type StatusKind } from '@/shared/ui'
 import { daysLeft, inRenewalWindow, usePartnerNetwork } from '../hooks/usePartnerNetwork'
 import type { PartnerNetwork } from '../services/subscriptionService'
 import { formatPeriod } from './format'
@@ -25,20 +26,10 @@ function statusOf(data: PartnerNetwork): { kind: StatusKind; words: string; when
 export function PartnerNetworkSummary() {
   const partner = usePartnerNetwork()
 
-  if (partner.isPending) return <LoadingText>Loading Partner network…</LoadingText>
-  if (partner.isError)
-    return (
-      <Alert
-        tone="error"
-        action={
-          <Button variant="secondary" size="small" onClick={() => void partner.refetch()}>
-            Try again
-          </Button>
-        }
-      >
-        Couldn’t load your Partner network status.
-      </Alert>
-    )
+  if (loadFailed(partner))
+    return <LoadError query={partner}>Couldn’t load your Partner network status.</LoadError>
+
+  if (!partner.data) return <LoadingText>Loading Partner network…</LoadingText>
 
   const data = partner.data
   const status = statusOf(data)

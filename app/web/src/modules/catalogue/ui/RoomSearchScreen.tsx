@@ -3,21 +3,23 @@ import { useLocation, useNavigationType, useSearchParams } from 'react-router'
 import { plural } from '@/shared/format'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { useLoadError } from '@/shared/http/loadError'
 import {
   Alert,
   Button,
   ClosedSignPicture,
   EmptyState,
+  LoadError,
   LoadingText,
   MagnifierPicture,
   PageHeader,
   PageMessage,
+  RetryButton,
   SignpostPicture,
 } from '@/shared/ui'
 import { tabStorage } from '@/shared/stores/tabStorage'
-import { useRoomSearch, useSearchCities, useToday } from '../hooks/useRoomSearch'
+import { useResultRatings, useRoomSearch, useSearchCities, useToday } from '../hooks/useRoomSearch'
 import { RoomSearchForm } from './RoomSearchForm'
-import { usePartnerRatings } from '../hooks/useRoomSearch'
 import styles from './RoomSearchScreen.module.css'
 import { draftFromParams, draftToParams, filterCount, toQuery } from './searchRules'
 import { SearchResultCard } from './SearchResultCard'
@@ -36,7 +38,7 @@ export function RoomSearchScreen() {
   const query = toQuery(draft, today, countryOf)
   // A city in the URL that isn't in the list: the market isn't covered (ERR_INVALID_LOCATION).
   const unknownCity =
-    !cities.isPending && !cities.isError && draft.cityId !== '' && !countryOf(draft.cityId)
+    !cities.isPending && !cities.failed && draft.cityId !== '' && !countryOf(draft.cityId)
 
   // After pressing Search the answer comes into view and takes the focus: the filters can fill the whole window.
   const onAnswer = useCallback(() => {
@@ -62,17 +64,8 @@ export function RoomSearchScreen() {
           setParams(draftToParams(next))
         }}
       />
-      {cities.isError ? (
-        <Alert
-          tone="error"
-          action={
-            <Button variant="secondary" size="small" onClick={cities.refetch}>
-              Try again
-            </Button>
-          }
-        >
-          The list of cities didn't load.
-        </Alert>
+      {cities.failed ? (
+        <LoadError query={cities}>The list of cities didn't load.</LoadError>
       ) : unknownCity ? (
         <NotCovered />
       ) : query ? (
@@ -116,14 +109,17 @@ function Results({
   onAnswer: () => void
 }) {
   const search = useRoomSearch(query)
+  const error = useLoadError(search)
   const ownId = useSessionStore((s) => s.provider?.id)
   const location = useLocation()
   const items = useMemo(() => search.data?.pages.flatMap((page) => page.items) ?? [], [search.data])
-  const ratings = usePartnerRatings(
-    (search.data?.pages ?? []).map((page) =>
-      page.items.filter((item) => item.rating === undefined).map((item) => item.providerId),
-    ),
+  const ids = useMemo(
+    () =>
+      search.data?.pages.map((page) => [...new Set(page.items.map((item) => item.providerId))]) ??
+      [],
+    [search.data],
   )
+  const ratingOf = useResultRatings(ids)
   const partial = search.data?.pages.some((page) => page.partial) ?? false
   useKeepScroll(location.key, items.length > 0)
 
@@ -151,35 +147,24 @@ function Results({
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, isRefetchError, fetchNextPage])
 
-  if (search.isPending) return <LoadingText>Searching…</LoadingText>
-
   // Only when nothing loaded: a failed next page or refresh keeps the results already shown (`isError` is true then too).
-  if (search.isLoadingError) {
-    if (isUnavailable(search.error))
+  if (!search.data && error) {
+    if (isUnavailable(error))
       return (
         <PageMessage
           level={2}
           picture={<ClosedSignPicture />}
           title="Back in a moment"
-          action={<Button onClick={() => void search.refetch()}>Try again</Button>}
+          action={<RetryButton query={search} />}
         >
           Room search can't be reached right now. Try again in a few minutes.
         </PageMessage>
       )
-    if (isInvalidLocation(search.error)) return <NotCovered />
-    return (
-      <Alert
-        tone="error"
-        action={
-          <Button variant="secondary" size="small" onClick={() => void search.refetch()}>
-            Try again
-          </Button>
-        }
-      >
-        The search didn't work. Try again.
-      </Alert>
-    )
+    if (isInvalidLocation(error)) return <NotCovered />
+    return <LoadError query={search}>The search didn't work. Try again.</LoadError>
   }
+
+  if (!search.data) return <LoadingText>Searching…</LoadingText>
 
   const sharedPath = `?${location.search.slice(1)}`
   const countLine = hasNextPage
@@ -193,30 +178,20 @@ function Results({
       </h2>
       {isRefetchError ? (
         <div className={styles.partial}>
-          <Alert
-            tone="error"
-            action={
-              <Button variant="secondary" size="small" onClick={() => void search.refetch()}>
-                Try again
-              </Button>
-            }
-          >
+          <LoadError query={search}>
             The search didn't refresh. These results may be out of date.
-          </Alert>
+          </LoadError>
         </div>
       ) : partial ? (
         <div className={styles.partial}>
-          <Alert
+          <LoadError
+            // Loading the next page is not trying again.
+            query={{ isFetching: search.isRefetching, refetch: search.refetch }}
             tone="warning"
-            action={
-              <Button variant="secondary" size="small" onClick={() => void search.refetch()}>
-                Try again
-              </Button>
-            }
           >
             Part of the search didn't answer, so some providers may be missing. Try again in a few
             minutes.
-          </Alert>
+          </LoadError>
         </div>
       ) : null}
       {items.length === 0 ? (
@@ -235,9 +210,8 @@ function Results({
             {items.map((item) => (
               <li key={`${item.providerId}-${item.city}`}>
                 <SearchResultCard
-                  result={
-                    item.rating === undefined ? { ...item, rating: ratings[item.providerId] } : item
-                  }
+                  result={item}
+                  rating={ratingOf(item.providerId)}
                   isYou={item.providerId === ownId}
                   to={`/room-search/providers/${encodeURIComponent(item.providerId)}${sharedPath}`}
                 />
@@ -249,17 +223,24 @@ function Results({
               <Alert
                 tone="error"
                 action={
-                  <Button variant="secondary" size="small" onClick={() => void fetchNextPage()}>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    busy={isFetchingNextPage}
+                    onClick={() => void fetchNextPage()}
+                  >
                     Try again
                   </Button>
                 }
               >
                 More providers didn't load.
               </Alert>
-            ) : isFetchingNextPage ? (
-              <LoadingText>Loading more providers…</LoadingText>
             ) : hasNextPage ? (
-              <Button variant="secondary" onClick={() => void fetchNextPage()}>
+              <Button
+                variant="secondary"
+                busy={isFetchingNextPage}
+                onClick={() => void fetchNextPage()}
+              >
                 Show more providers
               </Button>
             ) : (

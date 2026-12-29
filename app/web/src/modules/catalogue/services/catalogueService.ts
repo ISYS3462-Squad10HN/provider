@@ -108,43 +108,13 @@ export interface RoomSearchQuery {
   amenities: Amenity[]
 }
 
-export interface ProviderRatingStatistics {
-  providerId: string
-  overallRating?: number | null
-  overallRatingCount: number
-  subcategories?: {
-    category: 'SERVICE' | 'FRIENDLINESS' | 'ROOM'
-    averageScore?: number | null
-    ratingCount?: number | null
-    presetOptions?: {
-      starGroup: '1_2_STARS' | '3_STARS' | '4_5_STARS'
-      optionCode?: string
-      label: string
-      selectionCount: number
-      percentage: number
-    }[]
-  }[]
-}
-
-function ratingStatistics(ids: string[], asProvider?: string) {
-  return httpClient.get<ProviderRatingStatistics[]>('/search/ratings', {
-    query: { providerIds: ids.join(',') },
-    asProvider,
-  })
-}
-
-export interface RatingSummary {
-  /** Out of 5; null while nobody has rated (`count` 0). */
-  overall: number | null
-  count: number
-}
-
-/** One provider in one city (the contract's RoomSearchReply item, plus the rating CP shares for providers). */
+/** One provider in one city (the contract's RoomSearchReply item). Its rating is a call of its own: `ratings`. */
 export interface SearchResult {
   providerId: string
   providerName: string
   category: ProviderCategory
-  logoUrl: string | null
+  /** Left out when there is none. */
+  logoUrl?: string | null
   city: string
   countryCode: CountryCode
   roomTypes: RoomType[]
@@ -154,8 +124,6 @@ export interface SearchResult {
   /** Cheapest room per night. */
   fromPrice: number
   currency: string
-  /** Null until a customer has rated the provider. */
-  rating?: RatingSummary | null
 }
 
 export interface SearchPage extends Page<SearchResult> {
@@ -178,30 +146,29 @@ export interface ProviderRoom {
   branchAddress: string
 }
 
-/** The three criteria customers rate (PP-RATE), each out of 5. */
-export interface ProviderRatings extends RatingSummary {
+/** What customers gave a provider, out of 5; a score is null while nobody has rated it (`count` 0). */
+export interface ProviderRatings {
+  overall: number | null
+  count: number
   service: number | null
   friendliness: number | null
   room: number | null
 }
 
 export interface RatingComment {
-  id: string
   text: string
   createdAt: string
 }
 
-/** W-13: one provider's rooms for the dates, read-only, with its ratings (PP-SEARCH-S02, S03). */
+/** W-13: one provider's rooms for the dates, read-only (PP-SEARCH-S02, S03). */
 export interface ProviderRooms {
   providerId: string
   providerName: string
   category: ProviderCategory
-  logoUrl: string | null
+  logoUrl?: string | null
   city: string
   countryCode: CountryCode
   rooms: ProviderRoom[]
-  ratings?: ProviderRatings | null
-  comments?: RatingComment[]
 }
 
 /** The stay W-13 shows rooms for: W-12's dates and guests. */
@@ -210,6 +177,37 @@ export type Stay = Pick<RoomSearchQuery, 'checkIn' | 'checkOut' | 'adults' | 'ch
 const list = (values: string[]) => (values.length > 0 ? values.join(',') : undefined)
 
 // ---- What the catalogue service sends. Empty fields are left out, not sent as null. ----
+
+export interface ProviderRatingStatistics {
+  providerId: string
+  overallRating?: number | null
+  overallRatingCount: number
+  subcategories?: {
+    category: 'SERVICE' | 'FRIENDLINESS' | 'ROOM'
+    averageScore?: number | null
+    ratingCount?: number | null
+    presetOptions?: {
+      starGroup: '1_2_STARS' | '3_STARS' | '4_5_STARS'
+      optionCode?: string
+      label: string
+      selectionCount: number
+      percentage: number
+    }[]
+  }[]
+}
+
+function ratingStatistics(providerIds: string[], asProvider?: string) {
+  return httpClient.get<ProviderRatingStatistics[]>(urls.search.ratings, {
+    query: { providerIds: providerIds.join(',') },
+    asProvider,
+  })
+}
+
+interface CatalogueComments {
+  /** A review can have stars and no words. */
+  items: { comment?: string | null; createdAt: string }[]
+  nextCursor?: string | null
+}
 
 interface CatalogueMarket {
   cityCode: string
@@ -395,34 +393,6 @@ export const catalogueService = {
       }),
     ),
 
-  comments: (id: string, cursor: string | null) =>
-    httpClient.get<{
-      items: { comment?: string | null; createdAt: string }[]
-      nextCursor?: string | null
-    }>(urls.search.provider(id) + '/comments', { query: { cursor } }),
-
-  ratingStatistics,
-
-  ratings: async (ids: string[]): Promise<Record<string, ProviderRatings | null>> => {
-    const rows = await ratingStatistics(ids)
-    return Object.fromEntries(
-      rows.map((row) => {
-        const score = (name: string) =>
-          row.subcategories?.find((c) => c.category === name)?.averageScore ?? null
-        return [
-          row.providerId,
-          {
-            overall: row.overallRating ?? null,
-            count: row.overallRatingCount,
-            service: score('SERVICE'),
-            friendliness: score('FRIENDLINESS'),
-            room: score('ROOM'),
-          },
-        ]
-      }),
-    )
-  },
-
   searchRooms: (query: RoomSearchQuery, cursor: string | null) =>
     httpClient.get<SearchPage>(urls.search.rooms, {
       query: {
@@ -446,6 +416,43 @@ export const catalogueService = {
     httpClient.get<ProviderRooms>(urls.search.provider(providerId), {
       query: { ...stay, city: cityId || undefined },
     }),
+
+  ratingStatistics,
+
+  /**
+   * The ratings of up to 50 providers, by provider ID. The Customer Portal answers this one, so it can be slow or
+   * down while the rooms are fine.
+   */
+  ratings: async (providerIds: string[]): Promise<Record<string, ProviderRatings>> => {
+    const found = await ratingStatistics(providerIds)
+    return Object.fromEntries(
+      found.map(({ providerId, overallRating, overallRatingCount, subcategories = [] }) => {
+        const score = (name: string) =>
+          subcategories.find(({ category }) => category === name)?.averageScore ?? null
+        const ratings: ProviderRatings = {
+          overall: overallRating ?? null,
+          count: overallRatingCount,
+          service: score('SERVICE'),
+          friendliness: score('FRIENDLINESS'),
+          room: score('ROOM'),
+        }
+        return [providerId, ratings]
+      }),
+    )
+  },
+
+  /** Guests' comments, a page of reviews at a time. Only the provider they are about may read them. */
+  comments: async (providerId: string, cursor: string | null): Promise<Page<RatingComment>> => {
+    const page = await httpClient.get<CatalogueComments>(urls.search.comments(providerId), {
+      query: { cursor },
+    })
+    return {
+      items: page.items.flatMap(({ comment, createdAt }) =>
+        comment ? [{ text: comment, createdAt }] : [],
+      ),
+      nextCursor: page.nextCursor ?? null,
+    }
+  },
 
   // Room photos: sample backend only until #131 connects them to the catalogue service.
   uploadPhotos: (branchId: string, roomId: string, files: File[], asProvider?: string | null) => {
