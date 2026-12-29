@@ -1,0 +1,74 @@
+# Starts the whole deployment, adds the sample data and checks it from outside.
+name: Deployment
+
+on:
+  push:
+    branches: ["main"]
+    paths: &paths
+      - "deploy/**"
+      - "services/*/src/main/**"
+      - "services/*/pom.xml"
+      - "services/*/Dockerfile"
+      - "services/booking/booking-edge.conf"
+      - "app/web/Dockerfile"
+      - "app/web/docker/**"
+      - ".github/workflows/deploy.yml"
+  pull_request:
+    branches: ["main"]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  start-and-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Create the settings
+        run: node setup.mjs
+
+      - name: Build the images
+        run: docker compose --progress plain build --quiet
+
+      - name: Start
+        run: docker compose up -d --wait --wait-timeout 300
+
+      - name: Add the sample data
+        run: docker compose run --rm seed
+
+      - name: Adding it again changes nothing
+        run: docker compose run --rm seed | tee seed.log && grep -q 'nothing added' seed.log
+
+      - name: Check
+        run: node check.mjs --failover
+
+      - name: Stop, start and check again
+        run: |
+          docker compose down
+          docker compose up -d --wait --wait-timeout 300
+          node check.mjs
+
+      - name: Memory in use
+        run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
+
+      - name: Logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 100
