@@ -97,6 +97,12 @@ The baseline schema supports requests without a city. For the proposed [market-s
 
 For requests with a valid provider ID and reply headers, malformed fields return `ERR_INVALID_REQUEST`, a reused key with different bytes returns `ERR_IDEMPOTENCY_CONFLICT`, and temporary storage failures return `ERR_SOURCE_UNAVAILABLE`. A retry can reuse the same correlation ID, idempotency key, and request bytes. The requester can accept one matching reply.
 
+## Ratings and reviews
+
+For ratings and reviews, PP sends an on-demand `{"providerIds":["provider-1"]}` over `rs.pp.cp.rating-statistics.request` and reads CP's calculated figures from `rs.cp.pp.rating-statistics.reply`. A successful zero-count result has a null average. Review pages use `rs.pp.cp.public-reviews.request` and `rs.cp.pp.public-reviews.reply` for the signed-in provider, with up to ten comments per page and an optional CP cursor. See the [review feed contract](https://github.com/ISYS3462-Squad10HN/api-contract/blob/main/API%20contracts/local-review-feed.yaml).
+
+PP waits for its reply listener to have a partition for the reply topic before sending. A read allows up to four attempts, with two seconds per attempt and backoff of 100, 200, and 400 ms plus up to 50 ms of jitter. Retries keep the same request body, correlation ID, idempotency key and timestamp. Exhaustion returns HTTP `503`. Review cursors rejected by CP return `400`, and forbidden review scopes return `403`. PP requests fresh data on each read and keeps no local ratings or review cache.
+
 ## Verification
 
 Unit tests cover filtering, paging, location failures and provider lookup. To run the PostgreSQL integration tests locally from this directory with Java 25 and Docker Compose, run

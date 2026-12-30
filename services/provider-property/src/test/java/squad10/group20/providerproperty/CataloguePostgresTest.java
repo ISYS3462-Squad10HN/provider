@@ -54,6 +54,10 @@ class CataloguePostgresTest {
         if (admin != null) admin.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
     }
 
+    private static java.time.Instant databaseNow() {
+        return db.queryForObject("SELECT clock_timestamp()", java.time.OffsetDateTime.class).toInstant();
+    }
+
     private RoomInput input(String policy, int quantity) {
         return new RoomInput("Double", "DOUBLE_BED", null, false, quantity, 2,
                 new BigDecimal("12000"), "JPY", List.of("FREE_WIFI"), policy);
@@ -180,7 +184,7 @@ class CataloguePostgresTest {
         var foreign = catalogue.saveRoom("JP", other.id(), otherBranch.branchId(), null, input(null, 2));
 
         catalogue.assignPolicyRooms("JP", owner.id(), policy.policyId(), List.of(first.roomId()));
-        var assigned = java.time.Instant.now();
+        var assigned = databaseNow();
         assertThrows(CatalogueException.class, () -> catalogue.assignPolicyRooms("JP", owner.id(),
                 policy.policyId(), List.of(second.roomId(), foreign.roomId())));
         assertEquals(policy.policyId(), catalogue.room("JP", owner.id(), first.roomId()).policyId());
@@ -192,7 +196,7 @@ class CataloguePostgresTest {
         assertEquals(policy.policyId(), updated.policyId());
         assertEquals(0, second.nightlyPrice().compareTo(updated.nightlyPrice()));
         assertTrue(catalogue.historicalPolicy("JP", first.roomId(), assigned).orElseThrow().active());
-        assertTrue(catalogue.historicalPolicy("JP", first.roomId(), java.time.Instant.now()).isEmpty());
+        assertTrue(catalogue.historicalPolicy("JP", first.roomId(), databaseNow()).isEmpty());
 
         catalogue.savePolicy("JP", owner.id(), policy.policyId(),
                 new PolicyInput("Assignment saver", null, BigDecimal.TEN, null, null, false));
@@ -205,21 +209,21 @@ class CataloguePostgresTest {
         var policy = catalogue.savePolicy("JP", owner.id(), null,
                 new PolicyInput("History saver", null, BigDecimal.TEN, null, null, true));
         var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(policy.policyId(), 2));
-        var before = java.time.Instant.now();
+        var before = databaseNow();
         var edited = catalogue.savePolicy("JP", owner.id(), policy.policyId(),
                 new PolicyInput("History saver", null, new BigDecimal("20"), null, null, true));
-        var afterEdit = java.time.Instant.now();
+        var afterEdit = databaseNow();
         assertEquals(policy.revision() + 1, edited.revision());
         assertEquals(0, catalogue.historicalPolicy("JP", room.roomId(), before).orElseThrow()
                 .percentage().compareTo(BigDecimal.TEN));
         assertEquals(edited.revision(), catalogue.historicalPolicy("JP", room.roomId(), afterEdit).orElseThrow().revision());
         catalogue.savePolicy("JP", owner.id(), policy.policyId(),
                 new PolicyInput("History saver", null, new BigDecimal("20"), null, null, false));
-        var afterCancel = java.time.Instant.now();
+        var afterCancel = databaseNow();
         assertFalse(catalogue.historicalPolicy("JP", room.roomId(), afterCancel).orElseThrow().active());
         catalogue.archiveRoom("JP", owner.id(), room.roomId());
         assertTrue(catalogue.historicalPolicy("JP", room.roomId(), before).orElseThrow().active());
-        assertTrue(catalogue.historicalPolicy("JP", room.roomId(), java.time.Instant.now()).isEmpty());
+        assertTrue(catalogue.historicalPolicy("JP", room.roomId(), databaseNow()).isEmpty());
     }
 
     @Test void concurrentCancellationAndDelayedVerificationRetainOriginalDiscount() throws Exception {
@@ -228,7 +232,7 @@ class CataloguePostgresTest {
         var policy = catalogue.savePolicy("JP", owner.id(), null,
                 new PolicyInput("Concurrent Saver", null, BigDecimal.TEN, null, null, true));
         var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(policy.policyId(), 2));
-        var submitted = java.time.Instant.now();
+        var submitted = databaseNow();
         var cancellationWritten = new java.util.concurrent.CountDownLatch(1);
         var submissionStarted = new java.util.concurrent.CountDownLatch(1);
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
@@ -248,7 +252,7 @@ class CataloguePostgresTest {
             var original = submission.get(5, java.util.concurrent.TimeUnit.SECONDS);
             assertTrue(original.active());
             assertEquals(policy.revision(), original.revision());
-            var current = catalogue.historicalPolicy("JP", room.roomId(), java.time.Instant.now()).orElseThrow();
+            var current = catalogue.historicalPolicy("JP", room.roomId(), databaseNow()).orElseThrow();
             assertEquals(ended.revision(), current.revision());
             assertFalse(current.active());
         }

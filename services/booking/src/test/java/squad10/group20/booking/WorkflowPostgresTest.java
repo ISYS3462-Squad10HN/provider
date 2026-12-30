@@ -21,6 +21,7 @@ class WorkflowPostgresTest {
     static final String SCHEMA = "workflow_"+UUID.randomUUID().toString().replace("-","");
     static JdbcTemplate admin;
     static HttpServer account;
+    static final java.util.concurrent.atomic.AtomicBoolean premiumPolicyActive = new java.util.concurrent.atomic.AtomicBoolean(true);
     @Autowired WorkflowController workflow;
     @Autowired RoomArchiveGuard guard;
     @Autowired JdbcTemplate db;
@@ -42,11 +43,15 @@ class WorkflowPostgresTest {
             try (var out = exchange.getResponseBody()) { out.write(body); }
         });
         account.createContext("/internal/booking-inventory/quote", exchange -> {
-            byte[] body = """
+            var stay = new tools.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody());
+            String discount = "discount-room".equals(stay.path("roomId").stringValue(null)) && premiumPolicyActive.get()
+                    ? ",\"discountId\":\"premium-policy\",\"discountName\":\"Premium\",\"discountPercentage\":10,\"discountRevision\":1"
+                    : "";
+            byte[] body = ("""
                     {"country":"JP","branchId":"joint-branch","branchName":"Tokyo",
                     "roomName":"Double","providerName":"Joint test hotel","maxGuests":2,
-                    "available":3,"nightlyPrice":60}
-                    """.getBytes(StandardCharsets.UTF_8);
+                    "available":3,"nightlyPrice":60
+                    """ + discount + "}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
             try (var out = exchange.getResponseBody()) { out.write(body); }
@@ -137,12 +142,40 @@ class WorkflowPostgresTest {
                 """, Integer.class));
     }
 
-    private tools.jackson.databind.node.ObjectNode quoteAndCapture(String orderId) {
+    @Test void appliesOnlyAnEligiblePolicyAndKeepsIssuedQuotesAfterCancellation() {
+        var now = java.time.Instant.now();
+        var standard = quoteRequest("discount-standard", "discount-room");
+        var expired = quoteRequest("discount-expired", "discount-room").put("membershipTier", "PREMIUM")
+                .put("membershipValidUntil", now.minusSeconds(60).toString());
+        var premium = quoteRequest("discount-premium", "discount-room").put("membershipTier", "PREMIUM")
+                .put("membershipValidUntil", now.plusSeconds(3600).toString());
+        assertEquals(12000L, reservations.quote(standard).get("amountMinor"));
+        assertEquals(12000L, reservations.quote(expired).get("amountMinor"));
+        var issued = reservations.quote(premium);
+        assertEquals(10800L, issued.get("amountMinor"));
+        assertEquals(1200L, issued.get("discountAmountMinor"));
+        assertEquals("premium-policy", issued.get("appliedDiscountId"));
+
+        premiumPolicyActive.set(false);
+        try {
+            assertEquals(issued, reservations.quote(premium));
+            var afterCancellation = premium.deepCopy().put("orderId", "discount-after-cancellation");
+            assertEquals(12000L, reservations.quote(afterCancellation).get("amountMinor"));
+        } finally {
+            premiumPolicyActive.set(true);
+        }
+    }
+
+    private tools.jackson.databind.node.ObjectNode quoteRequest(String orderId, String roomId) {
         var arrival = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tokyo")).plusDays(10);
-        var request = json.createObjectNode().put("originSquadId", "SQUAD-10").put("orderId", orderId)
-                .put("providerId", "owner").put("roomId", "joint-room").put("checkInDate", arrival.toString())
+        return json.createObjectNode().put("originSquadId", "SQUAD-10").put("orderId", orderId)
+                .put("providerId", "owner").put("roomId", roomId).put("checkInDate", arrival.toString())
                 .put("checkOutDate", arrival.plusDays(2).toString()).put("roomQuantity", 1)
                 .put("adults", 2).put("children", 0).put("membershipTier", "STANDARD");
+    }
+
+    private tools.jackson.databind.node.ObjectNode quoteAndCapture(String orderId) {
+        var request = quoteRequest(orderId, "joint-room");
         var quote = reservations.quote(request);
         assertEquals(12000L, quote.get("amountMinor"));
         request.put("quoteId", (String) quote.get("quoteId")).put("customerId", "joint-guest");
