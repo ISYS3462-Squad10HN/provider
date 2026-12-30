@@ -272,10 +272,11 @@ public class AuthServiceImpl implements AuthService {
 		// Already there when an earlier try made the account but failed after it: this one only signs in.
 		AccountRoute route = directory.findSsoRoute(ticket.identity().provider(), ticket.identity().subject())
 				.orElseGet(() -> directory.createSsoAccount(ticket.identity(), fields));
-		directory.cacheRoute("EMAIL", fields.email(), route);
-		directory.cacheRoute("PHONE", fields.phone(), route);
 		AccountRecord account = directory.findAccount(route).orElseThrow(
 				() -> new AccountUnavailableException("New account could not be read from its shard"));
+		verifySsoIdentity(account, ticket.identity());
+		directory.cacheRoute("EMAIL", account.email(), route);
+		directory.cacheRoute("PHONE", account.phone(), route);
 		return issueForTicket(request.ticket(), sessionFor(account, ticket.identity()));
 	}
 

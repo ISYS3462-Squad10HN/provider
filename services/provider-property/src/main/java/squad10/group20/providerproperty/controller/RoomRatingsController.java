@@ -7,16 +7,19 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.http.HttpStatus;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConsumerSeekAware;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 @RestController
-public class RoomRatingsController {
+public class RoomRatingsController implements ConsumerSeekAware {
     static final String REQUEST = "rs.pp.cp.rating-statistics.request";
     static final String REPLY = "rs.cp.pp.rating-statistics.reply";
     @JsonIgnoreProperties(ignoreUnknown=true)
@@ -25,7 +28,8 @@ public class RoomRatingsController {
     @JsonIgnoreProperties(ignoreUnknown=true)
     public record Category(String category, Double averageScore, Integer ratingCount, List<PresetOption> presetOptions) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
-    public record Stats(String providerId, Double overallRating, int overallRatingCount, List<Category> subcategories) {}
+    public record Stats(String providerId, @JsonProperty(required=true) Double overallRating,
+                        @JsonProperty(required=true) int overallRatingCount, List<Category> subcategories) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
     record Reply(String status, List<Stats> providers) {}
     static final String COMMENTS_REQUEST = "rs.pp.cp.public-reviews.request";
@@ -36,6 +40,7 @@ public class RoomRatingsController {
     public record CommentPage(String status, List<Comment> items, String nextCursor) {}
     record Pending(String key, String topic, CompletableFuture<String> reply) {}
     private final ConcurrentMap<String,Pending> pending = new ConcurrentHashMap<>();
+    private final Set<TopicPartition> assigned = ConcurrentHashMap.newKeySet();
     private final KafkaTemplate<String,String> kafka;
     private final ObjectMapper json;
 
@@ -53,11 +58,20 @@ public class RoomRatingsController {
             var reply = json.readValue(raw, Reply.class);
             if (reply == null || !"SUCCESS".equals(reply.status()) || reply.providers() == null
                     || reply.providers().size() != providerIds.size()
-                    || reply.providers().stream().anyMatch(Objects::isNull)
+                    || reply.providers().stream().anyMatch(stats -> stats == null
+                            || !validScore(stats.overallRating(), stats.overallRatingCount())
+                            || stats.subcategories() == null || stats.subcategories().stream().anyMatch(category ->
+                                    category == null || category.ratingCount() == null
+                                    || !validScore(category.averageScore(), category.ratingCount())
+                                    || category.presetOptions() == null))
                     || !reply.providers().stream().map(Stats::providerId).collect(java.util.stream.Collectors.toSet())
                             .equals(Set.copyOf(providerIds))) return null;
             return reply.providers();
         });
+    }
+
+    private static boolean validScore(Double average, int count) {
+        return count == 0 ? average == null : count > 0 && average != null && average >= 1 && average <= 5;
     }
 
     @GetMapping("/api/search/providers/{id}/comments")
@@ -84,21 +98,24 @@ public class RoomRatingsController {
     private <T> T exchange(String topic, String replyTopic, String key, Object body,
             java.util.function.Function<String,T> decode) {
         String correlation = UUID.randomUUID().toString();
+        String sentAt = Instant.now().toString();
         String payload = json.writeValueAsString(body);
         try {
             for (int attempt = 0; attempt < 4; attempt++) {
+                if (attempt > 0) Thread.sleep((100L << (attempt-1)) + ThreadLocalRandom.current().nextInt(51));
+                if (assigned.stream().noneMatch(partition -> partition.topic().equals(replyTopic))) break;
                 var future = new CompletableFuture<String>();
                 pending.put(correlation, new Pending(key, replyTopic, future));
-                if (attempt > 0) Thread.sleep((100L << (attempt-1)) + ThreadLocalRandom.current().nextInt(100));
                 var request = new ProducerRecord<String,String>(topic, key, payload);
                 Map.of("correlationId",correlation,"idempotencyKey",correlation,"replyTo",replyTopic,
-                        "sentAt",Instant.now().toString()).forEach((name,value) ->
+                        "sentAt",sentAt).forEach((name,value) ->
                         request.headers().add(name,value.getBytes(StandardCharsets.UTF_8)));
                 try {
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
                     kafka.send(request).whenComplete((result,error) -> {
                         if (error != null) future.completeExceptionally(error);
                     });
-                    T result = decode.apply(future.get(2, TimeUnit.SECONDS));
+                    T result = decode.apply(future.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
                     if (result != null) return result;
                 } catch (ExecutionException | TimeoutException | org.springframework.kafka.KafkaException | tools.jackson.core.JacksonException unavailable) {
                     // Retry the same logical read with its original correlation and idempotency keys.
@@ -112,7 +129,17 @@ public class RoomRatingsController {
         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Partner feedback unavailable.");
     }
 
-    // A separate reply group lets each replica recover the replies for its own waiting callers.
+    @Override
+    public void onPartitionsAssigned(Map<TopicPartition,Long> assignments, ConsumerSeekCallback callback) {
+        assigned.addAll(assignments.keySet());
+    }
+
+    @Override
+    public void onPartitionsRevoked(Collection<TopicPartition> partitions) {
+        assigned.removeAll(partitions);
+    }
+
+    // A separate reply group lets each replica receive replies for its own waiting callers.
     @KafkaListener(topics={REPLY,COMMENTS_REPLY}, groupId="pp-property-ratings-${random.uuid}", properties="auto.offset.reset=latest")
     public void receive(ConsumerRecord<String,String> record) {
         var header = record.headers().lastHeader("correlationId");

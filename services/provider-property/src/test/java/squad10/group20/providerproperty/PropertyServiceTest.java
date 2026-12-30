@@ -50,6 +50,36 @@ class PropertyServiceTest {
                 List.of(), amenities, null, null, 1, 2, 0, cursor, 1);
     }
 
+    @Test void mismatchedMarketNeverQueriesTheDirectoryOrShards() {
+        var bad = new SearchRequest("EXACT", null, "Seoul", "JP", "KR-SEL",
+                null, null, null, null, null, null, null, null, null, 10);
+        assertEquals("ERR_INVALID_LOCATION", service.search(bad).error().errorCode());
+        verifyNoInteractions(repository);
+    }
+
+    @Test void aSelectedShardFailureNeverReturnsAnEmptySuccessOrQueriesAnotherShard() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, null, null))
+                .thenThrow(new DataAccessResourceFailureException("JP down"));
+        var reply = service.search(request("EXACT", null));
+        assertEquals("FAILURE", reply.status());
+        assertEquals("ERR_SOURCE_UNAVAILABLE", reply.error().errorCode());
+        assertTrue(reply.items().isEmpty());
+        verify(repository).market("JP", "JP-TYO");
+        verify(repository).listings("JP", "JP-TYO", null, null, null, null);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test void inventoryTotalNeverWrapsNegative() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        var listings = java.util.stream.Stream.of("room-1", "room-2").map(id ->
+                new Listing("A", "A", "HOTEL", null, "branch", null, "JP-TYO", id, id, "DOUBLE_BED",
+                        Integer.MAX_VALUE, Integer.MAX_VALUE, 2, BigDecimal.TEN, "USD",
+                        List.of("FREE_WIFI", "KITCHEN"), List.of(), null)).toList();
+        when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(listings);
+        assertEquals(Integer.MAX_VALUE, service.search(request("EXACT", null)).items().getFirst().totalAvailableRooms());
+    }
+
     @Test void fullTextRanksEligibleRoomsAndBindsNormalizedQuery() {
         when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
         when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(List.of(
@@ -184,8 +214,8 @@ class PropertyServiceTest {
 
     @Test void staysAllowThirtyNightsButRejectThirtyOne() {
         var start = java.time.LocalDate.of(2027, 1, 1);
-        var valid = new RoomsRequest("P", null, start, start.plusDays(30), 1);
-        var invalid = new RoomsRequest("P", null, start, start.plusDays(31), 1);
+        var valid = new RoomsRequest("P", null, start, start.plusDays(30), 1, null);
+        var invalid = new RoomsRequest("P", null, start, start.plusDays(31), 1, null);
         assertEquals("NOT_FOUND", service.rooms(valid).status());
         assertEquals("ERR_INVALID_REQUEST", service.rooms(invalid).error().errorCode());
     }
@@ -199,8 +229,29 @@ class PropertyServiceTest {
         when(repository.countriesForProvider("P")).thenReturn(List.of("JP"));
         when(repository.listings("JP", null, "P", "R", null, null))
                 .thenReturn(List.of(room("P", "R", "DOUBLE_BED", List.of())));
-        var reply = service.rooms(new RoomsRequest("P", "R", null, null, 1));
+        var reply = service.rooms(new RoomsRequest("P", "R", null, null, 1, null));
         assertEquals("branch", reply.rooms().getFirst().branchId());
         assertEquals("R", reply.rooms().getFirst().roomId());
     }
+    @Test void roomDetailsAndListingsStayInTheRequestedMarket() {
+        var in = java.time.LocalDate.of(2027, 1, 1);
+        var out = in.plusDays(1);
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.market("KR", "KR-SEL")).thenReturn(Optional.of(
+                new Market("KR", "KR-SEL", "Seoul", "Asia/Seoul")));
+        var soldOut = new Listing("P", "Hotel", "HOTEL", null, "B", null, "JP-TYO", "R", "Twin",
+                "SINGLE_TWIN_BED", 2, 0, 2, new BigDecimal("80"), "USD", List.of(), List.of(), null);
+        when(repository.listings("JP", "JP-TYO", "P", "R", in, out)).thenReturn(List.of(soldOut));
+        when(repository.listings("JP", "JP-TYO", "P", null, in, out)).thenReturn(List.of(soldOut));
+
+        var detail = service.rooms(new RoomsRequest("P", "R", in, out, null, "JP-TYO"));
+        assertEquals("JP-TYO", detail.cityCode());
+        assertEquals(0, detail.rooms().getFirst().availableQuantity());
+        assertTrue(service.rooms(new RoomsRequest("P", null, in, out, 1, "JP-TYO")).rooms().isEmpty());
+        var wrongCity = service.rooms(new RoomsRequest("P", "R", in, out, null, "KR-SEL"));
+        assertEquals("NOT_FOUND", wrongCity.status());
+        assertEquals("KR-SEL", wrongCity.cityCode());
+        verify(repository, never()).countriesForProvider(any());
+    }
+
 }

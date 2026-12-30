@@ -44,8 +44,6 @@ services:
       retries: 24
   booking-standby:
     <<: *booking
-    depends_on:
-      booking: {condition: service_healthy}
   booking-edge:
     image: nginx:1.27-alpine
     ports:
@@ -53,7 +51,7 @@ services:
     volumes:
       - ./booking-edge.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      booking: {condition: service_healthy}
-      booking-standby: {condition: service_healthy}
+      booking: {condition: service_started}
+      booking-standby: {condition: service_started}
 volumes:
   booking_data:

@@ -78,7 +78,7 @@ EXACT applies filters to one room before grouping and paging. Omitted mode retai
 
 ### Request and reply examples
 
-Publish JSON to the request topics with UTF-8 headers `correlationId` (UUID), `idempotencyKey` (16–128 characters), `replyTo` (the matching reply topic), and `sentAt` (ISO instant). Optional `traceparent` is copied to the reply. Invalid headers and invalid room requests are sent through the configured retry/dead-letter handling.
+CP publishes requests and PP publishes responses using the [shared AsyncAPI contract](https://github.com/ISYS3462-Squad10HN/api-contract/blob/main/API%20contracts/customer-provider.asyncapi.yaml). Publish JSON with UTF-8 headers `correlationId` (UUID), `idempotencyKey` (16–128 characters), `replyTo` (the matching reply topic), and `sentAt` (ISO instant). Optional `traceparent` is copied to the reply. Replies use the request key and correlation ID. Requests with invalid headers, unreadable JSON, or no usable provider ID use the configured retry and dead-letter handling, as do reply publication failures.
 
 Search request:
 
@@ -90,15 +90,39 @@ Search request:
 
 Search replies contain `status`, `items`, `nextCursor`, `hasMore`, optional `matchMode` and `error`. Each item includes provider identity, location, offered room types, amenities, availability and starting USD price per night.
 
+Search resolves the country and city in the market directory, then queries only the country's catalogue shard. A missing or mismatched market returns an error, and a storage failure returns `ERR_SOURCE_UNAVAILABLE` with no partial page. The provider availability total is capped at the largest supported 32-bit count. Ratings are requested separately from CP for the returned provider IDs.
+
 Rooms request:
 
 ```json
-{"providerId":"...","roomId":"...","checkInDate":"2026-12-24","checkOutDate":"2026-12-26","roomQuantity":1}
+{"providerId":"provider-1","roomId":"room-1","checkInDate":"2026-12-24","checkOutDate":"2026-12-26","roomQuantity":1}
 ```
 
-Only `providerId` is required. Rooms replies contain `status`, provider details and `rooms` with branch address, availability, USD nightly price, amenities, image URLs and nullable discount policy. Failures include `error.errorCode` and `error.message`.
+Only `providerId` is required. Supply both stay dates or neither. Undated requests use listed quantity. Dated requests use the lowest available quantity across the nights of the stay, excluding checkout. Replies carry public provider and room fields, including the original room and branch IDs, ordered image URLs, a public branch address when available, and a nullable discount policy.
 
-The room request contract currently has no branch or market selector. Booking must verify the selected provider and room against the returned branch and obtain an authoritative quote. This service does not implement booking creation, payment, PMS routing or inventory reservation.
+The baseline schema supports requests without a city. For the proposed [market-scoped lookup](https://github.com/ISYS3462-Squad10HN/api-contract/issues/22), PP also accepts `"cityCode":"JP-TYO"`, filters by that market before returning any room, and echoes the city on scoped replies. A room in another city yields a scoped `NOT_FOUND`. A scoped individual-room request without `roomQuantity` can return zero availability. When a minimum quantity is requested, a known listing with insufficient inventory yields an empty successful reply. Booking still verifies the selected branch and issues the authoritative quote.
+
+For requests with a valid provider ID and reply headers, malformed fields return `ERR_INVALID_REQUEST`, a reused key with different bytes returns `ERR_IDEMPOTENCY_CONFLICT`, and temporary storage failures return `ERR_SOURCE_UNAVAILABLE`. A retry can reuse the same correlation ID, idempotency key, and request bytes. The requester can accept one matching reply.
+
+## Ratings and reviews
+
+For ratings and reviews, PP sends an on-demand `{"providerIds":["provider-1"]}` over `rs.pp.cp.rating-statistics.request` and reads CP's calculated figures from `rs.cp.pp.rating-statistics.reply`. A successful zero-count result has a null average. Review pages use `rs.pp.cp.public-reviews.request` and `rs.cp.pp.public-reviews.reply` for the signed-in provider, with up to ten comments per page and an optional CP cursor. See the [review feed contract](https://github.com/ISYS3462-Squad10HN/api-contract/blob/main/API%20contracts/local-review-feed.yaml).
+
+PP waits for its reply listener to have a partition for the reply topic before sending. A read allows up to four attempts, with two seconds per attempt and backoff of 100, 200, and 400 ms plus up to 50 ms of jitter. Retries keep the same request body, correlation ID, idempotency key and timestamp. Exhaustion returns HTTP `503`. Review cursors rejected by CP return `400`, and forbidden review scopes return `403`. PP requests fresh data on each read and keeps no local ratings or review cache.
+
+## Regional events
+
+CP provisions `rs.cp.pp.event-suggestion.request` and `rs.pp.cp.event-suggestion.reply`. Set `PROPERTY_KAFKA_EVENTS_ENABLED=true` when the PP service has permission to consume and publish on those topics and to write its event dead-letter topic (`PROPERTY_EVENTS_DLQ`). The request and reply use the favorite ID as the Kafka key. PP echoes the correlation ID. A replay with the same correlation must keep the original payload. A new correlation can request a fresh ranking for the same favorite.
+
+Example request:
+
+```json
+{"favoriteId":"favorite-1","eventId":"event-1","eventName":"Spring Festival","eventCity":"Seoul","eventCountry":"KR","eventCityCode":"KR-SEL","eventStartDate":"2027-04-12","eventEndDate":"2027-04-18"}
+```
+
+PP checks the single event-market shard for rooms available every night. Checkout is excluded and a one-day event uses one night. It requests current ratings from CP, excludes unrated providers, and returns at most two ranked providers. Rating ties break by provider ID. The reply includes the event and favorite IDs, location, publication time, and public provider data. It uses the cheapest eligible room for the displayed nightly price and branch name. If the catalogue or rating source fails, PP lets Kafka retry the request and uses the dead-letter topic if processing still fails. A failed lookup produces no empty success reply.
+
+CP schedules the exchange for immediate delivery for ongoing events and favorites made within two months of the start. CP schedules earlier favorites for two months before the start and checks the favorite and active Premium eligibility again before delivery. PP ranks on request and sends no customer information.
 
 ## Verification
 

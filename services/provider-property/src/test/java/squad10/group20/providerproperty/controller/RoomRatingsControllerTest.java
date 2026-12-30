@@ -1,9 +1,11 @@
 package squad10.group20.providerproperty.controller;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.ObjectMapper;
@@ -11,6 +13,59 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class RoomRatingsControllerTest {
+    @Test void exhaustedRetriesReturn503AndTheNextReadCanRecover() {
+        KafkaTemplate<String,String> kafka = mock(KafkaTemplate.class);
+        var controller = new RoomRatingsController(kafka, new ObjectMapper());
+        controller.onPartitionsAssigned(Map.of(new TopicPartition(RoomRatingsController.REPLY, 0), 0L), null);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(call -> {
+            ProducerRecord<String,String> request = call.getArgument(0);
+            String body = attempts.incrementAndGet() <= 4
+                    ? """
+                      {"status":"SUCCESS","providers":[{"providerId":"a","subcategories":[]}]}
+                      """
+                    : """
+                      {"status":"SUCCESS","providers":[{"providerId":"a","overallRating":null,"overallRatingCount":0,"subcategories":[]}]}
+                      """;
+            var reply = new ConsumerRecord<>(RoomRatingsController.REPLY, 0, 0, "a", body);
+            reply.headers().add(request.headers().lastHeader("correlationId"));
+            controller.receive(reply);
+            return CompletableFuture.completedFuture(null);
+        });
+        var unavailable = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> controller.ratings(List.of("a")));
+        assertEquals(503, unavailable.getStatusCode().value());
+        assertEquals(4, attempts.get());
+        assertNull(controller.ratings(List.of("a")).getFirst().overallRating());
+        assertEquals(5, attempts.get());
+    }
+
+    @Test void reviewPagesUseTheOwnerAndPreserveThePartnerCursor() {
+        KafkaTemplate<String,String> kafka = mock(KafkaTemplate.class);
+        var json = new ObjectMapper();
+        var controller = new RoomRatingsController(kafka, json);
+        var id = java.util.UUID.randomUUID();
+        var owner = new squad10.group20.providerproperty.config.ProviderAccess.Provider(
+                id.toString(), "Example", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+        controller.onPartitionsAssigned(Map.of(new TopicPartition(RoomRatingsController.COMMENTS_REPLY, 0), 0L), null);
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(call -> {
+            ProducerRecord<String,String> request = call.getArgument(0);
+            assertEquals(RoomRatingsController.COMMENTS_REQUEST, request.topic());
+            var body = json.readTree(request.value());
+            assertEquals(id.toString(), body.path("providerId").stringValue(null));
+            assertEquals("before", body.path("cursor").stringValue(null));
+            var reply = new ConsumerRecord<>(RoomRatingsController.COMMENTS_REPLY, 0, 0, id.toString(),
+                    """
+                    {"status":"OK","items":[{"comment":"Good stay","createdAt":"2027-01-01T00:00:00Z"}],"nextCursor":"after"}
+                    """);
+            reply.headers().add(request.headers().lastHeader("correlationId"));
+            controller.receive(reply);
+            return CompletableFuture.completedFuture(null);
+        });
+        var page = controller.comments(id, "before", owner);
+        assertEquals("Good stay", page.items().getFirst().comment());
+        assertEquals("after", page.nextCursor());
+    }
     @Test void rejectsAnotherProvidersCommentScopeBeforeSendingAnything() {
         KafkaTemplate<String,String> kafka = mock(KafkaTemplate.class);
         var controller = new RoomRatingsController(kafka, new ObjectMapper());
@@ -25,11 +80,18 @@ class RoomRatingsControllerTest {
     @Test void retriesTheLogicalReadAndAcceptsTheMatchingReply() {
         KafkaTemplate<String,String> kafka = mock(KafkaTemplate.class);
         var controller = new RoomRatingsController(kafka, new ObjectMapper());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> controller.ratings(List.of("a")));
+        verifyNoInteractions(kafka);
+        controller.onPartitionsAssigned(Map.of(new TopicPartition(RoomRatingsController.REPLY, 0), 0L), null);
         var ids = new java.util.ArrayList<String>();
+        var sentAt = new java.util.ArrayList<String>();
         when(kafka.send(any(ProducerRecord.class))).thenAnswer(call -> {
             ProducerRecord<String,String> request = call.getArgument(0);
             var correlation = request.headers().lastHeader("correlationId");
             ids.add(new String(correlation.value(), java.nio.charset.StandardCharsets.UTF_8));
+            sentAt.add(new String(request.headers().lastHeader("sentAt").value(),
+                    java.nio.charset.StandardCharsets.UTF_8));
             String body = ids.size() == 1 ? "{\"status\":\"SUCCESS\",\"providers\":[null]}" : """
                     {"status":"SUCCESS","providers":[{"providerId":"a","overallRating":4.5,"overallRatingCount":42,
                     "subcategories":[{"category":"SERVICE","averageScore":4.8,"ratingCount":40,"presetOptions":[
@@ -51,5 +113,6 @@ class RoomRatingsControllerTest {
         assertEquals(new java.math.BigDecimal("60.5"), preset.percentage());
         assertEquals(2, ids.size());
         assertEquals(ids.getFirst(), ids.getLast());
+        assertEquals(sentAt.getFirst(), sentAt.getLast());
     }
 }

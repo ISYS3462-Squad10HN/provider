@@ -2,6 +2,7 @@ package squad10.group20.providerproperty.controller;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -11,6 +12,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import squad10.group20.providerproperty.dto.PropertyMessages.*;
 import squad10.group20.providerproperty.dto.PropertyMessages.Error;
@@ -18,21 +20,37 @@ import squad10.group20.providerproperty.service.PropertyService;
 
 @Component
 public class PropertyKafkaController {
+    static final String EVENT_REQUEST = "rs.cp.pp.event-suggestion.request";
+    static final String EVENT_REPLY = "rs.pp.cp.event-suggestion.reply";
     private static final Error UNAVAILABLE = new Error("ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
     private final PropertyService service;
+    private final EventSuggestions events;
     private final ObjectMapper json;
     private final KafkaTemplate<String, String> kafka;
     private final String searchReply;
     private final String roomsReply;
 
-    public PropertyKafkaController(PropertyService service, ObjectMapper json, KafkaTemplate<String, String> kafka,
+    public PropertyKafkaController(PropertyService service, EventSuggestions events,
+            ObjectMapper json, KafkaTemplate<String, String> kafka,
             @Value("${property.kafka.search-reply}") String searchReply,
             @Value("${property.kafka.rooms-reply}") String roomsReply) {
         this.service = service;
+        this.events = events;
         this.json = json;
         this.kafka = kafka;
         this.searchReply = searchReply;
         this.roomsReply = roomsReply;
+    }
+
+    @KafkaListener(topics = EVENT_REQUEST, autoStartup = "${PROPERTY_KAFKA_EVENTS_ENABLED:false}")
+    public void eventSuggestions(ConsumerRecord<String, String> record) throws Exception {
+        RequestHeaders headers = headers(record, EVENT_REPLY);
+        var event = json.readValue(record.value(), EventSuggestions.Request.class);
+        EventSuggestions.validate(event, record.key());
+        if (!service.bindRequest("events", headers.correlationId(), record.value())) {
+            throw new IllegalArgumentException("Event correlation was reused with a different request.");
+        }
+        send(record, headers, events.rank(event));
     }
 
     @KafkaListener(topics = "${property.kafka.search-request}")
@@ -72,21 +90,37 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.rooms-request}")
     public void rooms(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, roomsReply);
-        RoomsRequest request = json.readValue(record.value(), RoomsRequest.class);
-        if (request == null || request.providerId() == null || request.providerId().isBlank()) {
-            throw new IllegalArgumentException("Missing provider ID");
+        var body = json.readTree(record.value());
+        String providerId = body == null ? null : body.path("providerId").stringValue(null);
+        if (providerId == null || providerId.isBlank() || providerId.length() > 64) {
+            throw new IllegalArgumentException("Invalid provider ID");
         }
-        boolean ours;
-        try {
-            ours = service.bindRequest("rooms", headers.idempotencyKey(), record.value());
-        } catch (DataAccessException down) {
-            send(record, headers, new RoomsReply("FAILURE", request.providerId(), null, null, java.util.List.of(), UNAVAILABLE));
+        String city = body.path("cityCode").stringValue(null);
+        boolean invalidCity = body.hasNonNull("cityCode") && (city == null || !city.matches("[A-Z]{2}-[A-Z]{3}"));
+        if (invalidCity || (body.hasNonNull("roomId") && !body.path("roomId").isString())
+                || (body.hasNonNull("roomQuantity") && !body.path("roomQuantity").isIntegralNumber())) {
+            send(record, headers, roomsFailure(providerId, invalidCity ? null : city,
+                    "ERR_INVALID_REQUEST", "Invalid room request."));
             return;
         }
-        if (!ours) {
-            throw new IllegalArgumentException("Request key was reused");
+        RoomsReply reply;
+        try {
+            RoomsRequest request = json.treeToValue(body, RoomsRequest.class);
+            if (service.bindRequest("rooms", headers.idempotencyKey(), record.value())) {
+                reply = service.rooms(request);
+            } else {
+                reply = roomsFailure(providerId, city, "ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.");
+            }
+        } catch (JacksonException exception) {
+            reply = roomsFailure(providerId, city, "ERR_INVALID_REQUEST", "Invalid room request.");
+        } catch (DataAccessException exception) {
+            reply = roomsFailure(providerId, city, "ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
         }
-        send(record, headers, service.rooms(request));
+        send(record, headers, reply);
+    }
+
+    private static RoomsReply roomsFailure(String providerId, String city, String code, String message) {
+        return new RoomsReply("FAILURE", providerId, null, null, List.of(), new Error(code, message), city);
     }
 
     /** The agreed mode goes back in every answer, also when the rest of the request can't be read or looked up. */
@@ -104,7 +138,9 @@ public class PropertyKafkaController {
         String key = header(record, "idempotencyKey");
         String reply = header(record, "replyTo");
         String sent = header(record, "sentAt");
-        UUID.fromString(correlation);
+        if (!UUID.fromString(correlation).toString().equalsIgnoreCase(correlation)) {
+            throw new IllegalArgumentException("Invalid correlation ID");
+        }
         Instant.parse(sent);
         if (key.length() < 16 || key.length() > 128 || !expectedReply.equals(reply)) {
             throw new IllegalArgumentException("Invalid request headers");
