@@ -45,6 +45,7 @@ import type {
   PartnerPayment,
 } from '@/modules/subscription/services/subscriptionService'
 import { API_BASE } from '@/shared/config/urls'
+import { formatDate } from '@/shared/format'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
@@ -512,7 +513,7 @@ function makeBooking(seed: Seed, index: number): Booking {
           : guest === 'Daniel Park'
             ? 'FAILED'
             : 'REFUNDED',
-    refundFailureReason: guest === 'Daniel Park' ? 'the card has expired' : null,
+    refundFailureReason: guest === 'Daniel Park' ? 'EXPIRED_CARD' : null,
     nightlyPrice: nightly,
     discount: pct ? { name: `Winter ${pct}%`, amount: discount } : null,
     totalPrice: total,
@@ -1063,7 +1064,10 @@ function partnerRoutes(method: string, path: string): Reply | null {
 
   if (method === 'POST' && path === '/subscriptions/partner-network/checkout') {
     if (Object.values(state.checkouts).some((c) => c.status === 'PENDING'))
-      return reply(409, { message: 'A payment is already being confirmed.' })
+      return reply(409, { message: 'Your last payment is still being confirmed.' })
+    const { renewFrom } = partnerView(state)
+    if (renewFrom && Date.parse(renewFrom) > Date.now())
+      return reply(409, { message: `You can renew from ${formatDate(renewFrom)}.` })
     const id = `cs_sample_${Date.now().toString(36)}`
     state.checkouts[id] = { status: 'OPEN' }
     return reply(200, { checkoutUrl: `/dev/checkout?session=${id}` })

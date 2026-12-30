@@ -109,17 +109,102 @@ describe('W-10 paying', () => {
   })
 
   it.each([
-    [409, /already being confirmed/],
-    [503, /Nothing was charged; try again/],
-  ])('stays on the page and says what happened on a %i', async (status, message) => {
+    [409, { message: 'You can renew from 12 Dec 2027.' }, 'You can renew from 12 Dec 2027.'],
+    [409, null, /can’t pay right now/],
+    [503, { message: 'Payments aren’t available.' }, /Nothing was charged; try again/],
+  ])('stays on the page and says what happened on a %i (%o)', async (status, body, message) => {
     const server = open(none)
-    server.answer(CHECKOUT, new Failure(status))
+    server.answer(CHECKOUT, new Failure(status, body))
     const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
     fireEvent.click(button)
     expect(await screen.findByText(message)).toBeTruthy()
     expect(assign).not.toHaveBeenCalled()
     await act(async () => {})
     expect(button.hasAttribute('aria-disabled')).toBe(false)
+  })
+
+  it('shows the subscription as it is now when it was paid in another tab', async () => {
+    const server = open(none)
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    server.answer(STATUS, active)
+    server.answer(CHECKOUT, new Failure(409, { message: 'Your payment went through.' }))
+    button.focus()
+    fireEvent.click(button)
+
+    const status = await screen.findByText('Active')
+    expect(await screen.findByRole('heading', { name: 'Payments' })).toBeTruthy()
+    expect(screen.queryByText('Your payment went through.')).toBeNull()
+    // The button is gone: the keyboard focus is on the card, not lost.
+    expect(document.activeElement?.contains(status)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('keeps the reason, the card and the focus when the subscription can’t be loaded again after a refusal', async () => {
+    const server = open(none)
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    server.answer(STATUS, new Failure(503))
+    server.answer(CHECKOUT, new Failure(409, { message: 'Your payment went through.' }))
+    button.focus()
+    fireEvent.click(button)
+
+    expect(await screen.findByText('Your payment went through.')).toBeTruthy()
+    expect(screen.getByText('Not subscribed')).toBeTruthy()
+    expect(document.activeElement).toBe(button)
+    expect(screen.getByText(/this may be out of date/)).toBeTruthy()
+
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    retry.focus()
+    fireEvent.click(retry)
+    await waitFor(() => expect(server.calls(STATUS)).toHaveLength(3))
+    await screen.findByText(/this may be out of date/)
+    expect(screen.getByText('Your payment went through.')).toBeTruthy()
+    expect(document.activeElement).toBe(retry)
+
+    server.answer(STATUS, active)
+    fireEvent.click(retry)
+    const status = await screen.findByText('Active')
+    expect(screen.queryByText(/out of date|Your payment went through/)).toBeNull()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.contains(status)).toBe(true)
+  })
+
+  it('keeps the focus on the card when trying again shows that nothing changed', async () => {
+    const server = open(none)
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    server.answer(STATUS, new Failure(503))
+    server.answer(CHECKOUT, new Failure(409, { message: 'You can renew from 12 Dec 2027.' }))
+    fireEvent.click(button)
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    server.answer(STATUS, none)
+    retry.focus()
+    fireEvent.click(retry)
+    await waitFor(() => expect(screen.queryByText(/out of date/)).toBeNull())
+    expect(screen.getByText('You can renew from 12 Dec 2027.')).toBeTruthy()
+    expect(document.activeElement?.contains(button)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('keeps "Confirming your payment" when Check again fails', async () => {
+    const server = open({ ...none, status: 'PROCESSING' })
+    await screen.findByText('Confirming your payment')
+    server.answer(STATUS, new Failure(503))
+    press('Check again')
+    expect(await screen.findByText(/this may be out of date/)).toBeTruthy()
+    expect(screen.getByText('Confirming your payment')).toBeTruthy()
+  })
+
+  it('doesn’t bring an old message back when the subscription changes again', async () => {
+    const server = open(none)
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    server.answer(STATUS, { ...none, status: 'PROCESSING' })
+    server.answer(CHECKOUT, new Failure(409, { message: 'Still being confirmed.' }))
+    fireEvent.click(button)
+    await screen.findByText('Confirming your payment')
+
+    server.answer(STATUS, none)
+    press('Check again')
+    expect(await screen.findByRole('button', { name: 'Subscribe for a year' })).toBeTruthy()
+    expect(screen.queryByText('Still being confirmed.')).toBeNull()
   })
 })
 

@@ -56,21 +56,35 @@ export function usePaymentList() {
   }
 }
 
+const isRefused = (error: unknown): error is HttpError =>
+  error instanceof HttpError && error.status === 409
+
 /**
  * Starts checkout and sends the browser to the payment page. Throws a plain message for the screen.
- * The page leaves the app on success, so there is nothing to update here.
+ * A refusal (409) means this page is out of date, for example after paying in another tab. So the subscription is
+ * loaded again first; the page leaves the app on success, so then there is nothing to update.
  */
 export function useStartCheckout() {
-  const mutation = useMutation({ mutationFn: subscriptionService.startCheckout })
+  const queryClient = useQueryClient()
+  const mutation = useMutation({
+    mutationFn: subscriptionService.startCheckout,
+    onError: (error) =>
+      isRefused(error)
+        ? queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
+        : undefined,
+  })
   return {
     start: async () => {
       try {
         const { checkoutUrl } = await mutation.mutateAsync()
         window.location.assign(checkoutUrl)
       } catch (e) {
-        if (e instanceof HttpError && e.status === 409)
+        // Too early to renew, already paid, or still being confirmed: the service says which.
+        if (isRefused(e))
           throw new Error(
-            'A payment is already being confirmed. Wait a minute and reload the page.',
+            e.message === 'Request failed with status 409'
+              ? 'You can’t pay right now. Reload the page to see your subscription.'
+              : e.message,
           )
         throw new Error('Couldn’t open the payment page. Nothing was charged; try again.')
       }
