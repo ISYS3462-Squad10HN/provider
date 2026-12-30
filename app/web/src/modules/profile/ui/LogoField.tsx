@@ -1,7 +1,7 @@
 import { useId, useRef } from 'react'
 import { useImageUploader } from '@/headless/ImageUploader'
 import { initials } from '@/shared/format'
-import { Button, PencilIcon, RemoveIcon, UploadIcon } from '@/shared/ui'
+import { Button, ImageWithFallback, PencilIcon, RemoveIcon, UploadIcon } from '@/shared/ui'
 import { LOGO_MIN_PX, LOGO_PX } from '../hooks/shrinkLogo'
 import type { LogoChange } from '../hooks/useProfile'
 import styles from './LogoField.module.css'
@@ -32,17 +32,24 @@ export function LogoField({ logoUrl, companyName, onChange }: LogoFieldProps) {
     },
   })
   const current = uploader.images[0]
+  // Until there is a logo: the company's initials, as the account circle shows them (round 26 6C).
+  const letters = (
+    <span className={styles.initials} aria-hidden="true">
+      {initials(companyName)}
+    </span>
+  )
 
   return (
     <div className={styles.logo}>
       <div className={styles.tile}>
         {current ? (
-          <img src={current.previewUrl} alt={`${companyName} logo`} />
+          <ImageWithFallback
+            src={current.previewUrl}
+            alt={`${companyName} logo`}
+            fallback={letters}
+          />
         ) : (
-          // Until there is a logo: the company's initials, as the account circle shows them (round 26 6C).
-          <span className={styles.initials} aria-hidden="true">
-            {initials(companyName)}
-          </span>
+          letters
         )}
       </div>
       <div className={styles.side}>

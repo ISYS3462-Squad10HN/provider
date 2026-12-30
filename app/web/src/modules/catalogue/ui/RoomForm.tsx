@@ -21,7 +21,13 @@ import {
   buttonClassName,
 } from '@/shared/ui'
 import { useBranch } from '../hooks/useBranches'
-import { useRoomForm, useRoomOptions, useSaveRoom, type RoomDraft } from '../hooks/useRoom'
+import {
+  useRoomForm,
+  useRoomOptions,
+  useSaveRoom,
+  type RoomDraft,
+  type RoomOptions,
+} from '../hooks/useRoom'
 import type { Branch, Room, RoomType } from '../services/catalogueService'
 import { amenities, bedTypes } from './options'
 import styles from './RoomForm.module.css'
@@ -72,7 +78,7 @@ function NotLoaded({
 /** W-05: edit one room of a branch. */
 export function RoomForm() {
   const { branchId = '', roomId = '' } = useParams()
-  const { branch, room, packages, partnerNetworkActive } = useRoomForm(branchId, roomId)
+  const { branch, room, packages, partnerNetwork } = useRoomForm(branchId, roomId)
   // Set when the room was just added (NewRoomForm moves here after the first save).
   const justSaved = (useLocation().state as { savedAt?: string } | null)?.savedAt ?? null
 
@@ -88,7 +94,7 @@ export function RoomForm() {
       branch={branch.data}
       room={room.data}
       packages={packages}
-      partnerNetworkActive={partnerNetworkActive}
+      partnerNetwork={partnerNetwork}
       justSaved={justSaved}
     />
   )
@@ -98,7 +104,7 @@ export function RoomForm() {
 export function NewRoomForm() {
   const { branchId = '' } = useParams()
   const branch = useBranch(branchId)
-  const { packages, partnerNetworkActive } = useRoomOptions(branch.data?.countryCode)
+  const { packages, partnerNetwork } = useRoomOptions(branch.data?.countryCode)
 
   if (!branch.data && loadFailed(branch))
     return <NotLoaded title="New room" what="this branch" query={branch} />
@@ -124,21 +130,17 @@ export function NewRoomForm() {
       room={blank}
       isNew
       packages={packages}
-      partnerNetworkActive={partnerNetworkActive}
+      partnerNetwork={partnerNetwork}
       justSaved={null}
     />
   )
 }
 
-interface RoomFieldsProps {
+interface RoomFieldsProps extends RoomOptions {
   branch: Branch
   room: Room
   /** An empty form that adds the room on Save. */
   isNew?: boolean
-  /** Ended ones too: a room may still have one. */
-  packages: PackageSummary[]
-  /** Undefined while it isn't known. */
-  partnerNetworkActive: boolean | undefined
   /** When the last save happened, if it was on the page before this one. */
   justSaved: string | null
 }
@@ -147,10 +149,15 @@ function RoomFields({
   branch,
   room,
   isNew,
-  packages,
-  partnerNetworkActive,
+  packages: packageList,
+  partnerNetwork,
   justSaved,
 }: RoomFieldsProps) {
+  // Ended ones too: a room may still have one.
+  const packages = packageList.data ?? []
+  // Undefined until the subscription service has answered (or when it can't): not the same as "no".
+  const partnerNetworkActive = partnerNetwork.data?.active
+  const partnerNetworkUnknown = !partnerNetwork.data && loadFailed(partnerNetwork)
   const { save, saving } = useSaveRoom(branch.id, isNew ? undefined : room.id, branch.countryCode)
   const leave = useConfirmDialog()
   const navigate = useNavigate()
@@ -411,6 +418,11 @@ function RoomFields({
                 </option>
               ))}
           </SelectField>
+          {!packageList.data && loadFailed(packageList) ? (
+            <LoadError tone="warning" query={packageList}>
+              Couldn’t load your discount packages.
+            </LoadError>
+          ) : null}
         </section>
 
         <section className={styles.section} aria-labelledby="room-partners">
@@ -423,7 +435,9 @@ function RoomFields({
               disabled={!partnerNetworkActive}
               onChange={(e) => setShared(e.target.checked)}
               aria-describedby={
-                partnerNetworkActive === false ? 'room-on-partner-sites-hint' : undefined
+                partnerNetworkActive === false || partnerNetworkUnknown
+                  ? 'room-on-partner-sites-hint'
+                  : undefined
               }
             />
             <label htmlFor="room-on-partner-sites">Show this room on partner booking sites</label>
@@ -436,6 +450,13 @@ function RoomFields({
               <PageLink to="/subscription">See Partner network</PageLink>
             </>
           )}
+          {partnerNetworkUnknown ? (
+            <div id="room-on-partner-sites-hint">
+              <LoadError tone="warning" query={partnerNetwork}>
+                Couldn’t check your Partner network subscription, so this can’t be changed now.
+              </LoadError>
+            </div>
+          ) : null}
         </section>
 
         <div className={styles.saveBar}>

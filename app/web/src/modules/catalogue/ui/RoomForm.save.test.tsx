@@ -25,6 +25,7 @@ const room = {
   ],
 }
 const NETWORK = 'GET /subscriptions/partner-network'
+const POLICIES = 'GET /catalogue/JP/policies'
 const ROOM = 'GET /catalogue/JP/rooms/rm-1'
 const SAVE = 'PUT /catalogue/JP/rooms/rm-1'
 const ADD = 'POST /catalogue/JP/branches/br-1/rooms'
@@ -115,6 +116,23 @@ describe('W-05 partner sites: saving something else never changes whether the ro
     expect(screen.queryByText('Needs a Partner network subscription.')).toBeNull()
   })
 
+  it('says why the choice is greyed out when the subscription can’t be checked, and can try again', async () => {
+    const { server } = open(undefined, { [NETWORK]: new Failure(404) })
+    const why = await screen.findByText(/Couldn’t check your Partner network subscription/)
+    const share = screen.getByLabelText(/Show this room on partner/) as HTMLInputElement
+    expect(share.disabled).toBe(true)
+    server.answer(NETWORK, { active: true })
+    press('Try again')
+    await waitFor(() => expect(share.disabled).toBe(false))
+    expect(why.isConnected).toBe(false)
+  })
+
+  it('says nothing about it while the subscription is still being checked', async () => {
+    open(undefined, { [NETWORK]: () => new Promise(() => {}) })
+    await screen.findByLabelText(/Room name/)
+    expect(screen.queryByText(/Couldn’t check/)).toBeNull()
+  })
+
   it('can’t share a room without a subscription', async () => {
     const { server } = open(undefined, { [NETWORK]: { active: false } })
     expect(await screen.findByText('Needs a Partner network subscription.')).toBeTruthy()
@@ -123,6 +141,20 @@ describe('W-05 partner sites: saving something else never changes whether the ro
     await renameAndSave()
     await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
     expect(server.calls(SAVE)[0].body).toMatchObject({ sharedOnPartnerSites: false })
+  })
+})
+
+describe('W-05 discount package', () => {
+  it('says when the packages can’t be loaded, keeps the room’s own, and can try again', async () => {
+    const { server } = open(undefined, { [POLICIES]: new Failure(404) })
+    await screen.findByText('Couldn’t load your discount packages.')
+    await renameAndSave()
+    await waitFor(() => expect(server.calls(SAVE)).toHaveLength(1))
+    expect(server.calls(SAVE)[0].body).toMatchObject({ policyId: 'pk-1' })
+    server.answer(POLICIES, onePolicy[POLICIES])
+    press('Try again')
+    await waitFor(() => expect(screen.queryByText(/Couldn’t load your discount/)).toBeNull())
+    expect(screen.queryByText('Current package')).toBeNull()
   })
 })
 

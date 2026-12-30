@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { NavLink } from 'react-router'
 import { initials } from '@/shared/format'
+import { ImageWithFallback } from '@/shared/ui'
 import styles from './AccountMenu.module.css'
 import { accountItems } from './navigation'
 import { NavIcon } from './NavIcon'
@@ -51,7 +52,11 @@ export function AccountMenu({ company, email, logoUrl, onSignOut }: AccountMenuP
         aria-label={`Account: ${company}`}
         onClick={() => setOpen((o) => !o)}
       >
-        {logoUrl ? <img src={logoUrl} alt="" /> : initials(company)}
+        {logoUrl ? (
+          <ImageWithFallback src={logoUrl} alt="" fallback={initials(company)} />
+        ) : (
+          initials(company)
+        )}
       </button>
       {open ? (
         <div id={menuId} className={styles.menu}>

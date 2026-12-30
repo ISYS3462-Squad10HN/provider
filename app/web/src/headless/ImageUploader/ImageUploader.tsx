@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Alert, UploadIcon } from '@/shared/ui'
+import { Alert, ImageWithFallback, UploadIcon } from '@/shared/ui'
 import styles from './ImageUploader.module.css'
 import { useImageUploader, type UseImageUploaderArgs } from './useImageUploader'
 
@@ -113,7 +113,11 @@ export function ImageUploader({ label, ...args }: ImageUploaderProps) {
                 }}
               >
                 <div className={styles.frame}>
-                  <img src={image.previewUrl} alt={image.description || `Photo ${index + 1}`} />
+                  <ImageWithFallback
+                    src={image.previewUrl}
+                    alt={image.description || `Photo ${index + 1}`}
+                    fallback={<span className={styles.failed}>Photo didn’t load</span>}
+                  />
                   <span className={styles.badge}>{index === 0 ? 'Cover' : index + 1}</span>
                   <div className={styles.tools}>
                     <button

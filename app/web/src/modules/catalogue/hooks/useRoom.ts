@@ -20,14 +20,11 @@ export const catalogueKeys = {
 /** What the room form offers besides the room itself: discount packages and the partner switch. */
 export function useRoomOptions(country: CountryCode | undefined) {
   // Packages belong to the discounts module (W-07); the room form only picks one, from the branch's country.
-  const packages = usePackageSummaries(country)
-  const partnerNetwork = usePartnerNetwork()
-  return {
-    packages: packages.data ?? [],
-    /** Undefined until the subscription service has answered (or when it can't): not the same as "no". */
-    partnerNetworkActive: partnerNetwork.data?.active,
-  }
+  // Whole queries, not only their data: the form says so when one can't be loaded.
+  return { packages: usePackageSummaries(country), partnerNetwork: usePartnerNetwork() }
 }
+
+export type RoomOptions = ReturnType<typeof useRoomOptions>
 
 /** The room being edited, plus what the form needs around it. */
 export function useRoomForm(branchId: string, roomId: string) {
