@@ -9,7 +9,12 @@ export const queryClient = new QueryClient({
       // Retrying the server's answer (most 4xx) never helps; retry errors that may pass (network, 5xx, 429) twice.
       retry: (failureCount, error) => isTemporary(error) && failureCount < 2,
       refetchOnWindowFocus: false,
+      // Without internet, fail and say so instead of loading until it is back. Then load again by itself.
+      networkMode: 'always',
+      refetchOnReconnect: true,
     },
+    // Otherwise a button pressed without internet stays busy, and its request is sent later, when nobody expects it.
+    mutations: { networkMode: 'always' },
   },
 })
 
