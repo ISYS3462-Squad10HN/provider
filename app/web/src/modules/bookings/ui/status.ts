@@ -46,22 +46,26 @@ export function statusSummary(b: Booking): StatusSummary {
   }
 
   const title = `Cancelled by ${b.cancelledBy === 'CUSTOMER' ? 'the guest' : 'you'}${on}`
+  const refund = b.refundAmount == null ? null : formatMoney(b.refundAmount, b.currency)
+  const refundLabel = refund ? `Refund of ${refund}` : 'Refund'
   if (b.paymentStatus === 'FAILED') {
     return {
       tone: 'problem',
       title,
-      detail: `Refund of ${money} failed${b.refundFailureReason ? `: ${b.refundFailureReason}` : '.'}`,
+      detail: `${refundLabel} failed${b.refundFailureReason ? `: ${b.refundFailureReason}` : '.'}`,
     }
   }
   if (b.paymentStatus === 'REFUND_PENDING') {
-    return { tone: 'ended', title, detail: `Refund of ${money} to the guest is on its way.` }
+    return { tone: 'ended', title, detail: `${refundLabel} to the guest is on its way.` }
   }
   return {
     tone: 'ended',
     title,
     detail:
       b.paymentStatus === 'REFUNDED'
-        ? `${money} refunded to the guest.`
+        ? refund
+          ? `${refund} refunded to the guest.`
+          : 'Refund sent to the guest.'
         : 'Refund confirmation is pending.',
   }
 }

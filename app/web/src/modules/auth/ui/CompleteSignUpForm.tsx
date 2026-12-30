@@ -99,7 +99,7 @@ function Form({
   usePageTitle('Finish setting up your account')
   const askEmail = missing.includes('email') || !googleEmail
   const [values, setValues] = useState<Values>({
-    email: '',
+    email: googleEmail ?? '',
     companyName: '',
     countryCode: '',
     address: '',
@@ -217,13 +217,20 @@ function Form({
             autoComplete="email"
             maxLength={EMAIL_MAX}
             value={values.email}
-            hint="Google didn’t share one. We send booking emails here."
+            hint={
+              googleEmail
+                ? 'Google supplied this address. Check it before continuing.'
+                : 'Google didn’t share an address. Enter the email where you receive booking updates.'
+            }
             onChange={(e) => set('email')(e.target.value)}
             error={errors.email}
             required
           />
         ) : (
-          <ValueBox label="Google account" hint="You’ll sign in with this account.">
+          <ValueBox
+            label="Google account"
+            hint="This email came from your Google account and is used to sign in."
+          >
             {googleEmail}
           </ValueBox>
         )}

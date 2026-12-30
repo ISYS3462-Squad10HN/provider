@@ -4,7 +4,8 @@ import { bookingService, type BookingListFilter } from '../services/bookingServi
 export const bookingKeys = {
   all: ['bookings'] as const,
   list: (filter: BookingListFilter) => ['bookings', 'list', filter] as const,
-  counts: (branchId: string | null) => ['bookings', 'counts', branchId] as const,
+  counts: (branchId: string | null, country?: BookingListFilter['country']) =>
+    ['bookings', 'counts', branchId, country] as const,
   one: (id: string) => ['bookings', 'one', id] as const,
 }
 

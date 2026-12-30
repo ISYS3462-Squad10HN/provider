@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
 import { usePackageSummaries } from '@/modules/discounts'
 import { formatDate } from '@/shared/format'
 import { BRANCH_COUNTRIES } from '@/shared/config/urls'
@@ -84,6 +90,16 @@ const roomListQuery = (country: CountryCode, branchId: string) => ({
   queryKey: branchKeys.roomList(branchId),
   queryFn: () => catalogueService.rooms(country, branchId),
 })
+
+export function useRoomsForBranchSearch(branches: Branch[], searching: boolean) {
+  return useQueries({
+    queries: branches.map((branch) => ({
+      ...roomListQuery(branch.countryCode, branch.id),
+      enabled: searching,
+      staleTime: 60_000,
+    })),
+  })
+}
 
 export interface RoomTotals {
   roomTypes: number

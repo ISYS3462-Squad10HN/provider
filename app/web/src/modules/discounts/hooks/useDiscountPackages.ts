@@ -179,6 +179,15 @@ class RoomsNotSaved extends Error {
   }
 }
 
+export class UnavailableRooms extends Error {
+  readonly roomIds: string[]
+
+  constructor(roomIds: string[]) {
+    super('Remove the unavailable rooms and try again.')
+    this.roomIds = roomIds
+  }
+}
+
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /** The name and the discount. What our form doesn't show (description, dates) is sent back as it was. */
@@ -214,9 +223,11 @@ async function saveRooms(
 ): Promise<BranchRoom[]> {
   const rooms = await discountService.rooms(country, { asProvider })
   const isChosen = ({ room }: BranchRoom) => roomIds.includes(room.roomId)
-  if (rooms.every((r) => isChosen(r) === (r.room.policyId === policyId))) return rooms
-  // Only rooms that are still there: one may have been archived since the form opened.
   const chosen = rooms.filter(isChosen)
+  const available = new Set(chosen.map(({ room }) => room.roomId))
+  const unavailable = roomIds.filter((id) => !available.has(id))
+  if (unavailable.length) throw new UnavailableRooms(unavailable)
+  if (rooms.every((r) => isChosen(r) === (r.room.policyId === policyId))) return rooms
   await discountService.savePackageRooms(
     country,
     policyId,
@@ -266,7 +277,9 @@ export function useSavePackage(packageId?: string) {
           const saved = packageId
             ? 'The name and discount are saved, but the rooms aren’t.'
             : 'The package is added, but its rooms aren’t in it yet.'
-          throw new Error(`${saved} ${refusalMessage(e.cause)}`)
+          const message =
+            e.cause instanceof UnavailableRooms ? e.cause.message : refusalMessage(e.cause)
+          throw new Error(`${saved} ${message}`, { cause: e.cause })
         }
         // The HttpError rides along so the form can place field errors; the message is plain words.
         throw new Error(refusalMessage(e), { cause: e })

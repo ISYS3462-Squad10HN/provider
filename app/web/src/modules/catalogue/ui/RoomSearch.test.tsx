@@ -172,7 +172,7 @@ describe('W-12 room search', () => {
     fireEvent.click(screen.getByRole('option', { name: /Osaka/ }))
     fireEvent.change(screen.getByLabelText(/Check-out/), { target: { value: checkIn } })
     fireEvent.change(screen.getByLabelText(/Check-in/), { target: { value: addDays(checkIn, 2) } })
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search rooms' }))
     expect(await screen.findByText('Check-out must be after check-in.')).toBeTruthy()
     expect(search).not.toHaveBeenCalled()
   })

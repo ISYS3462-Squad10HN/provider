@@ -26,8 +26,11 @@ export function formatWhen(iso: string, now = new Date()) {
   return `${shortDay.format(date)} ${time}`
 }
 
-/** Lists show the last 8 characters of the booking ID; the panel shows all of it. */
-export const shortBookingId = (id: string) => `…${id.slice(-8)}`
+/** Lists show the leading ID segment; the panel shows the full reference. */
+export const shortBookingId = (id: string) => {
+  const limit = id.startsWith('bkg-') ? 12 : 8
+  return id.length > limit ? `${id.slice(0, limit)}…` : id
+}
 
 /** "Deluxe twin" for one room, "Standard double ×2" for more. */
 export const roomLabel = (b: { roomName: string; roomCount: number }) =>

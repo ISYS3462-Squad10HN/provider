@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import type { ConfirmOptions } from '@/headless/ConfirmDialog'
 import { MultiSelect } from '@/headless/MultiSelect'
 import { countries, countryName, type CountryCode } from '@/shared/config/countries'
 import { formatDate, formatMoney } from '@/shared/format'
@@ -13,7 +14,7 @@ import {
   LoadingText,
   useFocusFirstError,
 } from '@/shared/ui'
-import { useRoomChoices, useSavePackage } from '../hooks/useDiscountPackages'
+import { UnavailableRooms, useRoomChoices, useSavePackage } from '../hooks/useDiscountPackages'
 import type { DiscountPackage } from '../services/discountService'
 import styles from './PackagePanel.module.css'
 import {
@@ -30,6 +31,7 @@ interface PackageFormProps {
   pkg?: DiscountPackage
   onCancel: () => void
   onSaved: (saved: DiscountPackage) => void
+  askConfirm: (options: ConfirmOptions) => void
   /**
    * Tells the screen when typing would be lost, so closing the panel can ask first; `isAdded` when a new package is
    * on the server already and only its rooms aren't.
@@ -38,7 +40,13 @@ interface PackageFormProps {
 }
 
 /** W-07 form, inside the panel: name, country, discount, and the rooms that use it. */
-export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFormProps) {
+export function PackageForm({
+  pkg,
+  onCancel,
+  onSaved,
+  onDirtyChange,
+  askConfirm,
+}: PackageFormProps) {
   const { save, saving, isAdded } = useSavePackage(pkg?.id)
   const choices = useRoomChoices()
   const startRooms = useMemo(() => pkg?.rooms.map((r) => r.id) ?? [], [pkg])
@@ -48,6 +56,7 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
   const [roomIds, setRoomIds] = useState<string[]>(startRooms)
   // Checked live once Save has been tried, so a fixed field loses its error straight away.
   const [tried, setTried] = useState(false)
+  const [unavailable, setUnavailable] = useState<{ id: string; name: string }[]>([])
   const [saveError, setSaveError] = useState<string | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -77,6 +86,9 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
   }
   const focusFirstError = useFocusFirstError(formRef)
   const rooms = allRooms.filter((r) => r.countryCode === country)
+  const transfers = rooms.filter(
+    (r) => roomIds.includes(r.id) && r.packageId && r.packageId !== pkg?.id,
+  )
   const options = rooms.map((r) => ({
     value: r.id,
     label:
@@ -99,14 +111,9 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
         }.`
       : 'Off the nightly price, for Premium customers only.'
 
-  const onSubmit = async (event: FormEvent) => {
-    event.preventDefault()
+  const saveChanges = async () => {
     setSaveError(null)
-    setTried(true)
-    if (Object.keys(validatePackage(name, percentage, pkg?.percentage)).length) {
-      focusFirstError()
-      return
-    }
+    setUnavailable([])
     try {
       const saved = await save({
         countryCode: country,
@@ -117,12 +124,45 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
       onDirtyChange(false)
       onSaved(saved)
     } catch (e) {
-      const fields = refusedPackageFields(e instanceof Error ? e.cause : undefined)
+      const cause = e instanceof Error ? e.cause : undefined
+      if (cause instanceof UnavailableRooms) {
+        setUnavailable(
+          cause.roomIds.map((id) => {
+            const room = allRooms.find((entry) => entry.id === id)
+            return { id, name: room ? `${room.name}, ${room.branchName}` : id }
+          }),
+        )
+      }
+      const fields = refusedPackageFields(cause)
       if (Object.keys(fields).length) {
         setRefused({ errors: fields, at: typed })
         focusFirstError()
       } else setSaveError(e instanceof Error ? e.message : 'Could not save the package.')
     }
+  }
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    if (saving) return
+    setTried(true)
+    if (Object.keys(validatePackage(name, percentage, pkg?.percentage)).length) {
+      focusFirstError()
+      return
+    }
+    if (transfers.length) {
+      const names = transfers.map(
+        (r) => `${r.name} (${r.branchName}, currently in ${r.packageName})`,
+      )
+      askConfirm({
+        title: 'Move rooms to this package?',
+        message: `${new Intl.ListFormat('en-GB').format(names)}. These rooms will leave their current packages. Existing bookings keep their price.`,
+        confirmLabel: 'Move rooms and save',
+        cancelLabel: 'Keep editing',
+        onConfirm: saveChanges,
+      })
+      return
+    }
+    void saveChanges()
   }
 
   return (
@@ -197,11 +237,29 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
           options={options}
           value={roomIds}
           onChange={setRoomIds}
-          hint="A room can have one package. Choosing a room that has another package moves it here."
+          hint="A room can have one package. If you select a room in another package, you’ll confirm the move before saving."
         />
       )}
 
-      <SidePanelActions>
+      {unavailable.some(({ id }) => roomIds.includes(id)) ? (
+        <ul className={styles.unavailable} aria-label="Unavailable room selections">
+          {unavailable
+            .filter(({ id }) => roomIds.includes(id))
+            .map(({ id, name }) => (
+              <li key={id}>
+                <strong>{name}</strong> is no longer available to assign.
+                <Button
+                  variant="quiet"
+                  size="small"
+                  onClick={() => setRoomIds((ids) => ids.filter((value) => value !== id))}
+                >
+                  Remove {name} from selection
+                </Button>
+              </li>
+            ))}
+        </ul>
+      ) : null}
+      <SidePanelActions sticky>
         {saveError ? <Alert tone="error">{saveError}</Alert> : null}
         <Button variant="ghost" type="button" onClick={onCancel} disabled={saving}>
           Cancel

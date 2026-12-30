@@ -95,6 +95,13 @@ describe('W-07 new package', () => {
     type(/Package name/, '  Spring  ')
     type(/^Discount \*/, '15%')
     press('Add package')
+    const confirmation = await dialog('Move rooms to this package?')
+    expect(confirmation.textContent).toContain('Winter 10%')
+    expect(server.calls(ADD)).toHaveLength(0)
+    press('Keep editing', confirmation)
+    expect(server.calls(ADD)).toHaveLength(0)
+    press('Add package')
+    press('Move rooms and save', await dialog('Move rooms to this package?'))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/discounts/pk-9'))
     expect(server.calls(ADD).map((s) => s.body)).toEqual([
@@ -119,7 +126,7 @@ describe('W-07 new package', () => {
     expect(await screen.findByLabelText('Ondol room, Seoul Gangnam')).toBeTruthy()
     expect(screen.queryByLabelText(/Garden double/)).toBeNull()
     // The room chosen before the country changed is not taken along.
-    expect(screen.getByText('(0 selected)')).toBeTruthy()
+    expect(screen.queryByText('(0 selected)')).toBeNull()
     type(/Package name/, 'Winter 10%')
     type(/^Discount \*/, '10')
     press('Add package')
@@ -166,7 +173,7 @@ describe('W-07 new package', () => {
     expect(screen.getByLabelText(/Package name/).getAttribute('aria-invalid')).toBe('true')
   })
 
-  it('leaves out a room that was archived after the form opened', async () => {
+  it('identifies a room archived after the form opened and allows retry', async () => {
     const { rooms, roomSaves } = open('/discounts/new')
     fireEvent.click(await screen.findByLabelText(/Garden double/))
     fireEvent.click(screen.getByLabelText(/Family suite/))
@@ -174,6 +181,12 @@ describe('W-07 new package', () => {
     type(/Package name/, 'Spring')
     type(/^Discount \*/, '15')
     press('Add package')
+    press('Move rooms and save', await dialog('Move rooms to this package?'))
+    expect(await screen.findByText(/is no longer available to assign/)).toBeTruthy()
+    expect(roomSaves()).toEqual([])
+    press(/Remove Family suite.*from selection/)
+    press('Add package')
+    press('Move rooms and save', await dialog('Move rooms to this package?'))
     expect(await screen.findByText('Rooms using it (1)')).toBeTruthy()
     expect(roomSaves()).toEqual([['pk-9', ['rm-1']]])
   })
@@ -199,6 +212,7 @@ describe('W-07 new package', () => {
     type(/Package name/, 'Spring')
     type(/^Discount \*/, '15')
     press('Add package')
+    press('Move rooms and save', await dialog('Move rooms to this package?'))
 
     const message = /The package is added, but its rooms aren’t in it yet.*not responding/
     expect(await screen.findByText(message)).toBeTruthy()
@@ -212,6 +226,7 @@ describe('W-07 new package', () => {
 
     server.answer(working, setRooms('pk-9'))
     press('Add package')
+    press('Move rooms and save', await dialog('Move rooms to this package?'))
     await waitFor(() => expect(router.state.location.pathname).toBe('/discounts/pk-9'))
     expect(server.calls(ADD)).toHaveLength(1)
     expect(roomSaves()).toEqual([
@@ -249,6 +264,7 @@ describe('W-07 new package', () => {
     type(/Package name/, 'Spring')
     type(/^Discount \*/, '15')
     press('Add package')
+    press('Move rooms and save', await dialog('Move rooms to this package?'))
     await screen.findByText(/its rooms aren’t in it yet/)
     expect(roomSaves()).toEqual([])
   })

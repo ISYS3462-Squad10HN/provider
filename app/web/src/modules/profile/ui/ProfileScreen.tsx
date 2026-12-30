@@ -349,7 +349,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
             required
           />
           <SelectField
-            label="Country of residence"
+            label="Business country"
             value={country}
             disabled={!countries.data}
             hint={
@@ -391,7 +391,6 @@ function ProfileForm({ profile }: { profile: Profile }) {
             <legend className={styles.label}>
               Phone
               <span aria-hidden="true" className={styles.star}>
-                {' '}
                 *
               </span>
             </legend>
@@ -484,7 +483,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
             <span className={styles.saveState}>
               {dirty ? 'Unsaved changes' : savedAt ? <InlineNote>Saved just now</InlineNote> : null}
             </span>
-            <Button type="submit" busy={saving || changing} disabled={!dirty}>
+            <Button size="small" type="submit" busy={saving || changing} disabled={!dirty}>
               Save changes
             </Button>
           </div>

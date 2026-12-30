@@ -23,6 +23,7 @@ export interface Column<T> {
   hideOnTablet?: boolean
   /** The list is sorted by this column (set by the backend); shows an arrow. */
   sorted?: 'ascending' | 'descending'
+  onSort?: () => void
 }
 
 interface PagedTableProps<T> extends UsePagedTableArgs<T> {
@@ -109,6 +110,10 @@ export function PagedTable<T>({
               >
                 {column.hideHeader ? (
                   <span className="sr-only">{column.header}</span>
+                ) : column.onSort ? (
+                  <button type="button" className={styles.sortButton} onClick={column.onSort}>
+                    {column.header}
+                  </button>
                 ) : (
                   column.header
                 )}

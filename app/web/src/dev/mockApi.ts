@@ -24,6 +24,7 @@
  * '1') marks results as partial; sessionStorage.setItem('mock-down', '/search') makes the search unavailable;
  * sessionStorage.setItem('mock-ratings-down', '1') leaves only the ratings and comments out.
  */
+import type { RegistrationRequest } from '@/modules/auth/services/registrationService'
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
   ArchivedRoom,
@@ -44,7 +45,7 @@ import type {
   PartnerNetwork,
   PartnerPayment,
 } from '@/modules/subscription/services/subscriptionService'
-import { API_BASE } from '@/shared/config/urls'
+import { API_BASE, urls } from '@/shared/config/urls'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
@@ -60,7 +61,7 @@ const LATENCY_MS = 350
 // ---- Profile (W-09, D-05, D-08) ----
 const google = () => sessionStorage.getItem('mock-google') === '1'
 
-const profile: Profile = {
+const demoProfile: Profile = {
   id: 'prov-sakura',
   companyName: 'Sakura Stay Co.',
   category: 'HOTEL',
@@ -71,6 +72,18 @@ const profile: Profile = {
   logoUrl: null,
   authMethod: google() ? 'SSO' : 'LOCAL',
 }
+const profile: Profile = {
+  ...demoProfile,
+  ...JSON.parse(sessionStorage.getItem('mock-provider-profile') ?? '{}'),
+}
+const keepProfile = () => {
+  if (profile.id === demoProfile.id) {
+    sessionStorage.setItem('mock-provider-profile', JSON.stringify({ ...profile, logoUrl: null }))
+  }
+}
+let registeredUser: { profile: Profile; password: string; active: boolean } | undefined
+const activations = new Map<string, { email: string; expiresAt: number }>()
+
 // When the country can change again (two months after the last change).
 let nextMoveAt: Date | null = null
 
@@ -103,6 +116,7 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
       phone,
       address,
     })
+    keepProfile()
     return new Reply(200, profile)
   }
   if (method === 'POST' && path === '/providers/me/logo') {
@@ -129,6 +143,7 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
     nextMoveAt = new Date()
     nextMoveAt.setMonth(nextMoveAt.getMonth() + 2)
     profile.countryCode = countryCode
+    keepProfile()
     return new Reply(200, profile)
   }
   if (method === 'POST' && path === '/providers/me/password') {
@@ -485,7 +500,10 @@ function makeBooking(seed: Seed, index: number): Booking {
   if (status === 'CONFIRMED')
     history.push({ at: hoursAgo(ago - 1), text: 'Approved; payment sent to you' })
   if (status === 'CANCELLED')
-    history.push({ at: hoursAgo(ago - 1), text: 'Cancelled; refund sent to the guest' })
+    history.push({
+      at: hoursAgo(ago - 1),
+      text: guest === 'Daniel Park' ? 'Refund failed' : 'Cancelled; refund sent to the guest',
+    })
   return {
     id,
     guestName: guest,
@@ -493,6 +511,7 @@ function makeBooking(seed: Seed, index: number): Booking {
     premiumMember: premium,
     branchId: branch.id,
     branchName: branch.name,
+    countryCode: branch.countryCode,
     roomName: room,
     roomPhotoUrl: index % 5 === 4 ? null : [room1, room2, room3][index % 3],
     roomCount: rooms,
@@ -513,6 +532,8 @@ function makeBooking(seed: Seed, index: number): Booking {
             ? 'FAILED'
             : 'REFUNDED',
     refundFailureReason: guest === 'Daniel Park' ? 'the card has expired' : null,
+    refundAmount: status === 'CANCELLED' ? total : null,
+    refundUpdatedAt: status === 'CANCELLED' ? hoursAgo(ago - 1) : null,
     nightlyPrice: nightly,
     discount: pct ? { name: `Winter ${pct}%`, amount: discount } : null,
     totalPrice: total,
@@ -666,6 +687,28 @@ const discountPolicies: PolicyRecord[] = [
     '2026-05-07T09:00:00Z',
   ),
 ]
+
+const storedDiscounts = sessionStorage.getItem('mock-provider-discounts')
+if (storedDiscounts) {
+  const saved = JSON.parse(storedDiscounts) as {
+    policies: PolicyRecord[]
+    assignments: Record<string, string | null>
+  }
+  discountPolicies.splice(0, discountPolicies.length, ...saved.policies)
+  for (const room of rooms) {
+    if (room.id in saved.assignments) room.discountPackageId = saved.assignments[room.id]
+  }
+}
+
+function keepDiscounts() {
+  sessionStorage.setItem(
+    'mock-provider-discounts',
+    JSON.stringify({
+      policies: discountPolicies,
+      assignments: Object.fromEntries(rooms.map((room) => [room.id, room.discountPackageId])),
+    }),
+  )
+}
 
 if (sessionStorage.getItem('mock-api-empty') === '1') {
   for (const sample of [branches, rooms, archivedRooms, discountPolicies, bookings])
@@ -871,6 +914,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
         createdAt: new Date().toISOString(),
       }
       discountPolicies.push(record)
+      keepDiscounts()
       return new Reply(201, view(record))
     }
     const record = own.find((p) => p.policyId === id)
@@ -886,6 +930,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
       for (const room of inCountry)
         if (roomIds.includes(room.id)) room.discountPackageId = record.policyId
         else if (room.discountPackageId === record.policyId) room.discountPackageId = null
+      keepDiscounts()
       return new Reply(204)
     }
     if (method === 'PUT') {
@@ -893,6 +938,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
       Object.assign(record, input, {
         endedAt: input.active ? undefined : (record.endedAt ?? new Date().toISOString()),
       })
+      keepDiscounts()
       return new Reply(200, view(record))
     }
   }
@@ -1523,9 +1569,11 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
     return new Reply(
       200,
       (params.get('providerIds') ?? '').split(',').map((id) => {
-        const { overall, count, service, friendliness, room } = all.find(
-          (p) => p.id === id,
-        )!.ratings
+        const ratings = all.find((p) => p.id === id)?.ratings
+        if (!ratings || (id === profile.id && id !== demoProfile.id)) {
+          return { providerId: id, overallRating: null, overallRatingCount: 0, subcategories: [] }
+        }
+        const { overall, count, service, friendliness, room } = ratings
         const scores = { SERVICE: service, FRIENDLINESS: friendliness, ROOM: room }
         return {
           providerId: id,
@@ -1544,6 +1592,8 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
   if (about) {
     if (decodeURIComponent(about[1]) !== profile.id) return new Reply(403)
     if (ratingsDown()) return new Reply(503, { detail: 'Partner feedback unavailable.' })
+    if (profile.id !== demoProfile.id)
+      return new Reply(200, { status: 'OK', items: [], nextCursor: null })
     const start = Number(params.get('cursor') ?? 0)
     const next = start + COMMENTS_PER_PAGE
     return new Reply(200, {
@@ -1606,7 +1656,58 @@ const live = (import.meta.env.VITE_LIVE_API ?? '').split(',').filter(Boolean) as
 const isLive = (path: string) =>
   live.some((start) => path === start || path.startsWith(`${start}/`))
 
+function registrationRoute(method: string, path: string, body: unknown): Reply | undefined {
+  if (method !== 'POST') return
+  if (path === urls.auth.register) {
+    const request = body as RegistrationRequest
+    const email = request.email.trim().toLowerCase()
+    if ([DEMO_EMAIL, profile.email, registeredUser?.profile.email].includes(email)) {
+      return new Reply(409, {
+        errors: [{ field: 'email', message: 'An account already uses this email.' }],
+      })
+    }
+    if ([DEMO_PHONE, profile.phone, registeredUser?.profile.phone].includes(request.phone)) {
+      return new Reply(409, {
+        errors: [{ field: 'phone', message: 'An account already uses this phone number.' }],
+      })
+    }
+    registeredUser = {
+      profile: {
+        id: 'prov-local-new',
+        companyName: request.companyName,
+        address: request.address,
+        countryCode: request.countryCode,
+        email,
+        phone: request.phone,
+        category: null,
+        logoUrl: null,
+        authMethod: 'LOCAL',
+      },
+      password: request.password,
+      active: false,
+    }
+    const previewToken = crypto.randomUUID()
+    activations.set(previewToken, { email, expiresAt: Date.now() + 24 * 60 * 60_000 })
+    return new Reply(200, { status: 'ACTIVATION_REQUIRED', previewToken })
+  }
+  if (path === urls.auth.resendActivation)
+    return new Reply(200, { status: 'ACTIVATION_EMAIL_SENT' })
+  if (path === urls.auth.activation) {
+    const { activationToken } = body as { activationToken: string }
+    const activation = activations.get(activationToken)
+    if (activationToken === 'expired-sample' || (activation && Date.now() >= activation.expiresAt))
+      return new Reply(410, { message: 'Activation link expired' })
+    if (!activation || !registeredUser || registeredUser.profile.email !== activation.email)
+      return new Reply(404, { message: 'Invalid activation link' })
+    activations.delete(activationToken)
+    registeredUser.active = true
+    return new Reply(204)
+  }
+}
+
 function route(method: string, path: string, params: URLSearchParams, body: unknown): Reply {
+  const registration = registrationRoute(method, path, body)
+  if (registration) return registration
   // With real sign-in, the account service keeps the session; the app asks for sample data only when signed in.
   const signedIn = isLive('/auth') || sessionStorage.getItem(SESSION_KEY) === '1'
   // Tokens only, as the account service answers (PR #89); the app then asks /providers/me.
@@ -1614,10 +1715,25 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
 
   if (method === 'POST' && path === '/auth/login') {
     const { identifier, password } = body as { identifier: string; password: string }
-    // The demo email also opens the Google sample account (it stands in for the Google sign-in).
-    const known = [DEMO_EMAIL, DEMO_PHONE, profile.email].includes(identifier.toLowerCase())
-    if (!known || password !== demoPassword) {
-      return new Reply(401, { message: 'Wrong email or password' })
+    const user = registeredUser
+    const account = identifier.toLowerCase()
+    if (
+      user &&
+      [user.profile.email, user.profile.phone].includes(account) &&
+      password === user.password
+    ) {
+      if (!user.active) return new Reply(403, { detail: 'Account activation required' })
+      Object.assign(profile, user.profile)
+    } else {
+      const known = [
+        DEMO_EMAIL,
+        DEMO_PHONE,
+        profile.phone,
+        ...(profile.id === demoProfile.id ? [profile.email] : []),
+      ].includes(account)
+      if (!known || password !== demoPassword)
+        return new Reply(401, { message: 'Wrong email or password' })
+      if (profile.id !== demoProfile.id) Object.assign(profile, demoProfile)
     }
     sessionStorage.setItem(SESSION_KEY, '1')
     return session()
@@ -1636,9 +1752,14 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
 
   if (path.startsWith('/catalogue/')) return withoutEmpty(catalogueRoutes(method, path, body))
 
+  const bookingCountry = (booking: Booking) =>
+    booking.countryCode ?? branches.find((branch) => branch.id === booking.branchId)?.countryCode
+  const selectedCountry = params.get('country')
+  const inCountry = (booking: Booking) =>
+    !selectedCountry || bookingCountry(booking) === selectedCountry
   if (method === 'GET' && path === '/bookings/counts') {
     const branchId = params.get('branchId')
-    const mine = bookings.filter((b) => !branchId || b.branchId === branchId)
+    const mine = bookings.filter(inCountry).filter((b) => !branchId || b.branchId === branchId)
     const count = (tab: BookingTab) => mine.filter((b) => inTab(b, tab)).length
     return new Reply(200, {
       PENDING: count('PENDING'),
@@ -1653,12 +1774,21 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     const q = (params.get('q') ?? '').trim().toLowerCase()
     const branchId = params.get('branchId')
     const start = Number(params.get('cursor') ?? 0)
+    const from = params.get('from')
+    const to = params.get('to')
+    const sort = params.get('sort') ?? 'requested-desc'
+    const key = (b: Booking) => (sort.startsWith('check-in') ? b.checkIn : b.createdAt)
+    const direction = sort.endsWith('-asc') ? 1 : -1
     const rows = bookings
+      .filter(inCountry)
+      .filter((b) => (!from || b.checkIn >= from) && (!to || b.checkIn <= to))
       .filter((b) => inTab(b, tab))
       .filter((b) => !branchId || b.branchId === branchId)
       .filter((b) => !q || b.guestName.toLowerCase().includes(q) || b.id.toLowerCase().includes(q))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    const items = rows.slice(start, start + PAGE_SIZE)
+      .sort((a, b) => direction * (key(a).localeCompare(key(b)) || a.id.localeCompare(b.id)))
+    const items = rows
+      .slice(start, start + PAGE_SIZE)
+      .map((b) => ({ ...b, countryCode: bookingCountry(b) }))
     const next = start + PAGE_SIZE < rows.length ? String(start + PAGE_SIZE) : null
     return new Reply(200, { items, nextCursor: next })
   }
@@ -1684,6 +1814,8 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
       booking.cancelledBy = 'PROVIDER'
       booking.paymentStatus = 'REFUNDED'
       booking.decidedAt = new Date().toISOString()
+      booking.refundAmount = booking.totalPrice
+      booking.refundUpdatedAt = booking.decidedAt
       booking.history.push({
         at: new Date().toISOString(),
         text: 'Cancelled; refund sent to the guest',

@@ -1,4 +1,4 @@
-/* White top bar (logo, tabs, account), optional notice band, then the page. */
+/* White top bar (logo, tabs, account), then the page. */
 .shell {
   min-height: 100vh;
   display: flex;
@@ -118,13 +118,39 @@
   display: none;
 }
 
-/* Notices: cards on the white page under the bar, so the bar stays the only band. */
-.notices {
+.renewal {
+  position: fixed;
+  z-index: 20;
+  inset-inline-end: max(var(--space-3), env(safe-area-inset-right));
+  inset-block-end: max(var(--space-3), env(safe-area-inset-bottom));
   display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  padding: var(--space-8) var(--page-pad-x) 0;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: calc(100% - 2 * var(--space-3));
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: 1px solid var(--warning-mark);
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  box-shadow: var(--shadow-float);
+  font-size: var(--type-body-sm);
+}
+
+.renewal p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.renewal a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--brand);
+  font-weight: 700;
+  padding-inline: var(--space-2);
+}
+
+.renewal ~ .main {
+  scroll-margin-bottom: 4rem;
 }
 
 .main {
@@ -215,16 +241,6 @@
 
   .phoneNav .active .label {
     box-shadow: none;
-  }
-}
-
-@media (max-width: 760px) {
-  .notices {
-    justify-content: stretch;
-  }
-
-  .notices > * {
-    flex: 1 1 100%;
   }
 }
 

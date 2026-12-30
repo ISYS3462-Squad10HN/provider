@@ -265,6 +265,7 @@ public class Reservations {
         snapshot.put("guestEmail","");
         snapshot.put("premiumMember","PREMIUM".equals(terms.membershipTier()));
         snapshot.put("branchName",offer.branchName());
+        snapshot.put("countryCode",offer.country());
         snapshot.put("roomName",offer.roomName());
         snapshot.put("roomPhotoUrl",offer.photo());
         snapshot.put("roomCount",stay.quantity());
@@ -506,6 +507,10 @@ public class Reservations {
             var fields = new LinkedHashMap<String,Object>();
             fields.put("paymentStatus",status);
             fields.put("refundFailureReason","FAILED".equals(status) && !release ? optional(result,"failureCode") : null);
+            if (!release) {
+                fields.put("refundAmount", BigDecimal.valueOf(amount.asLong(), 2));
+                fields.put("refundUpdatedAt", Instant.now());
+            }
             db.update("UPDATE booking_workflow SET snapshot=snapshot || ?::jsonb WHERE booking_id=?",encode(fields),current.bookingId());
         }
     }

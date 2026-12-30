@@ -84,12 +84,17 @@ export function SubscriptionScreen() {
           <h2 id="plan-title" className="sr-only">
             Your subscription
           </h2>
-          {loadFailed(network) ? (
+          {loadFailed(network) && !network.data ? (
             <LoadError query={network}>Couldn’t load your subscription.</LoadError>
           ) : !network.data ? (
             <LoadingText>Loading your subscription…</LoadingText>
           ) : (
-            <PlanCard data={network.data} onCheckAgain={() => void network.refetch()} />
+            <>
+              <PlanCard data={network.data} onCheckAgain={() => void network.refetch()} />
+              {loadFailed(network) ? (
+                <LoadError query={network}>Couldn’t refresh the subscription status.</LoadError>
+              ) : null}
+            </>
           )}
         </section>
 

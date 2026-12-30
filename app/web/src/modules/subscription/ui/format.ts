@@ -11,6 +11,9 @@ export const formatFee = (amount: number, currency: string) =>
     .replace(/ /g, ' ')
 
 const DAY_MS = 86_400_000
+const utcDay = (ms: number) => Math.floor(ms / DAY_MS)
+
+export const calendarDaysBetween = (from: number, to: number) => utcDay(to) - utcDay(from)
 
 /** The first day of the next paid year: the day after the current one ends (renewing early loses no days). */
 export const nextPeriodStart = (endsAt: string) =>
@@ -33,8 +36,6 @@ export const formatPeriod = (start: string, end: string) =>
  * early renewal `endsAt` is a year further on, so the current year is the one before the last (`aheadPaid`).
  */
 export function yearUsed(endsAt: string, now = Date.now()) {
-  // Whole calendar days (UTC), so the time of day never shifts the count.
-  const dayOf = (ms: number) => Math.floor(ms / DAY_MS)
   let end = new Date(endsAt)
   let aheadPaid = false
   // A few years back at most: a provider can only renew within 30 days of the end.
@@ -42,9 +43,10 @@ export function yearUsed(endsAt: string, now = Date.now()) {
     const start = new Date(end)
     start.setUTCFullYear(start.getUTCFullYear() - 1)
     const startMs = start.getTime() + DAY_MS
-    if (dayOf(startMs) <= dayOf(now) || step === 5) {
-      const total = Math.round((end.getTime() - startMs) / DAY_MS) + 1
-      const used = Math.min(total, Math.max(0, dayOf(now) - dayOf(startMs) + 1))
+    const elapsed = calendarDaysBetween(startMs, now)
+    if (elapsed >= 0 || step === 5) {
+      const total = calendarDaysBetween(startMs, end.getTime()) + 1
+      const used = Math.min(total, Math.max(0, elapsed + 1))
       return { used, total, aheadPaid }
     }
     end = start

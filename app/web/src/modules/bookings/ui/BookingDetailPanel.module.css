@@ -49,8 +49,9 @@
 }
 
 .list .total {
-  color: var(--sumi);
-  font-weight: 600;
+  color: var(--brand);
+  font-size: var(--type-body);
+  font-weight: 700;
 }
 
 .withCopy {
@@ -104,4 +105,20 @@
 .discount {
   color: var(--gold-text);
   font-weight: 600;
+}
+
+.cancel {
+  color: white;
+  background: var(--error-text);
+  border-color: var(--error-text);
+}
+
+.cancel:hover:not(:disabled) {
+  transform: scale(1.02);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cancel:hover:not(:disabled) {
+    transform: none;
+  }
 }

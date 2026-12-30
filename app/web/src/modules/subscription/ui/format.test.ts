@@ -37,9 +37,9 @@ describe('paid years', () => {
 })
 
 describe('days left and the renewal window', () => {
-  it('counts whole days, never below 0', () => {
-    expect(daysLeft(network('2026-12-25T12:00:00Z'), now)).toBe(13)
-    expect(daysLeft(network('2026-12-13T12:00:00Z'), now)).toBe(1)
+  it('counts remaining UTC calendar days, never below 0', () => {
+    expect(daysLeft(network('2026-12-25T12:00:00Z'), now)).toBe(12)
+    expect(daysLeft(network('2026-12-13T12:00:00Z'), now)).toBe(0)
     expect(daysLeft(network('2026-12-01T12:00:00Z'), now)).toBe(0)
   })
 
@@ -59,6 +59,9 @@ describe('days left and the renewal window', () => {
       total: 365,
       aheadPaid: false,
     })
+    expect(
+      yearUsed('2026-12-25T12:00:00Z', now).used + daysLeft(network('2026-12-25T12:00:00Z'), now)!,
+    ).toBe(365)
     // First day of the year.
     expect(yearUsed('2027-12-12T12:00:00Z', now)).toEqual({ used: 1, total: 365, aheadPaid: false })
     // A leap year has 366 days.

@@ -7,6 +7,7 @@ interface SidePanelProps {
   title: string
   onClose: () => void
   children: ReactNode
+  scrollWithPage?: boolean
 }
 
 /**
@@ -14,7 +15,7 @@ interface SidePanelProps {
  * Wide screens: a column beside the list. Tablets: slides over from the right. Phones: a sheet from the bottom.
  * Focus moves to the title when it opens; Esc closes it unless a dialog is open on top.
  */
-export function SidePanel({ title, onClose, children }: SidePanelProps) {
+export function SidePanel({ title, onClose, children, scrollWithPage }: SidePanelProps) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const titleId = useId()
 
@@ -30,7 +31,12 @@ export function SidePanel({ title, onClose, children }: SidePanelProps) {
   return (
     <>
       <div className={styles.backdrop} onClick={onClose} aria-hidden="true" />
-      <aside className={styles.panel} aria-labelledby={titleId}>
+      <aside
+        className={[styles.panel, scrollWithPage && styles.scrollWithPage]
+          .filter(Boolean)
+          .join(' ')}
+        aria-labelledby={titleId}
+      >
         <div className={styles.head}>
           <h2 id={titleId} ref={headingRef} tabIndex={-1}>
             {title}
@@ -44,8 +50,12 @@ export function SidePanel({ title, onClose, children }: SidePanelProps) {
 }
 
 /** The panel's buttons; on tablets and phones they stay pinned to the bottom. */
-export function SidePanelActions({ children }: { children: ReactNode }) {
-  return <div className={styles.actions}>{children}</div>
+export function SidePanelActions({ children, sticky }: { children: ReactNode; sticky?: boolean }) {
+  return (
+    <div className={sticky ? `${styles.actions} ${styles.stickyActions}` : styles.actions}>
+      {children}
+    </div>
+  )
 }
 
 /** One line while the panel's data loads: the shared LoadingText. */

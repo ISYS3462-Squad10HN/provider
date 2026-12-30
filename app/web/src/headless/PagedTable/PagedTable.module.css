@@ -169,3 +169,16 @@ tbody tr:last-child td {
     animation: none;
   }
 }
+
+.sortButton {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0.25rem;
+}
+
+.sortButton:hover {
+  text-decoration: underline;
+}

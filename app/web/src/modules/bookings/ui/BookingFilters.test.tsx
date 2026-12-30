@@ -65,7 +65,12 @@ describe('W-01 filters', () => {
   it('asks for exactly what the address says, so a shared link shows the same list', async () => {
     const { lastList } = open('/bookings?tab=CONFIRMED&q=aiko&branch=br-2')
     await screen.findByRole('link', { name: 'Aiko Tanaka' })
-    expect(lastList()).toEqual({ tab: 'CONFIRMED', q: 'aiko', branchId: 'br-2' })
+    expect(lastList()).toEqual({
+      tab: 'CONFIRMED',
+      q: 'aiko',
+      branchId: 'br-2',
+      sort: 'check-in-asc',
+    })
     expect((screen.getByLabelText('Search bookings') as HTMLInputElement).value).toBe('aiko')
   })
 
@@ -176,12 +181,13 @@ describe('booking rules', () => {
         decidedAt: '2026-12-21T03:00:00Z',
         paymentStatus: 'FAILED',
         refundFailureReason: 'card expired',
+        refundAmount: 5000,
       }),
     )
     expect(summary).toEqual({
       tone: 'problem',
       title: 'Cancelled by the guest 21 Dec 2026',
-      detail: 'Refund of ¥64,800 failed: card expired',
+      detail: 'Refund of ¥5,000 failed: card expired',
     })
   })
 
@@ -189,6 +195,6 @@ describe('booking rules', () => {
     const { tone, detail } = statusSummary(
       at({ status: 'CANCELLED', cancelledBy: 'PROVIDER', paymentStatus: 'REFUND_PENDING' }),
     )
-    expect([tone, detail]).toEqual(['ended', 'Refund of ¥64,800 to the guest is on its way.'])
+    expect([tone, detail]).toEqual(['ended', 'Refund to the guest is on its way.'])
   })
 })

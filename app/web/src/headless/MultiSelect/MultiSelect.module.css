@@ -16,6 +16,7 @@
 }
 
 .count {
+  white-space: nowrap;
   color: var(--sumi-2);
   font-weight: var(--weight-body);
 }

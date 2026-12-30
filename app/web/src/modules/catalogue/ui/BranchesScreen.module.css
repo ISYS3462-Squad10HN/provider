@@ -154,3 +154,42 @@
     gap: var(--space-8);
   }
 }
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  margin-bottom: var(--space-6);
+}
+
+.search > :first-child {
+  flex: 1 1 19rem;
+  max-width: 30rem;
+}
+
+.globalSearch {
+  display: inline-flex;
+  align-items: center;
+}
+
+.roomMatches {
+  display: grid;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-5);
+  font-size: var(--type-body-sm);
+}
+
+.roomMatches a {
+  position: relative;
+  z-index: 1;
+}
+
+.groups {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.country {
+  margin-bottom: var(--space-3);
+}

@@ -87,7 +87,7 @@ describe('W-04 while the service is down', () => {
 describe('W-03 branches', () => {
   it('links the waiting bookings of a branch to Bookings, filtered to it', async () => {
     open('/branches')
-    const link = await screen.findByRole('link', { name: '1 booking waits for approval' })
+    const link = await screen.findByRole('link', { name: '1 pending booking' })
     expect(link.getAttribute('href')).toBe('/bookings?branch=br-1')
   })
 

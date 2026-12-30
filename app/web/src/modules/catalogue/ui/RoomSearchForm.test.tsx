@@ -94,7 +94,7 @@ describe('W-12 after pressing Search', () => {
     await find(/^City/, 'osaka', /^Osaka/)
     intoView.mockClear() // the city list scrolls to its options, too
     resultsAt(window.innerHeight - 50)
-    press('Search')
+    press('Search rooms')
     const card = await screen.findByRole('link', { name: 'Tenma House' })
     await waitFor(() => expect(intoView).toHaveBeenCalledTimes(1))
     expect(document.activeElement?.contains(card)).toBe(true)
@@ -106,7 +106,7 @@ describe('W-12 after pressing Search', () => {
     await find(/^City/, 'osaka', /^Osaka/)
     intoView.mockClear() // the city list scrolls to its options, too
     resultsAt(200)
-    press('Search')
+    press('Search rooms')
     await screen.findByRole('link', { name: 'Tenma House' })
     await waitFor(() => expect(document.activeElement).not.toBe(document.body))
     expect(intoView).not.toHaveBeenCalled()
@@ -137,7 +137,7 @@ describe('W-12 search form', () => {
     fireEvent.click(screen.getByLabelText('Kitchen'))
     // Nothing is sent while the form is being filled in.
     expect(server.calls(SEARCH)).toHaveLength(0)
-    press('Search')
+    press('Search rooms')
 
     await waitFor(() => expect(server.calls(SEARCH)).toHaveLength(1))
     expect(address()).toEqual({
@@ -174,7 +174,7 @@ describe('W-12 search form', () => {
     press('Clear filters')
     expect((screen.getByLabelText('Hotel') as HTMLInputElement).checked).toBe(false)
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
-    press('Search')
+    press('Search rooms')
     await waitFor(() => expect(address().category).toBeUndefined())
     expect(address()).toMatchObject({ q: 'garden', city: 'ct-osaka', adults: '2' })
     expect(address().amenity).toBeUndefined()
@@ -184,7 +184,7 @@ describe('W-12 search form', () => {
     const { server } = open()
     await screen.findByText('Tenma House')
     type(/^Rooms/, '0')
-    press('Search')
+    press('Search rooms')
     const rooms = screen.getByLabelText(/^Rooms/)
     await waitFor(() => expect(document.activeElement).toBe(rooms))
     expect(rooms.getAttribute('aria-invalid')).toBe('true')
@@ -197,7 +197,7 @@ describe('W-12 search form', () => {
     const { router } = open()
     await screen.findByText('Tenma House')
     type(/^Adults/, '4')
-    press('Search')
+    press('Search rooms')
     await waitFor(() => expect(router.state.location.search).toContain('adults=4'))
     void router.navigate(-1)
     await waitFor(() =>

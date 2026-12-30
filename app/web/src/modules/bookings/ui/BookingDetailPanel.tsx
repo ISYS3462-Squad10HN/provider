@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ConfirmOptions } from '@/headless/ConfirmDialog'
+import { countryName } from '@/shared/config/countries'
 import { HttpError } from '@/shared/http/httpClient'
 import { useLoadError } from '@/shared/http/loadError'
 import {
   Alert,
-  ArchiveButton,
   Button,
   CopyButton,
   LoadError,
@@ -33,6 +33,7 @@ interface BookingDetailPanelProps {
   id: string
   askConfirm: (options: ConfirmOptions) => void
   onClose: () => void
+  showRefund?: boolean
 }
 
 // The booking's tones on the shared marks (cancelled = grey cross).
@@ -60,7 +61,12 @@ function StatusBlock({ booking }: { booking: Booking }) {
 }
 
 /** One booking in detail, with the actions its state allows (W-02). */
-export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPanelProps) {
+export function BookingDetailPanel({
+  id,
+  askConfirm,
+  onClose,
+  showRefund,
+}: BookingDetailPanelProps) {
   const query = useBooking(id)
   const error = useLoadError(query)
   const runAction = useBookingActions()
@@ -76,10 +82,16 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
     setActionNotice(result.reason)
   }
 
+  const refund = useRef<HTMLElement>(null)
+  const hasRefund = booking?.status === 'CANCELLED' && booking.paymentStatus === 'FAILED'
+  useEffect(() => {
+    if (showRefund && hasRefund) refund.current?.focus()
+  }, [showRefund, hasRefund])
+
   const nights = booking ? nightsBetween(booking.checkIn, booking.checkOut) : 0
 
   return (
-    <SidePanel title={booking?.guestName ?? 'Booking'} onClose={onClose}>
+    <SidePanel title={booking?.guestName ?? 'Booking'} onClose={onClose} scrollWithPage>
       {missing ? <Alert tone="error">This booking is no longer available.</Alert> : null}
       {error && !missing ? <LoadError query={query}>Couldn’t load this booking.</LoadError> : null}
       {actionNotice && booking && !error ? <Alert tone="warning">{actionNotice}</Alert> : null}
@@ -117,7 +129,10 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
             <h3 id="panel-booking">Booking details</h3>
             <dl className={styles.list}>
               <dt>Branch</dt>
-              <dd>{booking.branchName}</dd>
+              <dd>
+                {booking.branchName}
+                {booking.countryCode ? `, ${countryName(booking.countryCode)}` : null}
+              </dd>
               <dt>Room</dt>
               <dd>{roomLabel(booking)}</dd>
               <dt>Check-in</dt>
@@ -164,6 +179,51 @@ export function BookingDetailPanel({ id, askConfirm, onClose }: BookingDetailPan
               </dd>
             </dl>
           </section>
+
+          {hasRefund ? (
+            <section
+              className={styles.section}
+              ref={refund}
+              tabIndex={-1}
+              aria-labelledby="panel-refund"
+            >
+              <h3 id="panel-refund">Refund details</h3>
+              <dl className={styles.list}>
+                <dt>Status</dt>
+                <dd>Refund failed</dd>
+                {booking.refundAmount != null ? (
+                  <>
+                    <dt>Refund amount</dt>
+                    <dd>{formatMoney(booking.refundAmount, booking.currency)}</dd>
+                  </>
+                ) : null}
+                {booking.refundUpdatedAt ? (
+                  <>
+                    <dt>Status updated</dt>
+                    <dd>{formatWhen(booking.refundUpdatedAt)}</dd>
+                  </>
+                ) : null}
+                {booking.refundFailureReason ? (
+                  <>
+                    <dt>Reason</dt>
+                    <dd>{booking.refundFailureReason.replace(/[_-]/g, ' ')}</dd>
+                  </>
+                ) : null}
+              </dl>
+              <p>
+                Ask the Customer Portal team to check the payment record, then refresh the booking
+                to see the latest status.
+              </p>
+              <Button
+                variant="secondary"
+                size="small"
+                busy={query.isFetching}
+                onClick={() => void query.refetch()}
+              >
+                Refresh refund status
+              </Button>
+            </section>
+          ) : null}
 
           <section className={styles.section} aria-labelledby="panel-history">
             <h3 id="panel-history">History</h3>
@@ -216,6 +276,7 @@ function Actions({ booking, askConfirm, act }: ActionsProps) {
       {can.cancel ? (
         <Button
           variant="danger"
+          className={styles.cancel}
           onClick={() =>
             askConfirm({
               title: 'Cancel booking?',
@@ -231,9 +292,8 @@ function Actions({ booking, askConfirm, act }: ActionsProps) {
         </Button>
       ) : null}
       {can.archive ? (
-        // Same Archive as the room list; the confirm matches "Archive room" (red, names the thing).
-        <ArchiveButton
-          size="medium"
+        <Button
+          variant="accent"
           onClick={() =>
             askConfirm({
               title: `Archive ${booking.guestName}’s booking?`,
@@ -241,13 +301,13 @@ function Actions({ booking, askConfirm, act }: ActionsProps) {
                 'It moves to the Archived tab and can’t be moved back. The booking itself does not change.',
               confirmLabel: 'Archive booking',
               cancelLabel: 'Keep booking',
-              danger: true,
+              accent: true,
               onConfirm: act('archive'),
             })
           }
         >
           Archive booking
-        </ArchiveButton>
+        </Button>
       ) : null}
     </SidePanelActions>
   )
