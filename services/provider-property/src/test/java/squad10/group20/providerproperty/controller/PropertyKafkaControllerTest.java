@@ -37,6 +37,57 @@ class PropertyKafkaControllerTest {
     private final PropertyKafkaController controller = new PropertyKafkaController(service, json, kafka,
             "rs.pp.cp.room-search.reply", REPLY);
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ERR_INVALID_REQUEST", "ERR_IDEMPOTENCY_CONFLICT", "ERR_SOURCE_UNAVAILABLE", "SUCCESS"})
+    void searchRepliesPreserveCorrelationAndMode(String outcome) throws Exception {
+        String topic = "rs.pp.cp.room-search.reply";
+        String payload = """
+                {"matchMode":"EXACT","city":"Tokyo","country":"JP","cityCode":"JP-TYO","limit":1}
+                """;
+        if ("ERR_INVALID_REQUEST".equals(outcome)) {
+            payload = payload.replace("\"limit\":1", "\"limit\":[]");
+        }
+        var binding = when(service.bindRequest("search", KEY, payload));
+        if ("ERR_SOURCE_UNAVAILABLE".equals(outcome)) {
+            binding.thenThrow(new DataAccessResourceFailureException("private detail"));
+        } else {
+            binding.thenReturn(!"ERR_IDEMPOTENCY_CONFLICT".equals(outcome));
+        }
+        if ("SUCCESS".equals(outcome)) {
+            when(service.search(any())).thenReturn(new squad10.group20.providerproperty.dto.PropertyMessages.SearchReply(
+                    "EXACT", "SUCCESS", List.of(), null, false, null));
+        }
+        var request = request("rs.cp.pp.room-search.request", topic, payload);
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
+        controller.search(request);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<ProducerRecord<String, String>> reply = ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(kafka).send(reply.capture());
+        assertEquals(topic, reply.getValue().topic());
+        assertEquals(CORRELATION, new String(reply.getValue().headers().lastHeader("correlationId").value(), StandardCharsets.UTF_8));
+        var body = json.readTree(reply.getValue().value());
+        assertEquals("EXACT", body.path("matchMode").asText());
+        assertTrue(body.path("nextCursor").isNull());
+        assertEquals(0, body.path("items").size());
+        if ("SUCCESS".equals(outcome)) {
+            assertEquals("SUCCESS", body.path("status").asText());
+        } else {
+            assertEquals("FAILURE", body.path("status").asText());
+            assertEquals(outcome, body.path("error").path("errorCode").asText());
+            verify(service, never()).search(any());
+        }
+        assertFalse(reply.getValue().value().contains("private detail"));
+    }
+
+    @Test
+    void rejectsNonCanonicalSearchCorrelationBeforeLookingUpData() {
+        var request = request("rs.cp.pp.room-search.request", "rs.pp.cp.room-search.reply", "{}");
+        header(request, "correlationId", "1-1-1-1-1");
+        assertThrows(IllegalArgumentException.class, () -> controller.search(request));
+        verifyNoInteractions(service, kafka);
+    }
+
     @Test
     void sendsCorrelatedRoomDetailsAndCanReplyAgainToTheSameRequest() throws Exception {
         var query = new RoomsRequest("provider-1", "room-1", null, null, null, "JP-TYO");
@@ -121,10 +172,14 @@ class PropertyKafkaControllerTest {
     }
 
     private static ConsumerRecord<String, String> request(String body) {
-        var record = new ConsumerRecord<>(REQUEST, 0, 0, "provider-1", body);
+        return request(REQUEST, REPLY, body);
+    }
+
+    private static ConsumerRecord<String, String> request(String topic, String replyTopic, String body) {
+        var record = new ConsumerRecord<>(topic, 0, 0, "provider-1", body);
         header(record, "correlationId", CORRELATION);
         header(record, "idempotencyKey", KEY);
-        header(record, "replyTo", REPLY);
+        header(record, "replyTo", replyTopic);
         header(record, "sentAt", "2026-12-29T00:00:00Z");
         header(record, "traceparent", "test-trace");
         return record;

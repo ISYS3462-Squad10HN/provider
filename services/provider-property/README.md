@@ -83,6 +83,8 @@ Search request:
 
 Search replies contain `status`, `items`, `nextCursor`, `hasMore`, optional `matchMode` and `error`. Each item includes provider identity, location, offered room types, amenities, availability and starting USD price per night.
 
+Search resolves the country and city in the market directory, then queries only the country's catalogue shard. A missing or mismatched market returns an error, and a storage failure returns `ERR_SOURCE_UNAVAILABLE` with no partial page. The provider availability total is capped at the largest supported 32-bit count. Ratings are requested separately from CP for the returned provider IDs.
+
 Rooms request:
 
 ```json

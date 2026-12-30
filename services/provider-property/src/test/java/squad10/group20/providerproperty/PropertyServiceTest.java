@@ -50,6 +50,36 @@ class PropertyServiceTest {
                 List.of(), amenities, null, null, 1, 2, 0, cursor, 1);
     }
 
+    @Test void mismatchedMarketNeverQueriesTheDirectoryOrShards() {
+        var bad = new SearchRequest("EXACT", null, "Seoul", "JP", "KR-SEL",
+                null, null, null, null, null, null, null, null, null, 10);
+        assertEquals("ERR_INVALID_LOCATION", service.search(bad).error().errorCode());
+        verifyNoInteractions(repository);
+    }
+
+    @Test void aSelectedShardFailureNeverReturnsAnEmptySuccessOrQueriesAnotherShard() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        when(repository.listings("JP", "JP-TYO", null, null, null, null))
+                .thenThrow(new DataAccessResourceFailureException("JP down"));
+        var reply = service.search(request("EXACT", null));
+        assertEquals("FAILURE", reply.status());
+        assertEquals("ERR_SOURCE_UNAVAILABLE", reply.error().errorCode());
+        assertTrue(reply.items().isEmpty());
+        verify(repository).market("JP", "JP-TYO");
+        verify(repository).listings("JP", "JP-TYO", null, null, null, null);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test void inventoryTotalNeverWrapsNegative() {
+        when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
+        var listings = java.util.stream.Stream.of("room-1", "room-2").map(id ->
+                new Listing("A", "A", "HOTEL", null, "branch", null, "JP-TYO", id, id, "DOUBLE_BED",
+                        Integer.MAX_VALUE, Integer.MAX_VALUE, 2, BigDecimal.TEN, "USD",
+                        List.of("FREE_WIFI", "KITCHEN"), List.of(), null)).toList();
+        when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(listings);
+        assertEquals(Integer.MAX_VALUE, service.search(request("EXACT", null)).items().getFirst().totalAvailableRooms());
+    }
+
     @Test void fullTextRanksEligibleRoomsAndBindsNormalizedQuery() {
         when(repository.market("JP", "JP-TYO")).thenReturn(Optional.of(market));
         when(repository.listings("JP", "JP-TYO", null, null, null, null)).thenReturn(List.of(

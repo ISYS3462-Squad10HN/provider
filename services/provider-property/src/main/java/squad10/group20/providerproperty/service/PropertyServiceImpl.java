@@ -43,6 +43,8 @@ public class PropertyServiceImpl implements PropertyService {
     public SearchReply search(SearchRequest r) {
         String mode = r == null ? null : SearchRequest.recognizedMode(r.matchMode());
         if (!validSearch(r)) return failure(mode, "ERR_INVALID_REQUEST", "Invalid search criteria.");
+        if (!r.cityCode().startsWith(r.country() + "-"))
+            return failure(mode, "ERR_INVALID_LOCATION", "Unknown or mismatched market.");
         try {
             var market = repository.market(r.country(), r.cityCode());
             if (market.isEmpty()) return failure(mode, "ERR_INVALID_LOCATION", "Unknown or mismatched market.");
@@ -94,7 +96,8 @@ public class PropertyServiceImpl implements PropertyService {
                 Listing first = rooms.getFirst();
                 List<String> types = rooms.stream().map(Listing::roomType).distinct().sorted().toList();
                 List<String> amenities = rooms.stream().flatMap(l -> l.amenities().stream()).distinct().sorted().toList();
-                int quantity = rooms.stream().mapToInt(Listing::availableQuantity).sum();
+                long available = rooms.stream().mapToLong(Listing::availableQuantity).sum();
+                int quantity = (int) Math.min(available, Integer.MAX_VALUE);
                 BigDecimal price = rooms.stream().map(l -> prices.convert(l.price(), l.currency()))
                         .min(BigDecimal::compareTo).orElseThrow();
                 items.add(new ProviderSummary(id, first.providerName(), first.category(), first.logoUrl(),

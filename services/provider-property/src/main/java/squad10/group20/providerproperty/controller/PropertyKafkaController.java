@@ -111,7 +111,9 @@ public class PropertyKafkaController {
         String key = header(record, "idempotencyKey");
         String reply = header(record, "replyTo");
         String sent = header(record, "sentAt");
-        UUID.fromString(correlation);
+        if (!UUID.fromString(correlation).toString().equalsIgnoreCase(correlation)) {
+            throw new IllegalArgumentException("Invalid correlation ID");
+        }
         Instant.parse(sent);
         if (key.length() < 16 || key.length() > 128 || !expectedReply.equals(reply)) {
             throw new IllegalArgumentException("Invalid request headers");
