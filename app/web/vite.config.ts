@@ -4,6 +4,11 @@ import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  const gateway = env.VITE_GATEWAY_URL ?? 'http://localhost:8080'
+  // The services' own addresses, until a gateway routes to them.
+  const account = env.VITE_ACCOUNT_URL ?? gateway
+  const catalogue = env.VITE_CATALOGUE_URL ?? env.VITE_PROPERTY_URL ?? gateway
+  const booking = env.VITE_BOOKING_URL ?? gateway
   return {
     plugins: [react()],
     resolve: {
@@ -21,17 +26,21 @@ export default defineConfig(({ mode }) => {
     server: {
       // In development the gateway runs separately; /api calls are forwarded to it.
       proxy: {
-        '/api/search/': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
-        '/api/rooms/archived': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
-        '/api/bookings': { target: env.VITE_BOOKING_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8083', changeOrigin: true },
-        '/api/branches': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
-        '/api/catalogue/': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
-        '/api/cities': { target: env.VITE_PROPERTY_URL ?? env.VITE_GATEWAY_URL ?? 'http://localhost:8082', changeOrigin: true },
-        '/api': { target: env.VITE_GATEWAY_URL ?? 'http://localhost:8080', changeOrigin: true },
+        // The first match wins, so the service addresses come before /api.
+        '/api/auth': { target: account, changeOrigin: true },
+        '/api/providers': { target: account, changeOrigin: true },
+        '/api/provider-logos': { target: account, changeOrigin: true },
+        '/api/catalogue': { target: catalogue, changeOrigin: true },
+        '/api/search': { target: catalogue, changeOrigin: true },
+        '/api/branches': { target: catalogue, changeOrigin: true },
+        '/api/cities': { target: catalogue, changeOrigin: true },
+        '/api/rooms/archived': { target: catalogue, changeOrigin: true },
+        '/api/bookings': { target: booking, changeOrigin: true },
+        '/api': { target: gateway, changeOrigin: true },
         // Google sign-in pages of the account service (outside /api). xfwd keeps this address in its links,
         // so Google returns to the same origin.
-        '/oauth2': { target: env.VITE_GATEWAY_URL ?? 'http://localhost:8080', xfwd: true },
-        '/login/oauth2': { target: env.VITE_GATEWAY_URL ?? 'http://localhost:8080', xfwd: true },
+        '/oauth2': { target: account, xfwd: true },
+        '/login/oauth2': { target: account, xfwd: true },
       },
     },
   }

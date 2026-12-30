@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { isUnavailable } from '@/shared/http/httpClient'
-import { Alert, BrandLockup, Button, SelectField, TextField, buttonClassName } from '@/shared/ui'
+import {
+  Alert,
+  BrandLockup,
+  Button,
+  SelectField,
+  TextField,
+  buttonClassName,
+  usePageTitle,
+} from '@/shared/ui'
 import { signInErrorMessage, useSignIn } from '../hooks/useSignIn'
 import { returnFromState, rememberReturn } from '../returnTo'
 import { authService } from '../services/authService'
-import { callingCodes, phoneDigits, toE164 } from './rules'
+import { callingCodes, signInIdentifier, toE164 } from './rules'
 import styles from './SignInForm.module.css'
 
 function GoogleMark() {
@@ -31,7 +39,7 @@ function GoogleMark() {
   )
 }
 
-type Errors = Partial<Record<'identifier' | 'password', string>>
+type Errors = Partial<Record<'identifier' | 'dialCountry' | 'password', string>>
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^\+[1-9]\d{6,14}$/
@@ -48,6 +56,7 @@ function check(identifier: string, password: string): Errors {
 }
 
 export function SignInForm() {
+  usePageTitle('Sign in')
   const [identifier, setIdentifier] = useState('')
   const [dialCountry, setDialCountry] = useState('')
   const [password, setPassword] = useState('')
@@ -70,10 +79,15 @@ export function SignInForm() {
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     const normalized = trimmed.startsWith('+')
-      ? phoneDigits(trimmed)
-      : localPhone && dialCode ? toE164(dialCode, trimmed) : trimmed
+      ? signInIdentifier(trimmed)
+      : localPhone && dialCode
+        ? toE164(dialCode, trimmed)
+        : trimmed
     const found = check(normalized, password)
-    if (localPhone && !dialCode) found.identifier = 'Choose a country calling code.'
+    if (localPhone && !dialCode) {
+      delete found.identifier
+      found.dialCountry = 'Choose a country calling code.'
+    }
     setErrors(found)
     if (Object.keys(found).length) {
       setAttempts((n) => n + 1)
@@ -107,8 +121,12 @@ export function SignInForm() {
           required
         />
         {localPhone ? (
-          <SelectField label="Country calling code" value={dialCountry}
-            onChange={(e) => setDialCountry(e.target.value)}>
+          <SelectField
+            label="Country calling code"
+            value={dialCountry}
+            error={errors.dialCountry}
+            onChange={(e) => setDialCountry(e.target.value)}
+          >
             <option value="">Choose your country</option>
             {callingCodes.map((country) => (
               <option key={country.country} value={country.country}>

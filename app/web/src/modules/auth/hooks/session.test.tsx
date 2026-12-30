@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpError } from '@/shared/http/httpClient'
+import { pendingSignOut } from '@/shared/stores/pendingSignOut'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService } from '../services/authService'
 import { useRestoreSession } from './useRestoreSession'
@@ -27,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  pendingSignOut.clear()
   useSessionStore.getState().signOut()
 })
 
@@ -153,7 +155,7 @@ describe('session after a reload, when the account service has a brief outage', 
     // Try again repeats only the lookup (no second restore refresh); this time it goes through.
     fetchMock.mockReset()
     fetchMock.mockResolvedValueOnce(json(me))
-    act(() => result.current.retry())
+    act(() => void result.current.refetch())
     await waitFor(() => expect(result.current.signedIn).toBe(true))
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/providers\/me$/)
@@ -173,7 +175,7 @@ describe('session after a reload, when the account service has a brief outage', 
     expect(result.current.signedIn).toBe(false)
     expect(useSessionStore.getState().expired).toBe(false)
 
-    act(() => result.current.retry())
+    act(() => void result.current.refetch())
     await waitFor(() => expect(result.current.signedIn).toBe(true))
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(

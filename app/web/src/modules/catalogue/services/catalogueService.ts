@@ -1,4 +1,5 @@
-import { urls } from '@/shared/config/urls'
+import type { CountryCode } from '@/shared/config/countries'
+import { BRANCH_COUNTRIES, urls } from '@/shared/config/urls'
 import { httpClient, type Page } from '@/shared/http/httpClient'
 
 /** The room types of the CP–PP contract and the data model: single and twin are one type. */
@@ -25,7 +26,6 @@ export interface RoomPhoto {
 export interface Room {
   id: string
   branchId: string
-  branchName: string
   name: string
   description: string
   type: RoomType
@@ -40,7 +40,8 @@ export interface Room {
   photos: RoomPhoto[]
 }
 
-export interface RoomUpdate {
+/** What the room form saves; the photos have requests of their own. */
+export interface RoomInput {
   name: string
   description: string
   type: RoomType
@@ -50,14 +51,12 @@ export interface RoomUpdate {
   amenities: Amenity[]
   discountPackageId: string | null
   onPartnerSites: boolean
-  /** Photos to keep, in order, with their descriptions. New files are uploaded first, then listed here. */
-  photos: { id: string; description: string }[]
 }
 
-/** The squad's sub-region: branches can only be in these two countries (PP-ROOM-S01). */
-export type CountryCode = 'JP' | 'KR'
+export type { CountryCode }
 
 export interface City {
+  /** The squad's city code, e.g. "JP-OSA". */
   id: string
   name: string
 }
@@ -71,14 +70,6 @@ export interface Branch {
   address: string
   /** Prices of the branch's rooms are in this currency (JPY in Japan, KRW in Korea). */
   currency: string
-  roomTypes: number
-  /** Room types shared on partner sites through the Partner network. */
-  sharedRoomTypes: number
-  /** Sum of every room type's quantity. */
-  roomCount: number
-  pendingBookings: number
-  /** Cover photo of the branch's first room, if any. */
-  coverPhotoUrl: string | null
 }
 
 export interface BranchInput {
@@ -86,24 +77,6 @@ export interface BranchInput {
   countryCode: CountryCode
   cityId: string
   address: string
-}
-
-/** One row of a branch's room list (W-04). */
-export interface RoomSummary {
-  id: string
-  name: string
-  type: RoomType
-  count: number
-  maxGuests: number
-  nightlyPrice: number
-  currency: string
-  amenities: Amenity[]
-  discountPackageName: string | null
-  /** Shown on partner booking sites through the Partner network (PMS). */
-  onPartnerSites: boolean
-  coverPhotoUrl: string | null
-  /** Pending bookings block archiving (PP-ROOM-S04). */
-  pendingBookings: number
 }
 
 export interface ArchivedRoom {
@@ -135,43 +108,13 @@ export interface RoomSearchQuery {
   amenities: Amenity[]
 }
 
-export interface ProviderRatingStatistics {
-  providerId: string
-  overallRating?: number | null
-  overallRatingCount: number
-  subcategories?: {
-    category: 'SERVICE' | 'FRIENDLINESS' | 'ROOM'
-    averageScore?: number | null
-    ratingCount?: number | null
-    presetOptions?: {
-      starGroup: '1_2_STARS' | '3_STARS' | '4_5_STARS'
-      optionCode?: string
-      label: string
-      selectionCount: number
-      percentage: number
-    }[]
-  }[]
-}
-
-function ratingStatistics(ids: string[], asProvider?: string) {
-  return httpClient.get<ProviderRatingStatistics[]>('/search/ratings', {
-    query: { providerIds: ids.join(',') },
-    asProvider,
-  })
-}
-
-export interface RatingSummary {
-  /** Out of 5. */
-  overall: number
-  count: number
-}
-
-/** One provider in one city (the contract's RoomSearchReply item, plus the rating CP shares for providers). */
+/** One provider in one city (the contract's RoomSearchReply item). Its rating is a call of its own: `ratings`. */
 export interface SearchResult {
   providerId: string
   providerName: string
   category: ProviderCategory
-  logoUrl: string | null
+  /** Left out when there is none. */
+  logoUrl?: string | null
   city: string
   countryCode: CountryCode
   roomTypes: RoomType[]
@@ -181,8 +124,6 @@ export interface SearchResult {
   /** Cheapest room per night. */
   fromPrice: number
   currency: string
-  /** Null until a customer has rated the provider. */
-  rating?: RatingSummary | null
 }
 
 export interface SearchPage extends Page<SearchResult> {
@@ -205,30 +146,29 @@ export interface ProviderRoom {
   branchAddress: string
 }
 
-/** The three criteria customers rate (PP-RATE), each out of 5. */
-export interface ProviderRatings extends RatingSummary {
+/** What customers gave a provider, out of 5; a score is null while nobody has rated it (`count` 0). */
+export interface ProviderRatings {
+  overall: number | null
+  count: number
   service: number | null
   friendliness: number | null
   room: number | null
 }
 
 export interface RatingComment {
-  id: string
   text: string
   createdAt: string
 }
 
-/** W-13: one provider's rooms for the dates, read-only, with its ratings (PP-SEARCH-S02, S03). */
+/** W-13: one provider's rooms for the dates, read-only (PP-SEARCH-S02, S03). */
 export interface ProviderRooms {
   providerId: string
   providerName: string
   category: ProviderCategory
-  logoUrl: string | null
+  logoUrl?: string | null
   city: string
   countryCode: CountryCode
   rooms: ProviderRoom[]
-  ratings?: ProviderRatings | null
-  comments?: RatingComment[]
 }
 
 /** The stay W-13 shows rooms for: W-12's dates and guests. */
@@ -236,56 +176,222 @@ export type Stay = Pick<RoomSearchQuery, 'checkIn' | 'checkOut' | 'adults' | 'ch
 
 const list = (values: string[]) => (values.length > 0 ? values.join(',') : undefined)
 
+// ---- What the catalogue service sends. Empty fields are left out, not sent as null. ----
+
+export interface ProviderRatingStatistics {
+  providerId: string
+  overallRating?: number | null
+  overallRatingCount: number
+  subcategories?: {
+    category: 'SERVICE' | 'FRIENDLINESS' | 'ROOM'
+    averageScore?: number | null
+    ratingCount?: number | null
+    presetOptions?: {
+      starGroup: '1_2_STARS' | '3_STARS' | '4_5_STARS'
+      optionCode?: string
+      label: string
+      selectionCount: number
+      percentage: number
+    }[]
+  }[]
+}
+
+function ratingStatistics(providerIds: string[], asProvider?: string) {
+  return httpClient.get<ProviderRatingStatistics[]>(urls.search.ratings, {
+    query: { providerIds: providerIds.join(',') },
+    asProvider,
+  })
+}
+
+interface CatalogueComments {
+  /** A review can have stars and no words. */
+  items: { comment?: string | null; createdAt: string }[]
+  nextCursor?: string | null
+}
+
+interface CatalogueMarket {
+  cityCode: string
+  name: string
+}
+
+interface CatalogueBranch {
+  branchId: string
+  name: string
+  address: string
+  cityCode: string
+  currency: string
+}
+
+export interface CatalogueRoom {
+  roomId: string
+  branchId: string
+  name: string
+  roomType: RoomType
+  description?: string
+  sharedOnPartnerSites: boolean
+  listedQuantity: number
+  maxGuests: number
+  nightlyPrice: number
+  currency: string
+  amenities: Amenity[]
+  policyId?: string
+  images: { imageId: string; url: string; caption?: string }[]
+}
+
+interface CatalogueArchivedRoom {
+  roomId: string
+  name: string
+  branchId: string
+  branchName: string
+  listedQuantity: number
+  coverPhoto?: string
+  archivedAt: string
+}
+
+/** A branch as the service sends it: the city is a code, its name is in the list of cities. */
+export type BranchRecord = Omit<Branch, 'city'> & { cityId: string }
+
+const toBranch = (countryCode: CountryCode, b: CatalogueBranch): BranchRecord => ({
+  id: b.branchId,
+  name: b.name,
+  countryCode,
+  cityId: b.cityCode,
+  address: b.address,
+  currency: b.currency,
+})
+
+const toRoom = (r: CatalogueRoom): Room => ({
+  id: r.roomId,
+  branchId: r.branchId,
+  name: r.name,
+  description: r.description ?? '',
+  type: r.roomType,
+  count: r.listedQuantity,
+  maxGuests: r.maxGuests,
+  nightlyPrice: r.nightlyPrice,
+  currency: r.currency,
+  amenities: r.amenities,
+  discountPackageId: r.policyId ?? null,
+  onPartnerSites: r.sharedOnPartnerSites,
+  photos: r.images.map((image, i) => ({
+    id: image.imageId,
+    url: image.url,
+    name: `Photo ${i + 1}`,
+    description: image.caption ?? '',
+  })),
+})
+
+const toArchivedRoom = (r: CatalogueArchivedRoom): ArchivedRoom => ({
+  id: r.roomId,
+  name: r.name,
+  branchId: r.branchId,
+  branchName: r.branchName,
+  count: r.listedQuantity,
+  coverPhotoUrl: r.coverPhoto ?? null,
+  archivedAt: r.archivedAt,
+})
+
+const branchBody = (input: BranchInput) => ({
+  name: input.name,
+  address: input.address,
+  cityCode: input.cityId,
+})
+
+const roomBody = (country: CountryCode, room: RoomInput) => ({
+  name: room.name,
+  roomType: room.type,
+  description: room.description,
+  sharedOnPartnerSites: room.onPartnerSites,
+  listedQuantity: room.count,
+  maxGuests: room.maxGuests,
+  nightlyPrice: room.nightlyPrice,
+  // Prices are in the branch country's currency; the service checks it.
+  currency: country === 'JP' ? 'JPY' : 'KRW',
+  amenities: room.amenities,
+  policyId: room.discountPackageId,
+})
+
 // The only part of the catalogue module that talks to the backend.
 export const catalogueService = {
-  branches: () => httpClient.get<Branch[]>(urls.branches.list),
+  // Branches and rooms (#130). Japan and Korea are kept apart, so every request names the country.
 
-  branch: (branchId: string) => httpClient.get<Branch>(urls.branches.one(branchId)),
-
-  createBranch: (input: BranchInput) => httpClient.post<Branch>(urls.branches.list, input),
-
-  updateBranch: (branchId: string, input: BranchInput) =>
-    httpClient.put<Branch>(urls.branches.one(branchId), input),
-
-  cities: (countryCode: CountryCode) =>
-    httpClient.get<City[]>(urls.cities, { query: { country: countryCode } }),
-
-  rooms: (branchId: string, cursor: string | null) =>
-    httpClient.get<Page<RoomSummary>>(urls.branches.rooms(branchId), { query: { cursor } }),
-
-  archiveRoom: (branchId: string, roomId: string) =>
-    httpClient.post<void>(urls.branches.roomArchive(branchId, roomId)),
-
-  archivedRooms: (cursor: string | null) =>
-    httpClient.get<Page<ArchivedRoom>>(urls.rooms.archived, { query: { cursor } }),
-
-  room: (branchId: string, roomId: string) =>
-    httpClient.get<Room>(urls.branches.room(branchId, roomId)),
-
-  // The room save takes up to three requests; each acts for the provider who pressed Save (`asProvider`).
-  createRoom: (branchId: string, room: Omit<RoomUpdate, 'photos'>, asProvider?: string | null) =>
-    httpClient.post<Room>(urls.branches.rooms(branchId), { ...room, photos: [] }, { asProvider }),
-
-  updateRoom: (branchId: string, roomId: string, update: RoomUpdate, asProvider?: string | null) =>
-    httpClient.put<Room>(urls.branches.room(branchId, roomId), update, { asProvider }),
-
-  comments: (id: string, cursor: string | null) =>
-    httpClient.get<{ items: { comment?: string | null; createdAt: string }[]; nextCursor?: string | null }>(
-      urls.search.provider(id) + '/comments', { query: { cursor } },
+  branches: async (country: CountryCode) =>
+    (await httpClient.get<CatalogueBranch[]>(urls.catalogue.branches(country))).map((b) =>
+      toBranch(country, b),
     ),
 
-  ratingStatistics,
+  createBranch: async (input: BranchInput) =>
+    toBranch(
+      input.countryCode,
+      await httpClient.post(urls.catalogue.branches(input.countryCode), branchBody(input)),
+    ),
 
-  ratings: async (ids: string[]): Promise<Record<string, ProviderRatings | null>> => {
-    const rows = await ratingStatistics(ids)
-    return Object.fromEntries(rows.map(row => {
-      const score = (name: string) => row.subcategories?.find(c => c.category === name)?.averageScore ?? null
-      return [row.providerId, row.overallRating == null ? null : {
-        overall: row.overallRating, count: row.overallRatingCount, service: score('SERVICE'),
-        friendliness: score('FRIENDLINESS'), room: score('ROOM'),
-      }]
+  /** A branch can't move to the other country. */
+  updateBranch: async (branchId: string, input: BranchInput) =>
+    toBranch(
+      input.countryCode,
+      await httpClient.put(urls.catalogue.branch(input.countryCode, branchId), branchBody(input)),
+    ),
+
+  /** Every city of the country, by name. Towns with the same name also show the end of their code. */
+  cities: async (country: CountryCode): Promise<City[]> => {
+    const markets = await httpClient.get<CatalogueMarket[]>(urls.catalogue.markets(country))
+    const times = new Map<string, number>()
+    for (const { name } of markets) times.set(name, (times.get(name) ?? 0) + 1)
+    return markets.map(({ cityCode, name }) => ({
+      id: cityCode,
+      name: times.get(name)! > 1 ? `${name} (${cityCode.slice(3)})` : name,
     }))
   },
+
+  /** Every active room of the branch, with its photos. */
+  rooms: async (country: CountryCode, branchId: string) =>
+    (await httpClient.get<CatalogueRoom[]>(urls.catalogue.rooms(country, branchId))).map(toRoom),
+
+  /** The service refuses (409) while the room has pending bookings (PP-ROOM-S04). */
+  archiveRoom: (country: CountryCode, roomId: string) =>
+    httpClient.delete<void>(urls.catalogue.room(country, roomId)),
+
+  /** Both countries together, newest first. */
+  archivedRooms: async (): Promise<ArchivedRoom[]> =>
+    (
+      await Promise.all(
+        BRANCH_COUNTRIES.map((country) =>
+          httpClient.get<CatalogueArchivedRoom[]>(urls.catalogue.archivedRooms(country)),
+        ),
+      )
+    )
+      .flat()
+      .map(toArchivedRoom)
+      .sort((a, b) => Date.parse(b.archivedAt) - Date.parse(a.archivedAt)),
+
+  room: async (country: CountryCode, roomId: string) =>
+    toRoom(await httpClient.get(urls.catalogue.room(country, roomId))),
+
+  // The room save takes several requests; each acts for the provider who pressed Save (`asProvider`).
+  createRoom: async (
+    country: CountryCode,
+    branchId: string,
+    room: RoomInput,
+    asProvider?: string | null,
+  ) =>
+    toRoom(
+      await httpClient.post(urls.catalogue.rooms(country, branchId), roomBody(country, room), {
+        asProvider,
+      }),
+    ),
+
+  updateRoom: async (
+    country: CountryCode,
+    roomId: string,
+    room: RoomInput,
+    asProvider?: string | null,
+  ) =>
+    toRoom(
+      await httpClient.put(urls.catalogue.room(country, roomId), roomBody(country, room), {
+        asProvider,
+      }),
+    ),
 
   searchRooms: (query: RoomSearchQuery, cursor: string | null) =>
     httpClient.get<SearchPage>(urls.search.rooms, {
@@ -311,11 +417,55 @@ export const catalogueService = {
       query: { ...stay, city: cityId || undefined },
     }),
 
+  ratingStatistics,
+
+  /**
+   * The ratings of up to 50 providers, by provider ID. The Customer Portal answers this one, so it can be slow or
+   * down while the rooms are fine.
+   */
+  ratings: async (providerIds: string[]): Promise<Record<string, ProviderRatings>> => {
+    const found = await ratingStatistics(providerIds)
+    return Object.fromEntries(
+      found.map(({ providerId, overallRating, overallRatingCount, subcategories = [] }) => {
+        const score = (name: string) =>
+          subcategories.find(({ category }) => category === name)?.averageScore ?? null
+        const ratings: ProviderRatings = {
+          overall: overallRating ?? null,
+          count: overallRatingCount,
+          service: score('SERVICE'),
+          friendliness: score('FRIENDLINESS'),
+          room: score('ROOM'),
+        }
+        return [providerId, ratings]
+      }),
+    )
+  },
+
+  /** Guests' comments, a page of reviews at a time. Only the provider they are about may read them. */
+  comments: async (providerId: string, cursor: string | null): Promise<Page<RatingComment>> => {
+    const page = await httpClient.get<CatalogueComments>(urls.search.comments(providerId), {
+      query: { cursor },
+    })
+    return {
+      items: page.items.flatMap(({ comment, createdAt }) =>
+        comment ? [{ text: comment, createdAt }] : [],
+      ),
+      nextCursor: page.nextCursor ?? null,
+    }
+  },
+
+  // Room photos: sample backend only until #131 connects them to the catalogue service.
   uploadPhotos: (branchId: string, roomId: string, files: File[], asProvider?: string | null) => {
     const form = new FormData()
     files.forEach((file) => form.append('photos', file))
-    return httpClient.post<RoomPhoto[]>(urls.branches.roomPhotos(branchId, roomId), form, {
-      asProvider,
-    })
+    return httpClient.post<RoomPhoto[]>(urls.roomPhotos(branchId, roomId), form, { asProvider })
   },
+
+  /** The photos to keep, in order, with their descriptions; the rest are removed. */
+  savePhotoOrder: (
+    branchId: string,
+    roomId: string,
+    photos: { id: string; description: string }[],
+    asProvider?: string | null,
+  ) => httpClient.put<RoomPhoto[]>(urls.roomPhotos(branchId, roomId), { photos }, { asProvider }),
 }

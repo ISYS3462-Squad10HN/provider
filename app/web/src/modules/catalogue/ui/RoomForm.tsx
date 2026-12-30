@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { ImageUploader, type PickedImage } from '@/headless/ImageUploader'
 import { MultiSelect } from '@/headless/MultiSelect'
+import type { PackageSummary } from '@/modules/discounts'
+import { formatDate, formatMoney } from '@/shared/format'
+import { loadFailed } from '@/shared/http/loadError'
 import {
   Alert,
   Breadcrumbs,
   Button,
   InlineNote,
+  LoadError,
   LoadingText,
   PageHeader,
   PageLink,
@@ -18,12 +22,26 @@ import {
 } from '@/shared/ui'
 import { useBranch } from '../hooks/useBranches'
 import { useRoomForm, useRoomOptions, useSaveRoom, type RoomDraft } from '../hooks/useRoom'
-import type { Room, RoomType } from '../services/catalogueService'
+import type { Branch, Room, RoomType } from '../services/catalogueService'
 import { amenities, bedTypes } from './options'
 import styles from './RoomForm.module.css'
-import { DESCRIPTION_MAX, digits, NAME_MAX, validateRoom, type RoomFieldErrors } from './rules'
+import {
+  DESCRIPTION_MAX,
+  digits,
+  NAME_MAX,
+  refusedRoomFields,
+  validateRoom,
+  type RoomFieldErrors,
+} from './rules'
 
 const currencySign: Record<string, string> = { JPY: '¥', KRW: '₩', USD: '$' }
+
+const packageLabel = ({ name, status, startedAt }: PackageSummary) =>
+  status === 'ENDED'
+    ? `${name} (ended, no discount)`
+    : status === 'SCHEDULED'
+      ? `${name} (from ${formatDate(startedAt)})`
+      : name
 
 function Loading({ title, what }: { title: string; what: string }) {
   return (
@@ -34,20 +52,19 @@ function Loading({ title, what }: { title: string; what: string }) {
   )
 }
 
-function LoadError({ title, what, retry }: { title: string; what: string; retry: () => void }) {
+function NotLoaded({
+  title,
+  what,
+  query,
+}: {
+  title: string
+  what: string
+  query: ComponentProps<typeof LoadError>['query']
+}) {
   return (
     <div className={styles.column}>
       <PageHeader title={title} />
-      <Alert
-        tone="error"
-        action={
-          <Button variant="secondary" size="small" onClick={retry}>
-            Try again
-          </Button>
-        }
-      >
-        Couldn’t load {what}.
-      </Alert>
+      <LoadError query={query}>Couldn’t load {what}.</LoadError>
     </div>
   )
 }
@@ -55,16 +72,20 @@ function LoadError({ title, what, retry }: { title: string; what: string; retry:
 /** W-05: edit one room of a branch. */
 export function RoomForm() {
   const { branchId = '', roomId = '' } = useParams()
-  const { room, packages, partnerNetworkActive } = useRoomForm(branchId, roomId)
+  const { branch, room, packages, partnerNetworkActive } = useRoomForm(branchId, roomId)
   // Set when the room was just added (NewRoomForm moves here after the first save).
   const justSaved = (useLocation().state as { savedAt?: string } | null)?.savedAt ?? null
 
-  if (room.isPending) return <Loading title="Room" what="room" />
-  if (room.isError)
-    return <LoadError title="Room" what="this room" retry={() => void room.refetch()} />
+  // Only when it never loaded: a failed refresh must not take the form, and what was typed in it, off the screen.
+  if (!branch.data && loadFailed(branch))
+    return <NotLoaded title="Room" what="this branch" query={branch} />
+  if (!room.data && loadFailed(room))
+    return <NotLoaded title="Room" what="this room" query={room} />
+  if (!branch.data || !room.data) return <Loading title="Room" what="room" />
   return (
     <RoomFields
       key={room.data.id}
+      branch={branch.data}
       room={room.data}
       packages={packages}
       partnerNetworkActive={partnerNetworkActive}
@@ -79,13 +100,12 @@ export function NewRoomForm() {
   const branch = useBranch(branchId)
   const { packages, partnerNetworkActive } = useRoomOptions(branch.data?.countryCode)
 
-  if (branch.isPending) return <Loading title="New room" what="branch" />
-  if (branch.isError)
-    return <LoadError title="New room" what="this branch" retry={() => void branch.refetch()} />
+  if (!branch.data && loadFailed(branch))
+    return <NotLoaded title="New room" what="this branch" query={branch} />
+  if (!branch.data) return <Loading title="New room" what="branch" />
   const blank: Room = {
     id: '',
     branchId,
-    branchName: branch.data.name,
     name: '',
     description: '',
     type: 'DOUBLE_BED',
@@ -100,6 +120,7 @@ export function NewRoomForm() {
   }
   return (
     <RoomFields
+      branch={branch.data}
       room={blank}
       isNew
       packages={packages}
@@ -110,33 +131,54 @@ export function NewRoomForm() {
 }
 
 interface RoomFieldsProps {
+  branch: Branch
   room: Room
   /** An empty form that adds the room on Save. */
   isNew?: boolean
-  packages: { id: string; name: string }[]
-  partnerNetworkActive: boolean
+  /** Ended ones too: a room may still have one. */
+  packages: PackageSummary[]
+  /** Undefined while it isn't known. */
+  partnerNetworkActive: boolean | undefined
   /** When the last save happened, if it was on the page before this one. */
   justSaved: string | null
 }
 
-function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: RoomFieldsProps) {
-  const { save, saving } = useSaveRoom(room.branchId, isNew ? undefined : room.id)
+function RoomFields({
+  branch,
+  room,
+  isNew,
+  packages,
+  partnerNetworkActive,
+  justSaved,
+}: RoomFieldsProps) {
+  const { save, saving } = useSaveRoom(branch.id, isNew ? undefined : room.id, branch.countryCode)
   const leave = useConfirmDialog()
   const navigate = useNavigate()
   const formRef = useRef<HTMLFormElement>(null)
-  const branchPath = `/branches/${encodeURIComponent(room.branchId)}`
+  const branchPath = `/branches/${encodeURIComponent(branch.id)}`
   // New fields start empty, not at 0.
   const startValue = (n: number) => (isNew ? '' : String(n))
+  // Rooms from before local prices are still in US dollars, and a save is always in the branch's currency. The old
+  // amount would become 120 yen instead of 120 dollars, so the price is asked for again.
+  const askNewPrice =
+    room.currency === branch.currency
+      ? undefined
+      : `Now ${formatMoney(room.nightlyPrice, room.currency)}. Enter the price in ${branch.currency} to save this room.`
 
   const [name, setName] = useState(room.name)
   const [description, setDescription] = useState(room.description)
   const [type, setType] = useState<RoomType>(room.type)
   const [count, setCount] = useState(startValue(room.count))
   const [guests, setGuests] = useState(startValue(room.maxGuests))
-  const [price, setPrice] = useState(isNew ? '' : room.nightlyPrice.toLocaleString('en'))
+  const [price, setPrice] = useState(
+    isNew || askNewPrice ? '' : room.nightlyPrice.toLocaleString('en'),
+  )
   const [chosen, setChosen] = useState(room.amenities)
   const [packageId, setPackageId] = useState(room.discountPackageId ?? '')
-  const [onPartnerSites, setOnPartnerSites] = useState(room.onPartnerSites && partnerNetworkActive)
+  const [shared, setShared] = useState(room.onPartnerSites)
+  // Without a subscription no room is shared. While that isn't known yet, the room keeps what it has, so saving
+  // another change never takes it off the partner sites.
+  const onPartnerSites = shared && partnerNetworkActive !== false
   const [photos, setPhotos] = useState<PickedImage[]>(() =>
     room.photos.map((p) => ({
       id: p.id,
@@ -147,9 +189,8 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
   )
   // Checked live once Save has been tried, so a fixed field loses its error straight away.
   const [tried, setTried] = useState(false)
-  const errors: RoomFieldErrors = tried
-    ? validateRoom({ name, description, count, guests, price })
-    : {}
+  // What the service refused, until something in the form is changed.
+  const [refused, setRefused] = useState<{ errors: RoomFieldErrors; at: string } | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedAt, setSavedAt] = useState<string | null>(justSaved)
   const [failedAttempts, setFailedAttempts] = useState(0)
@@ -172,9 +213,13 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
     onPartnerSites,
   }
   const photoState = (list: PickedImage[]) => list.map((p) => [p.id, p.description.trim()])
-  const snapshot = JSON.stringify([draft, photoState(photos)])
+  const snapshot = JSON.stringify([{ ...draft, onPartnerSites: shared }, photoState(photos)])
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot)
   const dirty = snapshot !== savedSnapshot
+  const errors: RoomFieldErrors = {
+    ...(refused?.at === snapshot ? refused.errors : {}),
+    ...(tried ? validateRoom({ name, description, count, guests, price }) : {}),
+  }
 
   // Leaving with unsaved changes asks first: links inside the app, and closing or reloading the tab.
   // Not when a new room was just added and the form moves on to its own address.
@@ -234,10 +279,15 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
         description: p.description,
       }))
       setPhotos(savedPhotos)
+      setShared(draft.onPartnerSites)
       setSavedSnapshot(JSON.stringify([draft, photoState(savedPhotos)]))
       setSavedAt(new Date().toISOString())
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the room.')
+      const fields = refusedRoomFields(e instanceof Error ? e.cause : undefined)
+      if (Object.keys(fields).length) {
+        setRefused({ errors: fields, at: snapshot })
+        setFailedAttempts((n) => n + 1)
+      } else setSaveError(e instanceof Error ? e.message : 'Could not save the room.')
     }
   }
 
@@ -249,15 +299,13 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
           <Breadcrumbs
             items={[
               { label: 'Branches and rooms', to: '/branches' },
-              { label: room.branchName, to: branchPath },
+              { label: branch.name, to: branchPath },
             ]}
           />
         }
       />
 
       <form id="room-form" ref={formRef} className={styles.form} onSubmit={onSubmit} noValidate>
-        {saveError ? <Alert tone="error">{saveError}</Alert> : null}
-
         <section className={styles.section} aria-labelledby="room-details">
           <h2 id="room-details">Details</h2>
           <p className={styles.hint}>Fields marked * are required.</p>
@@ -308,10 +356,11 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
             <TextField
               label="Price per night"
               inputMode="numeric"
-              prefix={currencySign[room.currency] ?? room.currency}
+              prefix={currencySign[branch.currency] ?? branch.currency}
               value={price}
               onChange={(e) => setPrice(e.target.value)}
-              error={errors.price}
+              error={errors.price && !price.trim() ? (askNewPrice ?? errors.price) : errors.price}
+              hint={askNewPrice}
               required
             />
           </div>
@@ -346,13 +395,21 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
             value={packageId}
             onChange={(e) => setPackageId(e.target.value)}
             hint="Premium guests only. Existing bookings keep their price."
+            error={errors.package}
           >
             <option value="">No discount</option>
-            {packages.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            {/* The room's own package before the list has loaded, or when it isn't on it. */}
+            {packageId && !packages.some((p) => p.id === packageId) ? (
+              <option value={packageId}>Current package</option>
+            ) : null}
+            {/* The service takes only a package that runs now; a scheduled one gets its rooms on its own page. */}
+            {packages
+              .filter((p) => p.status === 'ACTIVE' || p.id === room.discountPackageId)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {packageLabel(p)}
+                </option>
+              ))}
           </SelectField>
         </section>
 
@@ -364,12 +421,14 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
               type="checkbox"
               checked={onPartnerSites}
               disabled={!partnerNetworkActive}
-              onChange={(e) => setOnPartnerSites(e.target.checked)}
-              aria-describedby={partnerNetworkActive ? undefined : 'room-on-partner-sites-hint'}
+              onChange={(e) => setShared(e.target.checked)}
+              aria-describedby={
+                partnerNetworkActive === false ? 'room-on-partner-sites-hint' : undefined
+              }
             />
             <label htmlFor="room-on-partner-sites">Show this room on partner booking sites</label>
           </div>
-          {partnerNetworkActive ? null : (
+          {partnerNetworkActive !== false ? null : (
             <>
               <p id="room-on-partner-sites-hint" className={styles.hint}>
                 Needs a Partner network subscription.
@@ -380,6 +439,12 @@ function RoomFields({ room, isNew, packages, partnerNetworkActive, justSaved }: 
         </section>
 
         <div className={styles.saveBar}>
+          {/* Next to the button that was pressed, so it is seen wherever the page is scrolled. */}
+          {saveError ? (
+            <div className={styles.saveError}>
+              <Alert tone="error">{saveError}</Alert>
+            </div>
+          ) : null}
           <div className={styles.saveInner}>
             {/* Underlined Cancel, the same in every form (Minh, 13 Dec). */}
             <Link to={branchPath} className={buttonClassName('ghost')}>

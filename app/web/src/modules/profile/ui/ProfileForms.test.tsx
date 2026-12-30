@@ -10,6 +10,7 @@ import {
   reconnect,
   renderScreen,
   signIn,
+  slowComputer,
   stubServer,
   type,
 } from '@/test/screen'
@@ -332,6 +333,7 @@ describe('D-08 change password', () => {
   })
 
   it('marks the current password when it is wrong, and lets go once it is retyped', async () => {
+    slowComputer()
     const { server, form } = await openPassword()
     server.answer(
       PASSWORD,

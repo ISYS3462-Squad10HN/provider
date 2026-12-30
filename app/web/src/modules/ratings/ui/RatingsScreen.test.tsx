@@ -28,26 +28,36 @@ it('loads the signed-in provider’s aggregate and comments and displays the rep
   const fetch = vi.fn(async (url: string) => {
     if (url.includes('/comments')) {
       return url.includes('cursor=next')
-        ? json({ items: [{ comment: 'Second comment', createdAt: '2026-12-20' }], nextCursor: null })
-        : json({ items: [{ comment: 'First comment', createdAt: '2026-12-21' }], nextCursor: 'next' })
+        ? json({
+            items: [{ comment: 'Second comment', createdAt: '2026-12-20' }],
+            nextCursor: null,
+          })
+        : json({
+            items: [{ comment: 'First comment', createdAt: '2026-12-21' }],
+            nextCursor: 'next',
+          })
     }
     return json([
       {
         providerId: provider.id,
         overallRating: 4.7,
         overallRatingCount: 42,
-        subcategories: [{
-          category: 'SERVICE',
-          averageScore: 4.8,
-          ratingCount: 40,
-          presetOptions: [{
-            starGroup: '4_5_STARS',
-            optionCode: 'FOOD',
-            label: 'Delicious food',
-            selectionCount: 21,
-            percentage: 60.5,
-          }],
-        }],
+        subcategories: [
+          {
+            category: 'SERVICE',
+            averageScore: 4.8,
+            ratingCount: 40,
+            presetOptions: [
+              {
+                starGroup: '4_5_STARS',
+                optionCode: 'FOOD',
+                label: 'Delicious food',
+                selectionCount: 21,
+                percentage: 60.5,
+              },
+            ],
+          },
+        ],
       },
     ])
   })
@@ -59,7 +69,7 @@ it('loads the signed-in provider’s aggregate and comments and displays the rep
   expect(screen.getByText('40 ratings')).toBeTruthy()
   expect(screen.getByText(/21 selected · 60.5%/)).toBeTruthy()
   expect(await screen.findByText('First comment')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Load more comments' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show more comments' }))
   expect(await screen.findByText('Second comment')).toBeTruthy()
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     '/api/search/ratings?providerIds=own-provider',
@@ -69,13 +79,18 @@ it('loads the signed-in provider’s aggregate and comments and displays the rep
 })
 
 it('distinguishes unavailable ratings from zero reviews and can request them again', async () => {
-  const fetch = vi.fn()
+  const fetch = vi
+    .fn()
     .mockImplementationOnce(async () => json({ message: 'Unavailable' }, 503))
-    .mockImplementationOnce(async () => json([{
-      providerId: provider.id,
-      overallRatingCount: 0,
-      subcategories: [],
-    }]))
+    .mockImplementationOnce(async () =>
+      json([
+        {
+          providerId: provider.id,
+          overallRatingCount: 0,
+          subcategories: [],
+        },
+      ]),
+    )
     .mockImplementationOnce(async () => json({ items: [], nextCursor: null }))
   vi.stubGlobal('fetch', fetch)
   renderRatings()

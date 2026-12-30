@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { PagedTable, type Column } from '@/headless/PagedTable'
 import { formatDate } from '@/shared/format'
+import { loadFailed } from '@/shared/http/loadError'
 import {
   Alert,
   Button,
   CheckIcon,
   ExternalIcon,
+  LoadError,
   LoadingText,
   PageHeader,
   PageLink,
@@ -56,7 +58,12 @@ export function SubscriptionScreen() {
       hideHeader: true,
       cell: (p) =>
         p.receiptUrl ? (
-          <a href={p.receiptUrl} target="_blank" rel="noreferrer" className={styles.receipt}>
+          <a
+            href={p.receiptUrl}
+            target="_blank"
+            rel="noreferrer"
+            className={`${styles.receipt} tap-area`}
+          >
             Receipt
             <ExternalIcon />
             <span className="sr-only"> for {formatDate(p.paidAt)} (opens in a new tab)</span>
@@ -77,19 +84,10 @@ export function SubscriptionScreen() {
           <h2 id="plan-title" className="sr-only">
             Your subscription
           </h2>
-          {network.isPending ? (
+          {loadFailed(network) ? (
+            <LoadError query={network}>Couldn’t load your subscription.</LoadError>
+          ) : !network.data ? (
             <LoadingText>Loading your subscription…</LoadingText>
-          ) : network.isError ? (
-            <Alert
-              tone="error"
-              action={
-                <Button variant="secondary" size="small" onClick={() => void network.refetch()}>
-                  Try again
-                </Button>
-              }
-            >
-              Couldn’t load your subscription.
-            </Alert>
           ) : (
             <PlanCard data={network.data} onCheckAgain={() => void network.refetch()} />
           )}

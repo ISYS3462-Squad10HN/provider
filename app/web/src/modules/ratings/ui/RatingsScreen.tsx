@@ -2,7 +2,10 @@ import { useMutation } from '@tanstack/react-query'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { Alert, Button, Card, PageHeader } from '@/shared/ui'
 import { PartnerComments } from '@/modules/catalogue'
-import { catalogueService, type ProviderRatingStatistics } from '@/modules/catalogue/services/catalogueService'
+import {
+  catalogueService,
+  type ProviderRatingStatistics,
+} from '@/modules/catalogue/services/catalogueService'
 import styles from './RatingsScreen.module.css'
 
 const categoryNames = { SERVICE: 'Service', FRIENDLINESS: 'Friendliness', ROOM: 'Room' }
@@ -13,7 +16,9 @@ function RatingCounts({ average, count }: { average?: number | null; count?: num
     <p className={styles.score}>
       <strong>{average == null ? 'No ratings' : `${average.toFixed(1)} / 5`}</strong>
       {count != null && (
-        <span>{count.toLocaleString('en')} {count === 1 ? 'rating' : 'ratings'}</span>
+        <span>
+          {count.toLocaleString('en')} {count === 1 ? 'rating' : 'ratings'}
+        </span>
       )}
     </p>
   )
@@ -86,13 +91,15 @@ function RatingsRequest({ providerId }: { providerId: string }) {
             Ratings are temporarily unavailable.
           </Alert>
         ) : null}
-        {request.isSuccess && <>
-          <Statistics statistics={request.data} />
-          <Card>
-            <h2>Comments</h2>
-            <PartnerComments providerId={providerId} />
-          </Card>
-        </>}
+        {request.isSuccess && (
+          <>
+            <Statistics statistics={request.data} />
+            <Card>
+              <h2>Comments</h2>
+              <PartnerComments providerId={providerId} />
+            </Card>
+          </>
+        )}
       </div>
     </>
   )

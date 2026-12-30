@@ -1,9 +1,18 @@
-import { flushSync } from 'react-dom'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { MultiSelect } from '@/headless/MultiSelect'
 import { countries, countryName, type CountryCode } from '@/shared/config/countries'
 import { formatDate, formatMoney } from '@/shared/format'
-import { Alert, Button, SelectField, SidePanelActions, TextField, LoadingText } from '@/shared/ui'
+import { loadFailed } from '@/shared/http/loadError'
+import {
+  Alert,
+  Button,
+  LoadError,
+  SelectField,
+  SidePanelActions,
+  TextField,
+  LoadingText,
+  useFocusFirstError,
+} from '@/shared/ui'
 import { useRoomChoices, useSavePackage } from '../hooks/useDiscountPackages'
 import type { DiscountPackage } from '../services/discountService'
 import styles from './PackagePanel.module.css'
@@ -66,8 +75,7 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
     ...(refused?.at === typed ? refused.errors : {}),
     ...(tried ? validatePackage(name, percentage, pkg?.percentage) : {}),
   }
-  const focusFirstError = () =>
-    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  const focusFirstError = useFocusFirstError(formRef)
   const rooms = allRooms.filter((r) => r.countryCode === country)
   const options = rooms.map((r) => ({
     value: r.id,
@@ -94,8 +102,8 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setSaveError(null)
+    setTried(true)
     if (Object.keys(validatePackage(name, percentage, pkg?.percentage)).length) {
-      flushSync(() => setTried(true))
       focusFirstError()
       return
     }
@@ -111,7 +119,7 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
     } catch (e) {
       const fields = refusedPackageFields(e instanceof Error ? e.cause : undefined)
       if (Object.keys(fields).length) {
-        flushSync(() => setRefused({ errors: fields, at: typed }))
+        setRefused({ errors: fields, at: typed })
         focusFirstError()
       } else setSaveError(e instanceof Error ? e.message : 'Could not save the package.')
     }
@@ -174,18 +182,9 @@ export function PackageForm({ pkg, onCancel, onSaved, onDirtyChange }: PackageFo
         required
       />
 
-      {choices.isLoadingError ? (
-        <Alert
-          tone="error"
-          action={
-            <Button variant="secondary" size="small" onClick={() => void choices.refetch()}>
-              Try again
-            </Button>
-          }
-        >
-          Couldn’t load your rooms.
-        </Alert>
-      ) : choices.isPending ? (
+      {!choices.data && loadFailed(choices) ? (
+        <LoadError query={choices}>Couldn’t load your rooms.</LoadError>
+      ) : !choices.data ? (
         <LoadingText>Loading your rooms…</LoadingText>
       ) : rooms.length === 0 ? (
         <p className={styles.muted}>

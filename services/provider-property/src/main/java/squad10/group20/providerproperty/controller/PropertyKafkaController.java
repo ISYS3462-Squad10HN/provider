@@ -22,6 +22,7 @@ import squad10.group20.providerproperty.service.PropertyService;
 public class PropertyKafkaController {
     static final String EVENT_REQUEST = "rs.cp.pp.event-suggestion.request";
     static final String EVENT_REPLY = "rs.pp.cp.event-suggestion.reply";
+    private static final Error UNAVAILABLE = new Error("ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
     private final PropertyService service;
     private final EventSuggestions events;
     private final ObjectMapper json;
@@ -55,33 +56,33 @@ public class PropertyKafkaController {
     @KafkaListener(topics = "${property.kafka.search-request}")
     public void search(ConsumerRecord<String, String> record) throws Exception {
         RequestHeaders headers = headers(record, searchReply);
-        SearchRequest request = null;
-        String mode = null;
+        String mode = recognizedMode(record.value());
+        boolean ours;
         try {
-            var body = json.readTree(record.value());
-            var requestedMode = body == null ? null : body.get("matchMode");
-            if (requestedMode != null && requestedMode.isString()
-                    && ("EXACT".equals(requestedMode.asText()) || "FULL_TEXT_V1".equals(requestedMode.asText()))) {
-                mode = requestedMode.asText();
-            }
+            ours = record.value() == null || service.bindRequest("search", headers.idempotencyKey(), record.value());
+        } catch (DataAccessException down) {
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE));
+            return;
+        }
+        if (!ours) {
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
+                    new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused.")));
+            return;
+        }
+        SearchRequest request;
+        try {
             request = json.readValue(record.value(), SearchRequest.class);
+            if (request == null) throw new IllegalArgumentException("Empty request");
         } catch (RuntimeException exception) {
-            // Keep a readable mode even if another request field cannot be decoded.
+            send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
+                    new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
+            return;
         }
         SearchReply reply;
         try {
-            if (record.value() != null && !service.bindRequest("search", headers.idempotencyKey(), record.value())) {
-                reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
-                        new Error("ERR_IDEMPOTENCY_CONFLICT", "Request key was reused."));
-            } else if (request == null) {
-                reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
-                        new Error("ERR_INVALID_REQUEST", "Invalid search request."));
-            } else {
-                reply = service.search(request);
-            }
-        } catch (DataAccessException exception) {
-            reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
-                    new Error("ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable."));
+            reply = service.search(request);
+        } catch (DataAccessException down) {
+            reply = new SearchReply(mode, "FAILURE", java.util.List.of(), null, false, UNAVAILABLE);
         }
         send(record, headers, reply);
     }
@@ -120,6 +121,16 @@ public class PropertyKafkaController {
 
     private static RoomsReply roomsFailure(String providerId, String city, String code, String message) {
         return new RoomsReply("FAILURE", providerId, null, null, List.of(), new Error(code, message), city);
+    }
+
+    /** The agreed mode goes back in every answer, also when the rest of the request can't be read or looked up. */
+    private String recognizedMode(String value) {
+        try {
+            var request = json.readTree(value);
+            return request == null ? null : SearchRequest.recognizedMode(request.path("matchMode").stringValue(null));
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
     }
 
     private RequestHeaders headers(ConsumerRecord<String, String> record, String expectedReply) {

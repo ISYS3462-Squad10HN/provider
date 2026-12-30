@@ -1,4 +1,5 @@
 import { API_BASE, urls } from '@/shared/config/urls'
+import { pendingSignOut } from '@/shared/stores/pendingSignOut'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { isTemporaryStatus } from './status'
 
@@ -89,7 +90,7 @@ async function readBody(response: Response): Promise<unknown> {
   const text = await response.text()
   // Also application/problem+json: Spring sends every ProblemDetail (messages, field errors) with that type.
   const type = response.headers.get('content-type') ?? ''
-  if (!/^application\/([\w.-]+\+)?json\b/i.test(type)) return text
+  if (!/^application\/([\w.-]+\+)?json\s*(;|$)/i.test(type)) return text
   try {
     return JSON.parse(text) as unknown
   } catch (error) {
@@ -101,7 +102,10 @@ async function readBody(response: Response): Promise<unknown> {
 
 async function send(method: Method, path: string, options: RequestOptions): Promise<Response> {
   const headers = new Headers({ Accept: 'application/json' })
-  const token = useSessionStore.getState().accessToken
+  // The /auth/ calls are open to everyone, but the service refuses even those when the token sent along has expired,
+  // and they get no refresh. So they go without it; only sign-out sends it, to have it revoked.
+  const isOpen = path.startsWith('/auth/') && path !== urls.auth.logout
+  const token = isOpen ? null : useSessionStore.getState().accessToken
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
   let body: BodyInit | undefined
@@ -131,6 +135,8 @@ type Refresh = { kind: 'refreshed' } | { kind: 'refused' } | { kind: 'failed'; e
 let refreshing: Promise<Refresh> | null = null
 
 function refreshAccessToken(): Promise<Refresh> {
+  // Signed out in another tab while the server couldn't be told: this tab must not keep the session going.
+  if (pendingSignOut.isSet()) return Promise.resolve({ kind: 'refused' })
   refreshing ??= (async (): Promise<Refresh> => {
     try {
       const response = await fetch(buildUrl(urls.auth.refresh), {

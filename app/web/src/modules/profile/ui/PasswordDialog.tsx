@@ -1,7 +1,14 @@
 import { useCallback, useRef, useState, type FormEvent } from 'react'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { PasswordRules, passwordMeetsRules } from '@/modules/auth'
-import { Alert, Button, TextField, useAskBeforeClose, useModalDialog } from '@/shared/ui'
+import {
+  Alert,
+  Button,
+  TextField,
+  useAskBeforeClose,
+  useFocusFirstError,
+  useModalDialog,
+} from '@/shared/ui'
 import { useChangePassword } from '../hooks/useProfile'
 import styles from './ProfileDialog.module.css'
 
@@ -46,6 +53,7 @@ function PasswordFields({
   const [wrongCurrent, setWrongCurrent] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const focusFirstError = useFocusFirstError(formRef)
   const dirty = Boolean(current || next || repeat)
 
   const discard = useConfirmDialog()
@@ -72,9 +80,7 @@ function PasswordFields({
     setError(null)
     setTried(true)
     if (Object.keys(check(current, next, repeat)).length) {
-      requestAnimationFrame(() =>
-        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-      )
+      focusFirstError()
       return
     }
     try {
@@ -83,11 +89,7 @@ function PasswordFields({
     } catch (e) {
       if (e instanceof Error && 'wrongCurrent' in e) {
         setWrongCurrent(e.message)
-        requestAnimationFrame(() =>
-          formRef.current
-            ?.querySelector<HTMLElement>('input[autocomplete="current-password"]')
-            ?.focus(),
-        )
+        focusFirstError()
       } else setError(e instanceof Error ? e.message : 'The password wasn’t changed.')
     }
   }

@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { HttpError, isUnavailable } from '@/shared/http/httpClient'
-import { Alert, BrandLockup, Button, SelectField, TextField, ValueBox } from '@/shared/ui'
+import { useLoadError } from '@/shared/http/loadError'
+import {
+  Alert,
+  BrandLockup,
+  Button,
+  SelectField,
+  TextField,
+  usePageTitle,
+  ValueBox,
+} from '@/shared/ui'
 import { useCompleteSignUp, useCountries, useSsoExchange } from '../hooks/useGoogleSignIn'
 import type { SsoField } from '../services/authService'
 import { takeReturn } from '../returnTo'
@@ -10,12 +19,11 @@ import {
   ADDRESS_MAX,
   check,
   COMPANY_MAX,
-  toE164,
   type Errors,
   type Field,
   type Values,
 } from './completeSignUpRules'
-import { callingCodes, EMAIL_MAX } from './rules'
+import { callingCodes, EMAIL_MAX, toE164 } from './rules'
 import signIn from './SignInForm.module.css'
 import styles from './CompleteSignUpForm.module.css'
 
@@ -54,10 +62,17 @@ function problemMessage(error: unknown): string | null {
 export function CompleteSignUpForm() {
   const ticket = useSearchParams()[0].get('ticket') ?? ''
   const exchange = useSsoExchange(ticket)
+  const error = useLoadError(exchange)
 
-  if (!ticket) return <GoogleProblem error={null} onRetry={() => undefined} />
-  if (exchange.isError)
-    return <GoogleProblem error={exchange.error} onRetry={() => void exchange.refetch()} />
+  if (!ticket) return <GoogleProblem error={null} />
+  if (error)
+    return (
+      <GoogleProblem
+        error={error}
+        busy={exchange.isFetching}
+        onRetry={() => void exchange.refetch()}
+      />
+    )
   if (!exchange.data) {
     return (
       <div className="page-loading" role="status">
@@ -66,8 +81,7 @@ export function CompleteSignUpForm() {
     )
   }
   // A sign-in ticket here was used up by its first read, so it can't finish a sign-up.
-  if (exchange.data.status !== 'REGISTRATION_REQUIRED')
-    return <GoogleProblem error={null} onRetry={() => undefined} />
+  if (exchange.data.status !== 'REGISTRATION_REQUIRED') return <GoogleProblem error={null} />
   return (
     <Form ticket={ticket} googleEmail={exchange.data.email} missing={exchange.data.missingFields} />
   )
@@ -82,6 +96,7 @@ function Form({
   googleEmail: string | null
   missing: SsoField[]
 }) {
+  usePageTitle('Finish setting up your account')
   const askEmail = missing.includes('email') || !googleEmail
   const [values, setValues] = useState<Values>({
     email: '',
@@ -194,8 +209,6 @@ function Form({
           <p>You signed in with Google. We need a few details Google doesn’t share.</p>
         </div>
 
-        {problem ? <Alert tone="error">{problem}</Alert> : null}
-
         {askEmail ? (
           <TextField
             label="Email"
@@ -290,6 +303,7 @@ function Form({
           />
         </fieldset>
 
+        {problem ? <Alert tone="error">{problem}</Alert> : null}
         <Button type="submit" variant="accent" busy={complete.isPending}>
           Save and continue
         </Button>

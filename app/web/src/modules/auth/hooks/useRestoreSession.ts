@@ -1,14 +1,17 @@
 import { useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { loadFailed } from '@/shared/http/loadError'
 import { isFinalAnswer } from '@/shared/http/temporary'
+import { pendingSignOut } from '@/shared/stores/pendingSignOut'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { authService } from '../services/authService'
+import { endServerSession } from './endServerSession'
 import { identifyProvider } from './identifyProvider'
 
 /**
  * Tries the refresh cookie once when there is no token in memory (e.g. after a reload), then asks who the token
  * belongs to. Only a refused refresh or lookup means signed out. A brief failure (network, 5xx, 408/425/429) is not: the page
- * says so (`unavailable`) and `retry` tries again. A token the refresh already gave is kept, so a retry repeats
+ * says so (`unavailable`) and `refetch` tries again. A token the refresh already gave is kept, so a retry repeats
  * only the lookup that failed (work/BUGS.md 3, 6, 9).
  */
 export function useRestoreSession() {
@@ -19,6 +22,11 @@ export function useRestoreSession() {
   const query = useQuery({
     queryKey: ['session', 'restore'],
     queryFn: async () => {
+      // Signed out earlier without the server knowing: tell it now, and stay signed out either way.
+      if (pendingSignOut.isSet()) {
+        await endServerSession()
+        return false
+      }
       try {
         if (!restored.current) {
           const { accessToken } = await authService.restore()
@@ -41,11 +49,13 @@ export function useRestoreSession() {
     staleTime: Infinity,
   })
 
-  const unavailable = provider === null && query.isError
+  // Stays while trying again, so the page keeps its button.
+  const unavailable = provider === null && loadFailed(query)
   return {
     signedIn: provider !== null,
-    checking: provider === null && (query.isPending || query.isFetching),
+    checking: provider === null && !unavailable && (query.isPending || query.isFetching),
     unavailable,
-    retry: () => void query.refetch(),
+    isFetching: query.isFetching,
+    refetch: query.refetch,
   }
 }

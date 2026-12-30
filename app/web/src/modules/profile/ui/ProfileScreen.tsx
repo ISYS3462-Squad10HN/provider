@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useBlocker } from 'react-router'
+import { useBlocker, useLocation } from 'react-router'
 import { ConfirmDialog, useConfirmDialog } from '@/headless/ConfirmDialog'
 import { callingCodes, phoneDigits, splitPhone, toE164 } from '@/modules/auth'
 import { PartnerNetworkSummary } from '@/modules/subscription'
+import { loadFailed } from '@/shared/http/loadError'
 import {
   Alert,
   Button,
   InlineNote,
+  LoadError,
   LoadingText,
   PageHeader,
   PencilIcon,
@@ -42,28 +44,19 @@ const DESCRIPTION = 'Your business details, how to reach you, and how you sign i
 export function ProfileScreen() {
   const profile = useProfile()
 
-  if (profile.isPending)
+  // Only when it never loaded: a failed refresh must not take the form, and what was typed in it, off the screen.
+  if (!profile.data && loadFailed(profile))
+    return (
+      <div className={styles.column}>
+        <PageHeader title="Profile" description={DESCRIPTION} />
+        <LoadError query={profile}>Couldn’t load your profile.</LoadError>
+      </div>
+    )
+  if (!profile.data)
     return (
       <div className={styles.column}>
         <PageHeader title="Profile" description={DESCRIPTION} />
         <LoadingText>Loading your profile…</LoadingText>
-      </div>
-    )
-  // Only when it never loaded: a failed refresh must not take the form, and what was typed in it, off the screen.
-  if (profile.isLoadingError)
-    return (
-      <div className={styles.column}>
-        <PageHeader title="Profile" description={DESCRIPTION} />
-        <Alert
-          tone="error"
-          action={
-            <Button variant="secondary" size="small" onClick={() => void profile.refetch()}>
-              Try again
-            </Button>
-          }
-        >
-          Couldn’t load your profile.
-        </Alert>
       </div>
     )
   return <ProfileForm key={profile.data.id} profile={profile.data} />
@@ -164,6 +157,12 @@ function ProfileForm({ profile }: { profile: Profile }) {
     if (failedAttempts)
       formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   }, [failedAttempts])
+
+  // The getting-started list on Bookings links straight to the category (/profile#category).
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#category') formRef.current?.querySelector<HTMLElement>(hash)?.focus()
+  }, [hash])
 
   // Leaving with unsaved changes asks first, as every form does.
   const blocker = useBlocker(() => dirty && !saving)
@@ -316,6 +315,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
               required
             />
             <SelectField
+              id="category"
               label="Category"
               value={category}
               hint="Customers can filter rooms by it."

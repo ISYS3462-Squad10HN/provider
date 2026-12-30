@@ -51,13 +51,18 @@ const roomsQuery = (country: CountryCode) => ({
   queryFn: () => discountService.rooms(country),
 })
 
-/** Both countries' packages and rooms. All or nothing: a missing part would show packages with too few rooms. */
+/**
+ * Both countries' packages and rooms, tried once here: the query around it does the retries. Retrying in both would
+ * ask a service that is down nine times before saying so.
+ *
+ * All or nothing: a missing part would show packages with too few rooms.
+ */
 const loadCountries = (client: QueryClient) =>
   Promise.all(
     BRANCH_COUNTRIES.map(async (country) => {
       const [policies, rooms] = await Promise.all([
-        client.fetchQuery(policiesQuery(country)),
-        client.fetchQuery(roomsQuery(country)),
+        client.fetchQuery({ ...policiesQuery(country), retry: false }),
+        client.fetchQuery({ ...roomsQuery(country), retry: false }),
       ])
       return { country, policies, rooms }
     }),

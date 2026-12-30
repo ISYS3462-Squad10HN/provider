@@ -147,3 +147,10 @@
 .item.signOut:hover::before {
   background: none;
 }
+
+@media (max-width: 1100px) {
+  .avatar {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}

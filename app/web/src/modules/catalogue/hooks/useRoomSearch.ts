@@ -4,17 +4,21 @@ import {
   catalogueService,
   type City,
   type CountryCode,
+  type ProviderRatings,
   type RoomSearchQuery,
   type Stay,
 } from '../services/catalogueService'
-import { countries } from '../ui/options'
+import { loadFailed } from '@/shared/http/loadError'
+import { countries } from '@/shared/config/countries'
 import { isoDay } from '../ui/searchRules'
-import { branchKeys } from './useBranches'
+import { citiesQuery } from './useBranches'
 
 export const searchKeys = {
   results: (query: RoomSearchQuery) => ['room-search', 'results', query] as const,
   provider: (providerId: string, stay: Stay, cityId: string) =>
     ['room-search', 'provider', providerId, cityId, stay] as const,
+  ratings: (providerIds: string[]) => ['room-search', 'ratings', providerIds] as const,
+  comments: (providerId: string) => ['room-search', 'comments', providerId] as const,
 }
 
 export interface CityGroup {
@@ -26,11 +30,7 @@ export interface CityGroup {
 /** The search markets: the cities of both countries, shared with the branch dialog's cache. */
 export function useSearchCities() {
   const results = useQueries({
-    queries: countries.map(({ code }) => ({
-      queryKey: branchKeys.cities(code),
-      queryFn: () => catalogueService.cities(code),
-      staleTime: 24 * 60 * 60_000,
-    })),
+    queries: countries.map(({ code }) => citiesQuery(code)),
   })
   const groups: CityGroup[] = countries.map(({ code, name }, i) => ({
     countryCode: code,
@@ -40,7 +40,8 @@ export function useSearchCities() {
   return {
     groups,
     isPending: results.some((r) => r.isPending),
-    isError: results.some((r) => r.isError),
+    failed: results.some(loadFailed),
+    isFetching: results.some((r) => r.isFetching),
     refetch: () => results.forEach((r) => void r.refetch()),
   }
 }
@@ -61,7 +62,48 @@ export function useRoomSearch(query: RoomSearchQuery | null) {
   })
 }
 
-/** W-13: one provider's rooms in the searched city for the stay, with its ratings. */
+// The service already asks the Customer Portal four times before it gives up, so a failure isn't retried here.
+const ratingsQuery = (providerIds: string[]) => ({
+  queryKey: searchKeys.ratings(providerIds),
+  queryFn: () => catalogueService.ratings(providerIds),
+  staleTime: 60_000,
+  retry: false,
+})
+
+/**
+ * The ratings of the providers on each page of results, asked for page by page, so the results never wait for them.
+ * Answers with a provider's ratings, 'loading', or null when they couldn't be read.
+ */
+export function useResultRatings(pages: string[][]) {
+  const asked = pages.filter((ids) => ids.length > 0)
+  const results = useQueries({ queries: asked.map(ratingsQuery) })
+  return (providerId: string): ProviderRatings | 'loading' | null => {
+    const page = results[asked.findIndex((ids) => ids.includes(providerId))]
+    return page?.data?.[providerId] ?? (page?.isPending ? 'loading' : null)
+  }
+}
+
+/** W-13: one provider's ratings. */
+export function useProviderRatings(providerId: string) {
+  return useQuery({
+    ...ratingsQuery([providerId]),
+    select: (ratings) => ratings[providerId],
+  })
+}
+
+/** W-13: what guests wrote about the signed-in provider, one page of reviews at a time (PP-RATING-S01). */
+export function useOwnComments(providerId: string) {
+  return useInfiniteQuery({
+    queryKey: searchKeys.comments(providerId),
+    queryFn: ({ pageParam }) => catalogueService.comments(providerId, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    staleTime: 60_000,
+    retry: false,
+  })
+}
+
+/** W-13: one provider's rooms in the searched city for the stay. */
 export function useProviderRooms(providerId: string, stay: Stay | null, cityId: string) {
   return useQuery({
     queryKey: stay
@@ -77,17 +119,4 @@ export function useProviderRooms(providerId: string, stay: Stay | null, cityId: 
 export function useToday() {
   const [today] = useState(() => isoDay(new Date()))
   return today
-}
-
-export function usePartnerRatings(batches: string[][]) {
-  const results = useQueries({
-    queries: batches.filter(ids => ids.length > 0).map(ids => ({
-      queryKey: ['room-search', 'ratings', ids],
-      queryFn: () => catalogueService.ratings(ids),
-      staleTime: 60_000,
-      retry: false,
-    })),
-  })
-  return Object.assign({}, ...results.map(result => result.data ?? {})) as
-    Record<string, import('../services/catalogueService').ProviderRatings | null | undefined>
 }

@@ -1,5 +1,6 @@
 // Branches and rooms as the catalogue service sends them (services/provider-property, `Catalogue.java`): empty
 // fields are left out, not sent as null.
+import type { CatalogueRoom } from '@/modules/catalogue/services/catalogueService'
 import type { Policy } from '@/modules/discounts/services/discountService'
 
 export const kyotoBranch = {
@@ -22,7 +23,7 @@ export const gardenDouble = {
   currency: 'JPY',
   amenities: ['FREE_WIFI'],
   images: [] as { imageId: string; url: string; caption?: string }[],
-}
+} as CatalogueRoom
 
 export const market = (cityCode: string, name: string) => ({
   countryCode: cityCode.slice(0, 2),

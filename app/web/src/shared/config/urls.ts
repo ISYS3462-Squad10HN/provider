@@ -6,26 +6,10 @@ export const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 export const GOOGLE_SIGN_IN_URL =
   import.meta.env.VITE_GOOGLE_SIGN_IN_URL ?? '/oauth2/authorization/google'
 
+/** The countries a branch can be in (PP-ROOM-S01). A provider's branches are asked for in each. */
 export const BRANCH_COUNTRIES = ['JP', 'KR'] as const
 
 export const urls = {
-  catalogue: {
-    markets: (country: string) => `/catalogue/${country}/markets`,
-    branches: (country: string) => `/catalogue/${country}/branches`,
-    branch: (country: string, branchId: string) =>
-      `/catalogue/${country}/branches/${encodeURIComponent(branchId)}`,
-    rooms: (country: string, branchId: string) =>
-      `/catalogue/${country}/branches/${encodeURIComponent(branchId)}/rooms`,
-    room: (country: string, roomId: string) =>
-      `/catalogue/${country}/rooms/${encodeURIComponent(roomId)}`,
-    archivedRooms: (country: string) => `/catalogue/${country}/rooms/archived`,
-    // Premium discount packages are "policies" there.
-    policies: (country: string) => `/catalogue/${country}/policies`,
-    policy: (country: string, policyId: string) =>
-      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}`,
-    policyRooms: (country: string, policyId: string) =>
-      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}/rooms`,
-  },
   auth: {
     login: '/auth/login',
     refresh: '/auth/refresh',
@@ -52,31 +36,34 @@ export const urls = {
     cancellation: (id: string) => `/bookings/${encodeURIComponent(id)}/cancellation`,
     archive: (id: string) => `/bookings/${encodeURIComponent(id)}/archive`,
   },
-  branches: {
-    list: '/branches',
-    one: (branchId: string) => `/branches/${encodeURIComponent(branchId)}`,
-    rooms: (branchId: string) => `/branches/${encodeURIComponent(branchId)}/rooms`,
-    roomArchive: (branchId: string, roomId: string) =>
-      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/archive`,
-    room: (branchId: string, roomId: string) =>
-      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}`,
-    roomPhotos: (branchId: string, roomId: string) =>
-      `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/photos`,
+  // Branches, rooms and discount packages: the catalogue service keeps each country apart, so every address starts with one.
+  catalogue: {
+    markets: (country: string) => `/catalogue/${country}/markets`,
+    branches: (country: string) => `/catalogue/${country}/branches`,
+    branch: (country: string, branchId: string) =>
+      `/catalogue/${country}/branches/${encodeURIComponent(branchId)}`,
+    rooms: (country: string, branchId: string) =>
+      `/catalogue/${country}/branches/${encodeURIComponent(branchId)}/rooms`,
+    room: (country: string, roomId: string) =>
+      `/catalogue/${country}/rooms/${encodeURIComponent(roomId)}`,
+    archivedRooms: (country: string) => `/catalogue/${country}/rooms/archived`,
+    // Premium discount packages are "policies" there.
+    policies: (country: string) => `/catalogue/${country}/policies`,
+    policy: (country: string, policyId: string) =>
+      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}`,
+    policyRooms: (country: string, policyId: string) =>
+      `/catalogue/${country}/policies/${encodeURIComponent(policyId)}/rooms`,
   },
-  rooms: {
-    archived: '/rooms/archived',
-  },
-  cities: '/cities',
-  // Room search for providers (W-12, W-13); the catalogue service answers it (#138, paths guessed until agreed).
+  // Sample backend only, until room photos use the catalogue service (#131).
+  roomPhotos: (branchId: string, roomId: string) =>
+    `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/photos`,
+  // Room search for providers (W-12, W-13); the catalogue service answers it (#138).
   search: {
     rooms: '/search/rooms',
     provider: (providerId: string) => `/search/providers/${encodeURIComponent(providerId)}`,
-  },
-  discounts: {
-    packages: '/discount-packages',
-    one: (packageId: string) => `/discount-packages/${encodeURIComponent(packageId)}`,
-    end: (packageId: string) => `/discount-packages/${encodeURIComponent(packageId)}/end`,
-    rooms: '/discount-packages/rooms',
+    ratings: '/search/ratings',
+    comments: (providerId: string) =>
+      `/search/providers/${encodeURIComponent(providerId)}/comments`,
   },
   subscription: {
     partnerNetwork: '/subscriptions/partner-network',

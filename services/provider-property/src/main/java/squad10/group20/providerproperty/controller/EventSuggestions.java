@@ -14,7 +14,7 @@ import squad10.group20.providerproperty.service.CatalogueService;
 import squad10.group20.providerproperty.service.UsdPrices;
 
 @Component
-class EventSuggestions {
+public class EventSuggestions {
     record Request(String favoriteId, String eventId, String eventName, String eventCity,
             String eventCountry, String eventCityCode, LocalDate eventStartDate, LocalDate eventEndDate) {}
     record Suggestion(String providerId, String accommodationProviderName, String name, String type,

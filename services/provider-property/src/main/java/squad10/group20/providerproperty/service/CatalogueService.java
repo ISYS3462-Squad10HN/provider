@@ -27,10 +27,11 @@ public interface CatalogueService {
     Policy policy(String country, String owner, String id);
     Room saveRoom(String country, String owner, String branchId, String id, RoomInput input);
     void archiveRoom(String country, String owner, String id);
-    void assignPolicyRooms(String country, String owner, String policy, List<String> roomIds);
     List<Policy> policies(String country, String owner);
     Policy savePolicy(String country, String owner, String id, PolicyInput input);
+    void savePolicyRooms(String country, String owner, String id, List<String> roomIds);
     Image addImage(String country, String owner, String roomId, ImageUpload upload);
+    List<Image> replacePortalPhotos(String country, String owner, String roomId, List<ImageOrder> photos);
     List<Image> orderImages(String country, String owner, String roomId, List<ImageOrder> images);
     void removeImage(String country, String owner, String roomId, String imageId);
     Media media(String country, String imageId);

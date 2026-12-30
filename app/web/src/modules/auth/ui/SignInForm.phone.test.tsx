@@ -1,60 +1,66 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useSessionStore } from '@/shared/stores/sessionStore'
+import { signInIdentifier } from './rules'
 import { SignInForm } from './SignInForm'
 
-const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }))
-vi.mock('../hooks/useSignIn', () => ({
-  useSignIn: () => ({ mutate, isError: false, isPending: false }),
-  signInErrorMessage: vi.fn(),
-}))
-
-function fill(identifier: string) {
-  render(<MemoryRouter><SignInForm /></MemoryRouter>)
-  fireEvent.change(screen.getByLabelText(/Email or phone number/), { target: { value: identifier } })
-  fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'Example123!' } })
-}
-
-function submit() {
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-}
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 afterEach(() => {
   cleanup()
-  mutate.mockClear()
+  vi.unstubAllGlobals()
+  useSessionStore.getState().signOut()
 })
 
-describe('sign-in identifiers', () => {
-  it('normalizes an international number with spaces and hyphens', () => {
-    fill('+81 90-2262 2032')
-    submit()
-    expect(mutate).toHaveBeenCalledWith(
-      { identifier: '+819022622032', password: 'Example123!' },
-      expect.any(Object),
-    )
-  })
-
-  it('requires a calling code for local numbers and combines it with the number', () => {
-    fill('090226220   32')
-    submit()
-    expect(mutate).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByRole('combobox', { name: 'Country calling code' }), {
-      target: { value: 'JP' },
+describe('F-01 sign in with a phone number', () => {
+  it('signs in with the number typed as in our own example', async () => {
+    // Like the account service: the stored number, or "Invalid credentials".
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      if (String(url) === '/api/providers/me')
+        return json({ id: 'p-1', email: 'reception@sakurastay.jp', companyName: 'Sakura Stay' })
+      const { identifier } = JSON.parse(String(init?.body)) as { identifier: string }
+      return identifier === '+819012345678'
+        ? json({ accessToken: 'token-1' })
+        : json({ detail: 'Invalid credentials' }, 401)
     })
-    submit()
-    expect(mutate).toHaveBeenCalledWith(
-      { identifier: '+819022622032', password: 'Example123!' },
-      expect.any(Object),
+    vi.stubGlobal('fetch', fetchMock)
+    const router = createMemoryRouter(
+      [
+        { path: '/sign-in', element: <SignInForm /> },
+        { path: '*', element: <p>inside</p> },
+      ],
+      { initialEntries: ['/sign-in'] },
     )
-  })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
 
-  it('preserves email sign-in', () => {
-    fill(' provider@example.test ')
-    expect(screen.queryByRole('combobox')).toBeNull()
-    submit()
-    expect(mutate).toHaveBeenCalledWith(
-      { identifier: 'provider@example.test', password: 'Example123!' },
-      expect.any(Object),
-    )
+    fireEvent.change(screen.getByLabelText(/Email or phone/), {
+      target: { value: '+81 90 1234 5678' },
+    })
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'Secret-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/bookings'))
+  })
+})
+
+describe('signInIdentifier', () => {
+  it.each([
+    ['+81 90 1234 5678', '+819012345678'],
+    // The service can have stored the number with this 0.
+    ['+81 090-1234-5678', '+8109012345678'],
+    ['+8109012345678', '+8109012345678'],
+    [' +82 10 5555 6666 ', '+821055556666'],
+    ['+39 06 1234 5678', '+390612345678'],
+    ['+819012345678', '+819012345678'],
+    [' Front-Desk@sakurastay.jp ', 'Front-Desk@sakurastay.jp'],
+  ])('%j → %j', (typed, sent) => {
+    expect(signInIdentifier(typed)).toBe(sent)
   })
 })

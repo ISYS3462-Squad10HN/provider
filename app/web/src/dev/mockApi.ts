@@ -1,9 +1,11 @@
 /*
  * Sample backend for development without the gateway (npm run dev:mock).
  * It answers the same paths as the gateway, so every screen, hook and service runs unchanged.
+ * With VITE_LIVE_API (npm run dev:live) the addresses listed there go to the real services instead.
  * Loaded only when VITE_MOCK_API is "true" in a development build; never part of a production build.
  * Sign in with reception@sakurastay.jp / sakura-demo (any other password shows the wrong-password message).
- * To see a new provider's empty catalogue, run sessionStorage.setItem('mock-api-empty', '1') and reload.
+ * To see a new provider (no category, branches, rooms, packages or bookings), run
+ * sessionStorage.setItem('mock-api-empty', '1') and reload.
  * Partner network (W-10) starts "ending in 12 days". To see another state, run
  * sessionStorage.setItem('mock-partner-start', 'none' | 'active' | 'expired' | 'ending'),
  * sessionStorage.removeItem('mock-partner-network') and reload.
@@ -19,26 +21,22 @@
  * A new account with phone +81 90 0000 0000 gets "already used" (409).
  * Room search (W-12): Osaka has two pages of providers, Gangneung none; about half the providers have a sample logo; a provider
  * matches only if the chosen rooms are free every night and hold all the guests. sessionStorage.setItem('mock-search-partial',
- * '1') marks results as partial; sessionStorage.setItem('mock-down', '/search') makes the search unavailable.
+ * '1') marks results as partial; sessionStorage.setItem('mock-down', '/search') makes the search unavailable;
+ * sessionStorage.setItem('mock-ratings-down', '1') leaves only the ratings and comments out.
  */
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
   ArchivedRoom,
-  Branch,
-  BranchInput,
   City,
   CountryCode,
   ProviderCategory,
   ProviderRatings,
   ProviderRooms,
-  RatingComment,
   Room,
-  RoomSummary,
-  RoomUpdate,
   SearchResult,
   Stay,
 } from '@/modules/catalogue/services/catalogueService'
-import type { PackageStatus, Policy, RoomRecord } from '@/modules/discounts/services/discountService'
+import type { Policy } from '@/modules/discounts/services/discountService'
 import { callingCodes } from '@/modules/auth'
 import type { Profile, ProfileUpdate } from '@/modules/profile/services/profileService'
 import type {
@@ -52,6 +50,8 @@ import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
 
 const DEMO_EMAIL = 'reception@sakurastay.jp'
+/** As the account service stores it; it compares sign-in numbers character by character. */
+const DEMO_PHONE = '+819012345678'
 let demoPassword = 'sakura-demo'
 const SESSION_KEY = 'mock-api-signed-in'
 const PAGE_SIZE = 8
@@ -149,15 +149,24 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
   return null
 }
 
+// A few of the catalogue service's cities, with its codes; it lists them by name.
 const cities: Record<CountryCode, City[]> = {
-  JP: ['Tokyo', 'Osaka', 'Kyoto', 'Sapporo', 'Fukuoka', 'Naha'].map((name) => ({
-    id: `ct-${name.toLowerCase()}`,
-    name,
-  })),
-  KR: ['Seoul', 'Busan', 'Jeju', 'Incheon', 'Gyeongju', 'Gangneung'].map((name) => ({
-    id: `ct-${name.toLowerCase()}`,
-    name,
-  })),
+  JP: [
+    { id: 'JP-FUK', name: 'Fukuoka' },
+    { id: 'JP-KYO', name: 'Kyoto' },
+    { id: 'JP-BPR', name: 'Naha' },
+    { id: 'JP-OSA', name: 'Osaka' },
+    { id: 'JP-SPK', name: 'Sapporo' },
+    { id: 'JP-TYO', name: 'Tokyo' },
+  ],
+  KR: [
+    { id: 'KR-PUS', name: 'Busan' },
+    { id: 'KR-AJV', name: 'Gangneung' },
+    { id: 'KR-AMC', name: 'Gyeongju' },
+    { id: 'KR-ICN', name: 'Incheon' },
+    { id: 'KR-CJU', name: 'Jeju' },
+    { id: 'KR-SEL', name: 'Seoul' },
+  ],
 }
 const currencyOf: Record<CountryCode, string> = { JP: 'JPY', KR: 'KRW' }
 const cityById = (id: string) => [...cities.JP, ...cities.KR].find((c) => c.id === id)
@@ -176,7 +185,7 @@ const branches: BranchRecord[] = [
     id: 'br-osaka',
     name: 'Osaka Namba',
     countryCode: 'JP',
-    cityId: 'ct-osaka',
+    cityId: 'JP-OSA',
     address: '2-14-7 Namba, Chuo-ku',
     currency: 'JPY',
   },
@@ -184,7 +193,7 @@ const branches: BranchRecord[] = [
     id: 'br-kyoto',
     name: 'Kyoto Gion',
     countryCode: 'JP',
-    cityId: 'ct-kyoto',
+    cityId: 'JP-KYO',
     address: '570-8 Gionmachi Minamigawa, Higashiyama-ku',
     currency: 'JPY',
   },
@@ -192,7 +201,7 @@ const branches: BranchRecord[] = [
     id: 'br-seoul',
     name: 'Seoul Gangnam',
     countryCode: 'KR',
-    cityId: 'ct-seoul',
+    cityId: 'KR-SEL',
     address: '152 Teheran-ro, Gangnam-gu',
     currency: 'KRW',
   },
@@ -200,7 +209,7 @@ const branches: BranchRecord[] = [
     id: 'br-busan',
     name: 'Busan Haeundae',
     countryCode: 'KR',
-    cityId: 'ct-busan',
+    cityId: 'KR-PUS',
     address: '264 Haeundaehaebyeon-ro, Haeundae-gu',
     currency: 'KRW',
   },
@@ -480,7 +489,7 @@ function makeBooking(seed: Seed, index: number): Booking {
   return {
     id,
     guestName: guest,
-    guestEmail: emailFor(guest, index),
+    guestEmail: '',
     premiumMember: premium,
     branchId: branch.id,
     branchName: branch.name,
@@ -511,14 +520,6 @@ function makeBooking(seed: Seed, index: number): Booking {
     createdAt: hoursAgo(ago),
     history,
   }
-}
-
-function emailFor(guest: string, index: number) {
-  const ascii = guest
-    .toLowerCase()
-    .replace(/[^a-z]+/g, '.')
-    .replace(/^\.|\.$/g, '')
-  return `${ascii || `guest${index + 1}`}@example.com`
 }
 
 const bookings = seeds.map(makeBooking)
@@ -579,7 +580,8 @@ const roomSeeds: RoomSeed[] = [
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z]+/g, '-')
 
-const rooms: Room[] = roomSeeds.map(
+/** The rooms, with their branch name for the archive. */
+const rooms: (Room & { branchName: string })[] = roomSeeds.map(
   ([b, name, type, count, guests, nightly, chosen, packageId], index) => {
     const branch = branches[b]
     return {
@@ -625,142 +627,51 @@ const archivedRooms: ArchivedRoom[] = [
   },
 ]
 
-interface PackageRecord {
-  countryCode: CountryCode
-  id: string
-  name: string
-  percentage: number
-  status: PackageStatus
-  createdAt: string
-  endedAt: string | null
-}
+type PolicyRecord = Policy & { countryCode: CountryCode }
 
-// Two active packages with rooms, one active with none yet, and one ended (W-07 states).
-const discountPackages: PackageRecord[] = [
+const samplePolicy = (
+  countryCode: CountryCode,
+  policyId: string,
+  packageName: string,
+  discountPercentage: number,
+  createdAt: string,
+  endedAt?: string,
+): PolicyRecord => ({
+  countryCode,
+  policyId,
+  packageName,
+  discountPercentage,
+  active: endedAt === undefined,
+  createdAt,
+  endedAt,
+})
+
+// Three active packages with rooms (one in Korea), one active with none yet, one that hasn't started, and one ended
+// (W-07 states).
+const discountPolicies: PolicyRecord[] = [
+  samplePolicy('JP', 'dp-winter', 'Winter 10%', 10, '2026-12-01T01:00:00Z'),
+  samplePolicy('KR', 'dp-winter-kr', 'Winter 10%', 10, '2026-12-01T01:05:00Z'),
+  samplePolicy('JP', 'dp-autumn', 'Autumn 8%', 8, '2026-11-20T03:30:00Z'),
+  samplePolicy('JP', 'dp-long-stay', 'Long stay 15%', 15, '2026-10-15T02:00:00Z'),
   {
-    id: 'dp-winter',
-    countryCode: 'JP',
-    name: 'Winter 10%',
-    percentage: 10,
-    status: 'ACTIVE',
-    createdAt: '2026-12-01T01:00:00Z',
-    endedAt: null,
+    ...samplePolicy('JP', 'dp-spring', 'Spring 12%', 12, '2026-12-20T02:00:00Z'),
+    startsOn: '2027-03-20',
   },
-  {
-    id: 'dp-winter-kr',
-    countryCode: 'KR',
-    name: 'Winter 10%',
-    percentage: 10,
-    status: 'ACTIVE',
-    createdAt: '2026-12-01T01:00:00Z',
-    endedAt: null,
-  },
-  {
-    id: 'dp-autumn',
-    countryCode: 'JP',
-    name: 'Autumn 8%',
-    percentage: 8,
-    status: 'ACTIVE',
-    createdAt: '2026-11-20T03:30:00Z',
-    endedAt: null,
-  },
-  {
-    id: 'dp-long-stay',
-    countryCode: 'JP',
-    name: 'Long stay 15%',
-    percentage: 15,
-    status: 'ACTIVE',
-    createdAt: '2026-10-15T02:00:00Z',
-    endedAt: null,
-  },
-  {
-    id: 'dp-golden-week',
-    countryCode: 'JP',
-    name: 'Golden Week 5%',
-    percentage: 5,
-    status: 'ENDED',
-    createdAt: '2026-04-20T00:00:00Z',
-    endedAt: '2026-05-07T09:00:00Z',
-  },
+  samplePolicy(
+    'JP',
+    'dp-golden-week',
+    'Golden Week 5%',
+    5,
+    '2026-04-20T00:00:00Z',
+    '2026-05-07T09:00:00Z',
+  ),
 ]
 
-function packageView(record: PackageRecord): Policy {
-  return {
-    policyId: record.id,
-    packageName: record.name,
-    discountPercentage: record.percentage,
-    active: record.status === 'ACTIVE',
-    createdAt: record.createdAt,
-    endedAt: record.endedAt ?? undefined,
-  }
+if (sessionStorage.getItem('mock-api-empty') === '1') {
+  for (const sample of [branches, rooms, archivedRooms, discountPolicies, bookings])
+    sample.length = 0
+  profile.category = null
 }
-
-function packageRoutes(method: string, path: string, body: unknown) {
-  const [, , countryCode, resource, id, action] = path.split('/')
-  if (countryCode !== 'JP' && countryCode !== 'KR') return null
-  const countryBranches = branches.filter((branch) => branch.countryCode === countryCode)
-  const countryRooms = rooms.filter((room) => countryBranches.some((branch) => branch.id === room.branchId))
-
-  if (method === 'GET' && resource === 'branches') {
-    if (!id) return new Reply(200, emptyCatalogue() ? [] : countryBranches.map((branch) => ({
-      branchId: branch.id,
-      name: branch.name,
-    })))
-    if (action === 'rooms') return new Reply(200, countryRooms.filter((room) => room.branchId === id).map((room): RoomRecord => ({
-      roomId: room.id,
-      branchId: room.branchId,
-      name: room.name,
-      nightlyPrice: room.nightlyPrice,
-      currency: room.currency,
-      policyId: room.discountPackageId ?? undefined,
-      images: room.photos,
-    })))
-  }
-  if (resource !== 'policies') return null
-  const policies = discountPackages.filter((record) => record.countryCode === countryCode)
-  if (method === 'GET' && !id)
-    return new Reply(200, emptyCatalogue() ? [] : policies.map(packageView))
-
-  if (method === 'POST' && !id) {
-    const input = body as Policy
-    const record: PackageRecord = {
-      countryCode,
-      id: 'dp-' + crypto.randomUUID(),
-      name: input.packageName,
-      percentage: input.discountPercentage,
-      status: 'ACTIVE',
-      createdAt: new Date().toISOString(),
-      endedAt: null,
-    }
-    discountPackages.push(record)
-    return new Reply(201, packageView(record))
-  }
-
-  const record = policies.find((policy) => policy.id === id)
-  if (!record) return new Reply(404, { message: 'Discount package not found' })
-  if (method !== 'PUT') return null
-  if (record.status === 'ENDED') return new Reply(409, { message: 'This package has ended.' })
-  if (action === 'rooms') {
-    const { roomIds } = body as { roomIds: string[] }
-    if (roomIds.some((roomId) => !countryRooms.some((room) => room.id === roomId)))
-      return new Reply(404, { message: 'Room not found' })
-    for (const room of countryRooms) {
-      if (roomIds.includes(room.id)) room.discountPackageId = record.id
-      else if (room.discountPackageId === record.id) room.discountPackageId = null
-    }
-    return new Reply(204)
-  }
-  const input = body as Policy
-  record.name = input.packageName
-  record.percentage = input.discountPercentage
-  if (!input.active) {
-    record.status = 'ENDED'
-    record.endedAt = new Date().toISOString()
-  }
-  return new Reply(200, packageView(record))
-}
-
-const emptyCatalogue = () => sessionStorage.getItem('mock-api-empty') === '1'
 
 const pendingFor = (branchId: string, roomName?: string) =>
   bookings.filter(
@@ -771,45 +682,267 @@ const pendingFor = (branchId: string, roomName?: string) =>
       (!roomName || b.roomName === roomName),
   ).length
 
-function branchView(record: BranchRecord): Branch {
-  const own = rooms.filter((r) => r.branchId === record.id)
-  return {
-    id: record.id,
-    name: record.name,
-    countryCode: record.countryCode,
-    city: cityById(record.cityId)!,
-    address: record.address,
-    currency: record.currency,
-    roomTypes: own.length,
-    sharedRoomTypes: own.filter((r) => r.onPartnerSites).length,
-    roomCount: own.reduce((sum, r) => sum + r.count, 0),
-    pendingBookings: pendingFor(record.id),
-    coverPhotoUrl: own.find((r) => r.photos.length)?.photos[0].url ?? null,
-  }
+// ---- Branches and rooms, as the catalogue service answers (services/provider-property) ----
+const branchView = (record: BranchRecord) => ({
+  branchId: record.id,
+  name: record.name,
+  address: record.address,
+  cityCode: record.cityId,
+  currency: record.currency,
+})
+
+const roomView = (room: Room) => ({
+  roomId: room.id,
+  branchId: room.branchId,
+  name: room.name,
+  roomType: room.type,
+  description: room.description,
+  sharedOnPartnerSites: room.onPartnerSites,
+  listedQuantity: room.count,
+  maxGuests: room.maxGuests,
+  nightlyPrice: room.nightlyPrice,
+  currency: room.currency,
+  amenities: [...room.amenities].sort(),
+  policyId: room.discountPackageId,
+  images: room.photos.map((p) => ({
+    imageId: p.id,
+    url: p.url,
+    caption: p.description || null,
+  })),
+})
+
+interface CatalogueRoomInput {
+  name: string
+  roomType: Room['type']
+  description: string | null
+  sharedOnPartnerSites: boolean
+  listedQuantity: number
+  maxGuests: number
+  nightlyPrice: number
+  currency: string
+  amenities: Room['amenities']
+  policyId: string | null
 }
 
-function roomSummary(room: Room): RoomSummary {
-  return {
-    id: room.id,
-    name: room.name,
-    type: room.type,
-    count: room.count,
-    maxGuests: room.maxGuests,
-    nightlyPrice: room.nightlyPrice,
-    currency: room.currency,
-    amenities: room.amenities,
-    discountPackageName:
-      discountPackages.find((p) => p.id === room.discountPackageId)?.name ?? null,
-    onPartnerSites: room.onPartnerSites,
-    coverPhotoUrl: room.photos[0]?.url ?? null,
-    pendingBookings: pendingFor(room.branchId, room.name),
-  }
-}
+const catalogueMissing = () => new Reply(404, { message: 'Catalogue item not found.' })
 
-function page<T>(rows: T[], params: URLSearchParams) {
-  const start = Number(params.get('cursor') ?? 0)
-  const next = start + PAGE_SIZE < rows.length ? String(start + PAGE_SIZE) : null
-  return { items: rows.slice(start, start + PAGE_SIZE), nextCursor: next }
+/** The catalogue service leaves empty fields out instead of sending null. */
+const withoutEmpty = ({ status, body }: Reply) =>
+  new Reply(status, body && JSON.parse(JSON.stringify(body, (_key, value) => value ?? undefined)))
+
+function catalogueRoutes(method: string, path: string, body: unknown): Reply {
+  const [, , country, ...rest] = path.split('/').map(decodeURIComponent)
+  if (country !== 'JP' && country !== 'KR')
+    return new Reply(400, { message: 'Unsupported country.' })
+  const [what, id, inside] = rest
+  const mine = branches.filter((b) => b.countryCode === country)
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+  const countryOfRoom = (branchId: string) => branches.find((b) => b.id === branchId)?.countryCode
+
+  if (what === 'markets' && method === 'GET')
+    return new Reply(
+      200,
+      cities[country].map((c) => ({
+        countryCode: country,
+        cityCode: c.id,
+        name: c.name,
+        timeZone: country === 'JP' ? 'Asia/Tokyo' : 'Asia/Seoul',
+      })),
+    )
+
+  // A new Google account hasn't chosen a category yet.
+  const incomplete = () =>
+    profile.category ? null : new Reply(400, { message: 'Complete the provider category first.' })
+
+  if (what === 'branches' && !id) {
+    if (method === 'GET') return new Reply(200, [...mine].sort(byName).map(branchView))
+    if (method === 'POST') {
+      const input = body as { name: string; address: string; cityCode: string }
+      const refusal = incomplete()
+      if (refusal) return refusal
+      if (!cities[country].some((c) => c.id === input.cityCode))
+        return new Reply(400, { message: 'City does not belong to this country.' })
+      const record: BranchRecord = {
+        id: `br-${slug(input.name)}-${Date.now().toString(36)}`,
+        name: input.name,
+        countryCode: country,
+        cityId: input.cityCode,
+        address: input.address,
+        currency: currencyOf[country],
+      }
+      branches.push(record)
+      return new Reply(201, branchView(record))
+    }
+  }
+
+  const assign = (room: Room, input: CatalogueRoomInput) =>
+    Object.assign(room, {
+      name: input.name,
+      description: input.description ?? '',
+      type: input.roomType,
+      count: input.listedQuantity,
+      maxGuests: input.maxGuests,
+      nightlyPrice: input.nightlyPrice,
+      currency: input.currency,
+      amenities: input.amenities,
+      discountPackageId: input.policyId,
+      onPartnerSites: input.sharedOnPartnerSites,
+    })
+  const refuseRoom = (input: CatalogueRoomInput, previous: string | null) => {
+    if (input.currency !== currencyOf[country])
+      return new Reply(400, { message: 'Price currency must match the branch country.' })
+    if (
+      input.policyId &&
+      input.policyId !== previous &&
+      !discountPolicies.some(
+        (p) =>
+          p.policyId === input.policyId &&
+          p.countryCode === country &&
+          p.active &&
+          (!p.startsOn || p.startsOn <= new Date().toISOString().slice(0, 10)),
+      )
+    )
+      return new Reply(409, { message: 'Policy is unavailable.' })
+    return null
+  }
+
+  if (what === 'branches' && id) {
+    const record = mine.find((b) => b.id === id)
+    if (!record) return catalogueMissing()
+    const own = rooms.filter((r) => r.branchId === record.id)
+    if (!inside && method === 'GET') return new Reply(200, branchView(record))
+    if (!inside && method === 'PUT') {
+      const input = body as { name: string; address: string; cityCode: string }
+      Object.assign(record, { name: input.name, cityId: input.cityCode, address: input.address })
+      own.forEach((r) => (r.branchName = input.name))
+      return new Reply(200, branchView(record))
+    }
+    if (inside === 'rooms' && method === 'GET')
+      return new Reply(200, [...own].sort(byName).map(roomView))
+    if (inside === 'rooms' && method === 'POST') {
+      const input = body as CatalogueRoomInput
+      const refusal = refuseRoom(input, null)
+      if (refusal) return refusal
+      const room = assign(
+        {
+          id: `rm-${slug(input.name)}-${Date.now().toString(36)}`,
+          branchId: record.id,
+          currency: record.currency,
+          photos: [] as Room['photos'],
+        } as Room,
+        input,
+      )
+      rooms.push({ ...room, branchName: record.name })
+      return new Reply(201, roomView(room))
+    }
+  }
+
+  // Discount packages, with the service's refusals.
+  if (what === 'policies') {
+    const own = discountPolicies.filter((p) => p.countryCode === country)
+    const view = (policy: PolicyRecord): Policy => ({ ...policy, countryCode: undefined }) as Policy
+    const input = body as Omit<Policy, 'policyId' | 'createdAt' | 'endedAt'>
+    if (!id && method === 'GET')
+      return new Reply(
+        200,
+        [...own].sort((a, b) => a.packageName.localeCompare(b.packageName)).map(view),
+      )
+    const nameTaken = () =>
+      input.active &&
+      own.some(
+        (p) =>
+          p.policyId !== id &&
+          p.active &&
+          p.packageName.toLowerCase() === input.packageName.toLowerCase(),
+      )
+    const refuseName = () =>
+      new Reply(409, {
+        message: 'Another package has this name.',
+        errors: [{ field: 'packageName', message: 'Another package has this name.' }],
+      })
+    if (!id && method === 'POST') {
+      const refusal = incomplete()
+      if (refusal) return refusal
+      if (nameTaken()) return refuseName()
+      const record: PolicyRecord = {
+        ...input,
+        countryCode: country,
+        policyId: `dp-${slug(input.packageName)}-${Date.now().toString(36)}`,
+        createdAt: new Date().toISOString(),
+      }
+      discountPolicies.push(record)
+      return new Reply(201, view(record))
+    }
+    const record = own.find((p) => p.policyId === id)
+    if (!record) return catalogueMissing()
+    if (method === 'GET') return new Reply(200, view(record))
+    if (method === 'PUT' && !record.active)
+      return new Reply(409, { message: 'This discount package has ended.' })
+    if (method === 'PUT' && inside === 'rooms') {
+      const { roomIds } = body as { roomIds: string[] }
+      const inCountry = rooms.filter((r) => countryOfRoom(r.branchId) === country)
+      if (!roomIds.every((roomId) => inCountry.some((r) => r.id === roomId)))
+        return catalogueMissing()
+      for (const room of inCountry)
+        if (roomIds.includes(room.id)) room.discountPackageId = record.policyId
+        else if (room.discountPackageId === record.policyId) room.discountPackageId = null
+      return new Reply(204)
+    }
+    if (method === 'PUT') {
+      if (nameTaken()) return refuseName()
+      Object.assign(record, input, {
+        endedAt: input.active ? undefined : (record.endedAt ?? new Date().toISOString()),
+      })
+      return new Reply(200, view(record))
+    }
+  }
+
+  if (what === 'rooms' && id === 'archived' && method === 'GET')
+    return new Reply(
+      200,
+      archivedRooms
+        .filter((r) => countryOfRoom(r.branchId) === country)
+        .sort((a, b) => b.archivedAt.localeCompare(a.archivedAt))
+        .map((r) => ({
+          roomId: r.id,
+          name: r.name,
+          branchId: r.branchId,
+          branchName: r.branchName,
+          listedQuantity: r.count,
+          coverPhoto: r.coverPhotoUrl,
+          archivedAt: r.archivedAt,
+        })),
+    )
+
+  if (what === 'rooms' && id && !inside) {
+    const index = rooms.findIndex((r) => r.id === id && countryOfRoom(r.branchId) === country)
+    if (index < 0) return catalogueMissing()
+    const room = rooms[index]
+    if (method === 'GET') return new Reply(200, roomView(room))
+    if (method === 'PUT') {
+      const input = body as CatalogueRoomInput
+      const refusal = refuseRoom(input, room.discountPackageId)
+      if (refusal) return refusal
+      return new Reply(200, roomView(assign(room, input)))
+    }
+    if (method === 'DELETE') {
+      // Agreed in the contract; the real service checks it once the booking service is there.
+      if (pendingFor(room.branchId, room.name))
+        return new Reply(409, { message: 'This room has pending bookings.' })
+      rooms.splice(index, 1)
+      archivedRooms.push({
+        id: room.id,
+        name: room.name,
+        branchId: room.branchId,
+        branchName: room.branchName,
+        count: room.count,
+        coverPhotoUrl: room.photos[0]?.url ?? null,
+        archivedAt: new Date().toISOString(),
+      })
+      return new Reply(204)
+    }
+  }
+  return new Reply(404, { message: `No sample answer for ${method} ${path}` })
 }
 
 // ---- Partner network (W-10, W-11) ----
@@ -1023,21 +1156,16 @@ function ssoRegister(body: unknown): Reply {
   if (r.phone === '+819000000000')
     return new Reply(409, { detail: 'Registration could not be completed' })
   usedTickets.add(r.ticket)
-  const dial = callingCodes
-    .map((c) => c.code)
-    .filter((code) => r.phone.startsWith(code))
-    .sort((a, b) => b.length - a.length)[0]
   Object.assign(profile, {
     id: 'prov-google-new',
     companyName: r.companyName,
     category: null,
     email: r.email ?? 'aiko.tanaka@gmail.com',
-    dialCode: dial,
-    phoneNumber: r.phone.slice(dial.length),
+    phone: r.phone,
     address: r.address,
     countryCode: r.countryCode,
     logoUrl: null,
-    authMethod: 'GOOGLE',
+    authMethod: 'SSO',
   })
   sessionStorage.setItem(SESSION_KEY, '1')
   return new Reply(200, ssoTokens())
@@ -1068,12 +1196,11 @@ interface SearchProvider {
   countryCode: CountryCode
   logoUrl: string | null
   rooms: SearchRoomSeed[]
-  ratings: ProviderRatings | null
-  comments: RatingComment[]
+  ratings: ProviderRatings
 }
 
 const otherProviders: Record<string, string[]> = {
-  'ct-osaka': [
+  'JP-OSA': [
     'Kansai Stays',
     'Tenma House',
     'Dotonbori Inn',
@@ -1090,26 +1217,16 @@ const otherProviders: Record<string, string[]> = {
     'Minoo Onsen Resort',
     'Fukushima Corner Inn',
   ],
-  'ct-tokyo': [
-    'Tokyo Lotus Homestay',
-    'Asakusa Lantern Inn',
-    'Shibuya Micro Hotel',
-    'Yanaka House',
-  ],
-  'ct-kyoto': ['Gion Machiya Stay', 'Arashiyama Riverside Resort', 'Kyoto Station Hostel'],
-  'ct-sapporo': ['Snow Lantern Lodge', 'Odori Park Hotel'],
-  'ct-fukuoka': ['Hakata Yatai Inn', 'Tenjin Central Hotel'],
-  'ct-naha': ['Kokusai Street Guesthouse'],
-  'ct-seoul': [
-    'Bukchon Hanok Stay',
-    'Hongdae Backpackers',
-    'Myeongdong Plaza Hotel',
-    'Seongsu Loft',
-  ],
-  'ct-busan': ['Haeundae Wave Resort', 'Gamcheon Homestay'],
-  'ct-jeju': ['Jeju Stone House', 'Hallasan View Resort'],
-  'ct-incheon': ['Songdo Airport Hotel'],
-  'ct-gyeongju': ['Silla Hanok Inn'],
+  'JP-TYO': ['Tokyo Lotus Homestay', 'Asakusa Lantern Inn', 'Shibuya Micro Hotel', 'Yanaka House'],
+  'JP-KYO': ['Gion Machiya Stay', 'Arashiyama Riverside Resort', 'Kyoto Station Hostel'],
+  'JP-SPK': ['Snow Lantern Lodge', 'Odori Park Hotel'],
+  'JP-FUK': ['Hakata Yatai Inn', 'Tenjin Central Hotel'],
+  'JP-BPR': ['Kokusai Street Guesthouse'],
+  'KR-SEL': ['Bukchon Hanok Stay', 'Hongdae Backpackers', 'Myeongdong Plaza Hotel', 'Seongsu Loft'],
+  'KR-PUS': ['Haeundae Wave Resort', 'Gamcheon Homestay'],
+  'KR-CJU': ['Jeju Stone House', 'Hallasan View Resort'],
+  'KR-ICN': ['Songdo Airport Hotel'],
+  'KR-AMC': ['Silla Hanok Inn'],
 }
 
 const searchCategories: ProviderCategory[] = ['HOMESTAY', 'HOTEL', 'MOTEL_HOSTEL', 'RESORT']
@@ -1140,14 +1257,22 @@ function sampleLogo(name: string, seed: number) {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`
 }
 
+// What guests wrote about Sakura Stay Co. One review has only stars.
+const COMMENTS_PER_PAGE = 3
 const sampleComments = [
   'Spotless room and the staff helped us book a day trip.',
+  null,
   'Quiet at night, a short walk to the station.',
   'Check-in was quick; the kitchen was handy for a longer stay.',
+  'Lovely garden view. We would stay again.',
 ]
 
-function ratingsFor(seed: number, count: number): ProviderRatings | null {
-  if (seed % 5 === 0) return null
+/** sessionStorage 'mock-ratings-down' = '1': the ratings and comments can't be read, the rooms still can. */
+const ratingsDown = () => sessionStorage.getItem('mock-ratings-down') === '1'
+
+function ratingsFor(seed: number, count: number): ProviderRatings {
+  if (seed % 5 === 0)
+    return { overall: null, count: 0, service: null, friendliness: null, room: null }
   const around = (shift: number) => Math.round((3.8 + ((seed >>> shift) % 12) / 10) * 10) / 10
   return {
     overall: around(1),
@@ -1210,14 +1335,6 @@ function madeUpProvider(name: string, cityId: string, countryCode: CountryCode):
     logoUrl: seed % 2 === 0 ? sampleLogo(name, seed) : null,
     rooms,
     ratings: ratingsFor(seed, reviews),
-    comments:
-      seed % 3 === 0
-        ? sampleComments.slice(0, 2).map((text, i) => ({
-            id: `cm-${slug(name)}-${i}`,
-            text,
-            createdAt: hoursAgo(24 * (5 + i * 9)),
-          }))
-        : [],
   }
 }
 
@@ -1244,11 +1361,6 @@ function ownProviders(): SearchProvider[] {
         photos: room.photos.map(({ url, description }) => ({ url, description })),
       })),
     ratings: { overall: 4.4, count: 128, service: 4.5, friendliness: 4.6, room: 4.2 },
-    comments: sampleComments.map((text, i) => ({
-      id: `cm-sakura-${branch.id}-${i}`,
-      text,
-      createdAt: hoursAgo(24 * (3 + i * 11)),
-    })),
   }))
 }
 
@@ -1371,40 +1483,11 @@ function searchResult(provider: SearchProvider, stay: Stay): SearchResult {
     ),
     fromPrice: Math.min(...provider.rooms.map((r) => r.price)),
     currency: currencyOf[provider.countryCode],
-    rating: provider.ratings && {
-      overall: provider.ratings.overall,
-      count: provider.ratings.count,
-    },
   }
 }
 
 function searchRoutes(method: string, path: string, params: URLSearchParams): Reply | null {
   if (method !== 'GET') return null
-  if (path === '/search/ratings') {
-    const providers = searchProviders()
-    const ids = params.get('providerIds')?.split(',') ?? []
-    return new Reply(200, ids.map((providerId) => {
-      const ratings = providers.find((provider) => provider.id === providerId)?.ratings
-      return {
-        providerId,
-        overallRating: ratings?.overall ?? null,
-        overallRatingCount: ratings?.count ?? 0,
-        subcategories: ratings ? [
-          { category: 'SERVICE', averageScore: ratings.service },
-          { category: 'FRIENDLINESS', averageScore: ratings.friendliness },
-          { category: 'ROOM', averageScore: ratings.room },
-        ] : [],
-      }
-    }))
-  }
-
-  const comments = path.match(/^\/search\/providers\/([^/]+)\/comments$/)
-  if (comments) {
-    if (decodeURIComponent(comments[1]) !== profile.id) return new Reply(403)
-    const items = (ownProviders()[0]?.comments ?? []).map(({ text, createdAt }) => ({ comment: text, createdAt }))
-    return new Reply(200, { status: 'OK', items, nextCursor: null })
-  }
-
   const stay = stayFrom(params)
 
   if (path === '/search/rooms') {
@@ -1434,6 +1517,45 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
     })
   }
 
+  if (path === '/search/ratings') {
+    if (ratingsDown()) return new Reply(503, { detail: 'Partner feedback unavailable.' })
+    const all = searchProviders()
+    return new Reply(
+      200,
+      (params.get('providerIds') ?? '').split(',').map((id) => {
+        const { overall, count, service, friendliness, room } = all.find(
+          (p) => p.id === id,
+        )!.ratings
+        const scores = { SERVICE: service, FRIENDLINESS: friendliness, ROOM: room }
+        return {
+          providerId: id,
+          overallRating: overall,
+          overallRatingCount: count,
+          subcategories: Object.entries(scores).map(([category, averageScore]) => ({
+            category,
+            averageScore,
+          })),
+        }
+      }),
+    )
+  }
+
+  const about = path.match(/^\/search\/providers\/([^/]+)\/comments$/)
+  if (about) {
+    if (decodeURIComponent(about[1]) !== profile.id) return new Reply(403)
+    if (ratingsDown()) return new Reply(503, { detail: 'Partner feedback unavailable.' })
+    const start = Number(params.get('cursor') ?? 0)
+    const next = start + COMMENTS_PER_PAGE
+    return new Reply(200, {
+      status: 'OK',
+      items: sampleComments.slice(start, next).map((comment, i) => ({
+        comment,
+        createdAt: hoursAgo(24 * (3 + (start + i) * 11)),
+      })),
+      nextCursor: next < sampleComments.length ? String(next) : null,
+    })
+  }
+
   const one = path.match(/^\/search\/providers\/([^/]+)$/)
   if (one) {
     const id = decodeURIComponent(one[1])
@@ -1460,8 +1582,6 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
         photos: room.photos,
         branchAddress: room.branchAddress,
       })),
-      ratings: first.ratings,
-      comments: first.comments,
     }
     return new Reply(200, reply)
   }
@@ -1481,15 +1601,21 @@ class Reply {
 const inTab = (b: Booking, tab: BookingTab) =>
   tab === 'ARCHIVED' ? b.archived : !b.archived && b.status === tab
 
+// Addresses the real services answer, e.g. "/auth,/providers/me".
+const live = (import.meta.env.VITE_LIVE_API ?? '').split(',').filter(Boolean) as string[]
+const isLive = (path: string) =>
+  live.some((start) => path === start || path.startsWith(`${start}/`))
+
 function route(method: string, path: string, params: URLSearchParams, body: unknown): Reply {
-  const signedIn = sessionStorage.getItem(SESSION_KEY) === '1'
+  // With real sign-in, the account service keeps the session; the app asks for sample data only when signed in.
+  const signedIn = isLive('/auth') || sessionStorage.getItem(SESSION_KEY) === '1'
   // Tokens only, as the account service answers (PR #89); the app then asks /providers/me.
   const session = () => new Reply(200, ssoTokens())
 
   if (method === 'POST' && path === '/auth/login') {
     const { identifier, password } = body as { identifier: string; password: string }
     // The demo email also opens the Google sample account (it stands in for the Google sign-in).
-    const known = [DEMO_EMAIL, profile.email].includes(identifier.trim().toLowerCase())
+    const known = [DEMO_EMAIL, DEMO_PHONE, profile.email].includes(identifier.toLowerCase())
     if (!known || password !== demoPassword) {
       return new Reply(401, { message: 'Wrong email or password' })
     }
@@ -1508,97 +1634,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   if (method === 'POST' && path === '/auth/sso/register') return ssoRegister(body)
   if (!signedIn) return new Reply(401)
 
-  if (method === 'GET' && path === '/branches')
-    return new Reply(200, emptyCatalogue() ? [] : branches.map(branchView))
-
-  if (method === 'GET' && path === '/cities') {
-    const country = params.get('country') as CountryCode
-    return new Reply(200, cities[country] ?? [])
-  }
-
-  if (method === 'POST' && path === '/branches') {
-    const input = body as BranchInput
-    if (branches.some((b) => b.name.toLowerCase() === input.name.toLowerCase()))
-      return new Reply(409, { message: 'A branch with this name already exists.' })
-    const record: BranchRecord = {
-      id: `br-${slug(input.name)}-${Date.now().toString(36)}`,
-      name: input.name,
-      countryCode: input.countryCode,
-      cityId: input.cityId,
-      address: input.address,
-      currency: currencyOf[input.countryCode],
-    }
-    branches.push(record)
-    sessionStorage.removeItem('mock-api-empty')
-    return new Reply(201, branchView(record))
-  }
-
-  if (method === 'GET' && path === '/rooms/archived')
-    return new Reply(
-      200,
-      page(
-        emptyCatalogue()
-          ? []
-          : [...archivedRooms].sort((a, b) => b.archivedAt.localeCompare(a.archivedAt)),
-        params,
-      ),
-    )
-
-  const branchMatch = path.match(/^\/branches\/([^/]+)(\/rooms)?$/)
-  if (branchMatch) {
-    const record = branches.find((b) => b.id === decodeURIComponent(branchMatch[1]))
-    if (!record) return new Reply(404, { message: 'Branch not found' })
-    if (!branchMatch[2]) {
-      if (method === 'GET') return new Reply(200, branchView(record))
-      if (method === 'PUT') {
-        const input = body as BranchInput
-        Object.assign(record, { name: input.name, cityId: input.cityId, address: input.address })
-        rooms.filter((r) => r.branchId === record.id).forEach((r) => (r.branchName = input.name))
-        return new Reply(200, branchView(record))
-      }
-    } else {
-      if (method === 'GET')
-        return new Reply(
-          200,
-          page(rooms.filter((r) => r.branchId === record.id).map(roomSummary), params),
-        )
-      if (method === 'POST') {
-        const fields = body as RoomUpdate
-        const room: Room = {
-          ...fields,
-          id: `rm-${slug(fields.name)}-${Date.now().toString(36)}`,
-          branchId: record.id,
-          branchName: record.name,
-          currency: record.currency,
-          photos: [],
-        }
-        rooms.push(room)
-        return new Reply(201, room)
-      }
-    }
-  }
-
-  const archiveMatch = path.match(/^\/branches\/([^/]+)\/rooms\/([^/]+)\/archive$/)
-  if (archiveMatch && method === 'POST') {
-    const index = rooms.findIndex(
-      (r) => r.branchId === archiveMatch[1] && r.id === decodeURIComponent(archiveMatch[2]),
-    )
-    if (index < 0) return new Reply(404, { message: 'Room not found' })
-    const room = rooms[index]
-    if (pendingFor(room.branchId, room.name))
-      return new Reply(409, { message: 'This room has pending bookings.' })
-    rooms.splice(index, 1)
-    archivedRooms.push({
-      id: room.id,
-      name: room.name,
-      branchId: room.branchId,
-      branchName: room.branchName,
-      count: room.count,
-      coverPhotoUrl: room.photos[0]?.url ?? null,
-      archivedAt: new Date().toISOString(),
-    })
-    return new Reply(204)
-  }
+  if (path.startsWith('/catalogue/')) return withoutEmpty(catalogueRoutes(method, path, body))
 
   if (method === 'GET' && path === '/bookings/counts') {
     const branchId = params.get('branchId')
@@ -1661,21 +1697,12 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     return new Reply(409, { message: 'This booking was changed by someone else.' })
   }
 
-  const roomMatch = path.match(/^\/branches\/([^/]+)\/rooms\/([^/]+)(\/photos)?$/)
-  if (roomMatch) {
-    const room = rooms.find((r) => r.branchId === roomMatch[1] && r.id === roomMatch[2])
+  // Room photos: the app's own guess until #131 uses the catalogue service's.
+  const photosOf = path.match(/^\/branches\/([^/]+)\/rooms\/([^/]+)\/photos$/)
+  if (photosOf) {
+    const room = rooms.find((r) => r.id === decodeURIComponent(photosOf[2]))
     if (!room) return new Reply(404, { message: 'Room not found' })
-    if (method === 'GET' && !roomMatch[3]) return new Reply(200, room)
-    if (method === 'PUT' && !roomMatch[3]) {
-      const { photos: order, ...update } = body as RoomUpdate
-      Object.assign(room, update)
-      room.photos = order.flatMap(({ id, description }) => {
-        const found = room.photos.find((p) => p.id === id)
-        return found ? [{ ...found, description }] : []
-      })
-      return new Reply(200, room)
-    }
-    if (method === 'POST' && roomMatch[3]) {
+    if (method === 'POST') {
       const files = (body as FormData).getAll('photos') as File[]
       const added = files.map((file, i) => ({
         id: `ph-new-${Date.now()}-${i}`,
@@ -1686,6 +1713,14 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
       room.photos.push(...added)
       return new Reply(200, added)
     }
+    if (method === 'PUT') {
+      const { photos: order } = body as { photos: { id: string; description: string }[] }
+      room.photos = order.flatMap(({ id, description }) => {
+        const found = room.photos.find((p) => p.id === id)
+        return found ? [{ ...found, description }] : []
+      })
+      return new Reply(200, room.photos)
+    }
   }
 
   if (path.startsWith('/search/')) {
@@ -1694,11 +1729,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
   }
   if (path.startsWith('/providers/me')) {
     const reply = profileRoutes(method, path, body)
-    if (reply) return reply
-  }
-  if (path.startsWith('/catalogue/')) {
-    const reply = packageRoutes(method, path, body)
-    if (reply) return reply
+    if (reply) return withoutEmpty(reply)
   }
   if (path.startsWith('/subscriptions') || path.startsWith('/dev-checkout')) {
     const reply = partnerRoutes(method, path)
@@ -1719,6 +1750,8 @@ export function installMockApi() {
     )
     if (url.origin !== location.origin || !url.pathname.startsWith(API_BASE))
       return realFetch(input, init)
+    const path = url.pathname.slice(API_BASE.length)
+    if (isLive(path)) return realFetch(input, init)
 
     const method = (init?.method ?? 'GET').toUpperCase()
     const raw = init?.body
@@ -1727,7 +1760,6 @@ export function installMockApi() {
     const latency = Number(sessionStorage.getItem('mock-latency')) || LATENCY_MS
     await new Promise((resolve) => setTimeout(resolve, latency))
 
-    const path = url.pathname.slice(API_BASE.length)
     // sessionStorage 'mock-down' (an address start) answers 503, as when a service or its breaker is down.
     const down = sessionStorage.getItem('mock-down')
     const reply =
