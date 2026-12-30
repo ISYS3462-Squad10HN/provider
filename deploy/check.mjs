@@ -269,6 +269,18 @@ const checks = {
     ])
   },
 
+  'both copies of booking are in the registry': async () => {
+    const url = `http://localhost:${settings.REGISTRY_PORT || 8761}/eureka/apps/PROVIDER-BOOKING`
+    const Authorization = `Basic ${btoa(`roomscanner:${settings.EUREKA_PASSWORD}`)}`
+    let names = []
+    for (let tries = 0; tries < 20 && names.length < 2; tries++) {
+      if (tries) await sleep(2000)
+      const answer = await fetch(url, { headers: { Accept: 'application/json', Authorization } })
+      names = answer.ok ? (await answer.json()).application.instance.map((i) => i.hostName) : []
+    }
+    assert.deepEqual(names.sort(), ['booking', 'booking-standby'])
+  },
+
   'property and booking listen for the Customer Portal on Kafka': async () => {
     await listening('pp-property', ['room-search.request', 'provider-rooms.request'])
     await listening('pp-booking', bookingTopics)
@@ -374,8 +386,12 @@ if (process.argv.includes('--failover')) {
   checks['the standby takes over when booking stops, for the web app and on Kafka'] = async () => {
     const token = await tokenOf('reception@sakurastay.example')
     await without(compose('ps', '-q', 'booking'), async () => {
-      for (let i = 0; i < 20; i++)
+      for (let i = 0; i < 10; i++) {
         assert.equal((await call('/api/bookings/counts', { token })).status, 200)
+        // Approving goes to the copy that works too. Booking itself says that it doesn't know this one.
+        const approval = `/api/bookings/${randomUUID()}/approval`
+        assert.equal((await call(approval, { method: 'POST', token })).status, 404)
+      }
       await listening('pp-booking', bookingTopics)
     })
   }

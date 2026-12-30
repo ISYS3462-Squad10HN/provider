@@ -40,7 +40,8 @@ spring:
                 retries: 2
                 methods: GET
                 series:
-                exceptions: java.net.ConnectException
+                # Only these: the request never reached the service, so sending it again is safe.
+                exceptions: java.net.ConnectException,java.net.NoRouteToHostException,java.net.UnknownHostException
           # A route needs an access token unless it says `access: public`, and then it names its `limit`.
           # First match wins, so the narrow ones come first.
           routes:
@@ -88,9 +89,17 @@ spring:
               predicates:
                 - Path=/api/catalogue/**,/api/search/**,/api/branches,/api/branches/**,/api/cities,/api/rooms/archived
             - id: booking-workflow
-              uri: "${BOOKING_URL:http://localhost:8083}"
+              uri: lb://provider-booking
               predicates:
                 - Path=/api/bookings,/api/bookings/**
+              filters:
+                # Booking has two copies (PP-BOOK-U01), so approving and cancelling also move to the one that works.
+                - name: Retry
+                  args:
+                    retries: 2
+                    methods: POST
+                    series:
+                    exceptions: java.net.ConnectException,java.net.NoRouteToHostException,java.net.UnknownHostException
 
 gateway:
   jwe-key: ${ACCOUNT_JWE_KEY:}

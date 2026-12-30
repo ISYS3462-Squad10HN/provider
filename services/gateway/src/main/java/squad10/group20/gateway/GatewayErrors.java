@@ -2,7 +2,9 @@ package squad10.group20.gateway;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.NoRouteToHostException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.time.Duration;
 
 import org.slf4j.Logger;
@@ -71,8 +73,8 @@ class GatewayErrors implements ErrorWebExceptionHandler {
 		if (failure instanceof GatewayProblem known) {
 			return known;
 		}
-		// The second one: the sign-in breaker is open.
-		if (causedBy(failure, ConnectException.class) || failure instanceof ServiceUnavailableException) {
+		// The last one: the sign-in breaker is open.
+		if (neverReached(failure) || failure instanceof ServiceUnavailableException) {
 			return unavailable();
 		}
 		if (failure instanceof ResponseStatusException answer) {
@@ -99,6 +101,12 @@ class GatewayErrors implements ErrorWebExceptionHandler {
 	private static GatewayProblem unavailable() {
 		return new GatewayProblem(HttpStatus.SERVICE_UNAVAILABLE,
 				"This part of RoomScanner is temporarily unavailable. Try again shortly.", RETRY_AFTER);
+	}
+
+	/** A stopped container refuses, has no route any more, or lost its name. */
+	private static boolean neverReached(Throwable failure) {
+		return causedBy(failure, ConnectException.class) || causedBy(failure, NoRouteToHostException.class)
+				|| causedBy(failure, UnknownHostException.class);
 	}
 
 	private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {

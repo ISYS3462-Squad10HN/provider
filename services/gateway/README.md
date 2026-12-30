@@ -10,7 +10,7 @@ With only the services you need, without the registry:
 ACCOUNT_JWE_KEY=<same as account> mvn -f services/gateway/pom.xml spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-It expects account on 8081, property on 8082 and account's Redis on 6379. Without the `local` profile it finds the services through the [registry](../discovery/README.md) instead. The web app's `npm run dev` already sends its calls to port 8080.
+It expects account on 8081, property on 8082, booking on 8083 and account's Redis on 6379. Without the `local` profile it finds the services through the [registry](../discovery/README.md) instead. The web app's `npm run dev` already sends its calls to port 8080.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ It expects account on 8081, property on 8082 and account's Redis on 6379. Withou
 | `GATEWAY_PORT` | `8080` | Port |
 | `GATEWAY_TRUSTED_PROXIES` | this computer | Pattern for the address of the web server in front. Set it when nginx runs somewhere else: otherwise all callers share one limit and Google sign-in gets a wrong return address |
 | `GATEWAY_PROVIDER_LIMIT`, `GATEWAY_CREDENTIALS_LIMIT`, `GATEWAY_PUBLIC_LIMIT` | `100`, `20`, `300` | Requests a minute, see below |
-| `ACCOUNT_URL`, `PROPERTY_URL` | `http://localhost:8081`, `http://localhost:8082` | Only with the `local` profile |
+| `ACCOUNT_URL`, `PROPERTY_URL`, `BOOKING_URL` | `http://localhost:8081`, `:8082`, `:8083` | Only with the `local` profile |
 
 ## Routes
 
@@ -31,9 +31,10 @@ They are in [`application.yaml`](src/main/resources/application.yaml). **A route
 | `/api/auth/**`, `/oauth2/**`, `/login/oauth2/**`, `/api/provider-logos/**` | account | no |
 | `/api/providers/**` | account | yes |
 | `/api/catalogue-media/**` | property | no |
-| `/api/catalogue/**` | property | yes |
+| `/api/catalogue/**`, `/api/search/**`, `/api/branches/**`, `/api/cities`, `/api/rooms/archived` | property | yes |
+| `/api/bookings/**` | booking | yes |
 
-To add a service, add its route there; nothing else changes. Kafka messages between services don't go through the gateway.
+To add a service, add its route there; nothing else changes. Kafka messages between services don't go through the gateway. Booking's drafts and internal addresses have no route on purpose, so they answer 404.
 
 ## Token check
 
@@ -69,7 +70,7 @@ The gateway's own errors use `application/problem+json`, like the services. Erro
 | 503 | The service is down or none is registered, or sign-in can't be checked. `Retry-After: 10` |
 | 504 | No answer within 30 seconds (15 for sign-in) |
 
-- **Reads try another copy** when the first can't be reached. Writes don't.
+- **Reads try another copy** when the first can't be reached. For booking, which has two (PP-BOOK-U01), approving, cancelling and archiving do too. Only a request that never arrived is sent again: when a copy breaks off in the middle, the answer is 502.
 - **Sign-in fails fast (BE-U08).** After five failures in a row to reach account, callers get 503 at once. After ten seconds the next two requests are let through as a test, and if they work everyone gets through again. A 503 that account sends itself, because one country's database is down, doesn't count, so the other country keeps working.
 
 ## HTTPS
@@ -79,5 +80,3 @@ The gateway itself speaks plain HTTP. HTTPS is in front of the web app, see [Dep
 ## Test
 
 `mvn -f services/gateway/pom.xml test` runs the tests that need nothing else. Add `-Dredis.integration=true` with a Redis on `localhost:6379` for the rest.
-
-Set `BOOKING_URL` to the Booking edge address reachable from the gateway. The edge routes provider booking requests to Booking and its standby. Draft and internal Booking endpoints stay outside the public gateway routes.

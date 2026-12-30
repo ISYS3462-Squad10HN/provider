@@ -52,8 +52,8 @@ x-booking: &booking
   build: ../services/booking
   image: roomscanner-provider/booking
   networks: [app, booking-data]
-  environment:
-    JAVA_TOOL_OPTIONS: *java-heap
+  environment: &booking-env
+    <<: [*java-env, *register]
     BOOKING_ACCOUNT_URL: http://account:8081
     BOOKING_PROPERTY_URL: http://property:8082
     BOOKING_INTERNAL_KEY: ${BOOKING_INTERNAL_KEY:?missing in .env, see "Add a service" in README.md}
@@ -121,7 +121,6 @@ services:
       ACCOUNT_JWE_KEY: ${ACCOUNT_JWE_KEY:?run "node setup.mjs" first}
       ACCOUNT_REDIS_HOST: redis
       ACCOUNT_REDIS_PASSWORD: ${ACCOUNT_REDIS_PASSWORD:?run "node setup.mjs" first}
-      BOOKING_URL: http://booking-edge:8083
       # Every private address. Safe because only web can reach the gateway, and caddy starts the list of addresses
       # itself instead of keeping what the browser sent.
       GATEWAY_TRUSTED_PROXIES: '10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*'
@@ -230,7 +229,8 @@ services:
       discovery:
         condition: service_healthy
 
-  # Sends every request to booking, and to the standby when booking doesn't answer.
+  # For property's own calls: they go to booking, and to the standby when booking doesn't answer. The gateway finds
+  # both in the registry.
   booking-edge:
     image: nginx:1.27-alpine
     restart: unless-stopped
@@ -251,15 +251,23 @@ services:
 
   booking:
     <<: *booking
+    environment:
+      <<: *booking-env
+      EUREKA_INSTANCE_HOSTNAME: booking
     depends_on:
       booking-db:
         condition: service_healthy
       kafka-topics:
         condition: service_completed_successfully
+      discovery:
+        condition: service_healthy
 
   # Starts second, because both create the tables.
   booking-standby:
     <<: *booking
+    environment:
+      <<: *booking-env
+      EUREKA_INSTANCE_HOSTNAME: booking-standby
     depends_on:
       booking:
         condition: service_healthy

@@ -85,15 +85,15 @@ They are in `.env`, with a comment for each in [`.env.example`](.env.example). `
 browser ──HTTPS──▶ caddy ──▶ web (two) ──▶ gateway ──▶ account ──▶ directory, shard-0, shard-1
                                               │    └──▶ property ─▶ directory, Japan, South Korea
                                               │    │            └──▶ kafka
-                                              │    └──▶ booking-edge ──▶ booking, or its standby ──▶ booking-db, kafka
+                                              │    └──▶ booking (two) ──▶ booking-db, kafka
                                               └──▶ redis (shared with account), discovery
 ```
 
 - **Only caddy is open to the browser.** The databases have no port on the computer, and only their own service can reach them.
 - **Two web containers:** caddy skips one that has stopped.
-- **Two booking containers** (PP-BOOK-U01): `booking-edge` sends requests to `booking`, and to `booking-standby` when it doesn't answer. Both use the same database and read Kafka in one group, so the one left takes over the messages of the Customer Portal too.
+- **Two booking containers** (PP-BOOK-U01): the gateway finds `booking` and `booking-standby` in the registry and shares the requests between them. When one stops, the other gets them all. Property's own calls to booking go through `booking-edge`, which does the same without the registry. Both copies use the same database and read Kafka in one group, so the one left takes over the messages of the Customer Portal too.
 - **Property and booking** also call each other: property asks before it archives a room, booking takes and releases rooms. Both go by `BOOKING_INTERNAL_KEY`.
-- **Services register under their name** (`account`, `property`), not their address, because each is in two Docker networks.
+- **Services register under their name** (`account`, `property`, `booking`, `booking-standby`), not their address, because each is in two Docker networks.
 - **Kafka has no login here**, since it can only be reached inside this setup. The shared broker needs one (#99).
 - **All clients can look like one address** in Docker Desktop, so they share the gateway's limit of 20 sign-ins a minute.
 

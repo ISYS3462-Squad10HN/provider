@@ -4,7 +4,7 @@ Booking owns local reservation workflow state and payment decisions. Property ow
 
 ## Run with Customer Portal
 
-Start Property and Booking with the same private `BOOKING_INTERNAL_KEY`. Point `BOOKING_PROPERTY_URL` at Property and `BOOKING_URL` at the Booking edge. The edge forwards browser and internal Booking traffic to the primary, with the standby as backup. Both instances use the same database and Kafka consumer group. Keep the internal routes reachable only on the trusted service network.
+Start Property and Booking with the same private `BOOKING_INTERNAL_KEY`. Point `BOOKING_PROPERTY_URL` at Property, and Property's `BOOKING_URL` at the Booking edge. The edge forwards Property's calls to the primary, with the standby as backup. The [gateway](../gateway/README.md) finds both instances in the [registry](../discovery/README.md) and shares the browser's requests between them: set `EUREKA_ENABLED=true` and `EUREKA_PASSWORD` on each. With the Compose file in this folder only the edge can be reached from outside, so also set `EUREKA_INSTANCE_IP_ADDRESS` to the address of that computer. Both instances use the same database and Kafka consumer group. Keep the internal routes reachable only on the trusted service network.
 
 Set `BOOKING_KAFKA_ENABLED=true` only with the configured Customer Portal broker and allowed squad ID. Use the partner's TLS/SCRAM configuration and topic ACLs. Broker provisioning requires the following topics and the `.dlq` companion for each request and settlement input:
 
