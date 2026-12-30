@@ -24,6 +24,7 @@
  * '1') marks results as partial; sessionStorage.setItem('mock-down', '/search') makes the search unavailable;
  * sessionStorage.setItem('mock-ratings-down', '1') leaves only the ratings and comments out.
  */
+import type { RegistrationRequest } from '@/modules/auth/services/registrationService'
 import type { Booking, BookingTab } from '@/modules/bookings/services/bookingService'
 import type {
   ArchivedRoom,
@@ -44,7 +45,7 @@ import type {
   PartnerNetwork,
   PartnerPayment,
 } from '@/modules/subscription/services/subscriptionService'
-import { API_BASE } from '@/shared/config/urls'
+import { API_BASE, urls } from '@/shared/config/urls'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
 import room3 from './photos/room-3.jpg'
@@ -148,6 +149,8 @@ function profileRoutes(method: string, path: string, body: unknown): Reply | nul
   }
   return null
 }
+
+const activationValidityMs = 24 * 60 * 60_000
 
 // A few of the catalogue service's cities, with its codes; it lists them by name.
 const cities: Record<CountryCode, City[]> = {
@@ -1598,6 +1601,38 @@ class Reply {
   }
 }
 
+function createRegistrationRoutes() {
+  const knownEmails = new Set([DEMO_EMAIL])
+  const pendingActivations = new Map<string, number>()
+
+  return (method: string, path: string, body: unknown) => {
+    if (method === 'POST' && path === urls.auth.register) {
+      const email = (body as RegistrationRequest).email.trim().toLowerCase()
+      if (knownEmails.has(email)) {
+        return new Reply(409, {
+          errors: [{ field: 'email', message: 'An account already uses this email.' }],
+        })
+      }
+      const previewToken = crypto.randomUUID()
+      knownEmails.add(email)
+      pendingActivations.set(previewToken, Date.now() + activationValidityMs)
+      return new Reply(200, { status: 'ACTIVATION_REQUIRED', previewToken })
+    }
+    if (method === 'POST' && path === urls.auth.resendActivation) {
+      return new Reply(200, { status: 'ACTIVATION_EMAIL_SENT' })
+    }
+    if (method === 'POST' && path === urls.auth.activation) {
+      const { activationToken: token } = body as { activationToken: string }
+      if (token === 'expired-sample') return new Reply(410, { message: 'Activation link expired' })
+      const validUntil = pendingActivations.get(token)
+      if (validUntil === undefined) return new Reply(404, { message: 'Invalid activation link' })
+      pendingActivations.delete(token)
+      if (Date.now() >= validUntil) return new Reply(410, { message: 'Activation link expired' })
+      return new Reply(204)
+    }
+  }
+}
+
 const inTab = (b: Booking, tab: BookingTab) =>
   tab === 'ARCHIVED' ? b.archived : !b.archived && b.status === tab
 
@@ -1629,7 +1664,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
     sessionStorage.removeItem(SESSION_KEY)
     return new Reply(204)
   }
-  if (method === 'GET' && path === '/auth/countries') return new Reply(200, countryList)
+  if (method === 'GET' && path === urls.auth.countries) return new Reply(200, countryList)
   if (method === 'POST' && path === '/auth/sso/exchange') return ssoExchange(body)
   if (method === 'POST' && path === '/auth/sso/register') return ssoRegister(body)
   if (!signedIn) return new Reply(401)
@@ -1742,6 +1777,7 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
 /** Answers API calls in the browser instead of sending them to the gateway. */
 export function installMockApi() {
   const realFetch = window.fetch.bind(window)
+  const registrationReply = createRegistrationRoutes()
 
   window.fetch = async (input, init) => {
     const url = new URL(
@@ -1765,7 +1801,7 @@ export function installMockApi() {
     const reply =
       down && path.startsWith(down)
         ? new Reply(503, { detail: 'Service temporarily unavailable' })
-        : route(method, path, url.searchParams, body)
+        : (registrationReply(method, path, body) ?? route(method, path, url.searchParams, body))
     return reply.body === undefined || reply.status === 204
       ? new Response(null, { status: reply.status })
       : new Response(JSON.stringify(reply.body), {

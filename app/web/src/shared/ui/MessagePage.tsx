@@ -8,6 +8,7 @@ interface MessagePageProps {
   title: string
   children?: ReactNode
   action?: ReactNode
+  focusTitle?: boolean
 }
 
 /** A full-page message outside the signed-in layout: page not found, signed out, a sign-in link that no longer works. */
