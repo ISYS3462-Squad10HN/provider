@@ -1,6 +1,7 @@
-import { useMutation } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { Alert, Button, Card, PageHeader } from '@/shared/ui'
+import { Button, Card, LoadError, PageHeader } from '@/shared/ui'
 import { PartnerComments } from '@/modules/catalogue'
 import {
   catalogueService,
@@ -9,7 +10,11 @@ import {
 import styles from './RatingsScreen.module.css'
 
 const categoryNames = { SERVICE: 'Service', FRIENDLINESS: 'Friendliness', ROOM: 'Room' }
-const starGroupNames = { '1_2_STARS': '1–2 stars', '3_STARS': '3 stars', '4_5_STARS': '4–5 stars' }
+const starGroups = [
+  ['1_2_STARS', '1–2 stars'],
+  ['3_STARS', '3 stars'],
+  ['4_5_STARS', '4–5 stars'],
+] as const
 
 function RatingCounts({ average, count }: { average?: number | null; count?: number | null }) {
   return (
@@ -25,7 +30,7 @@ function RatingCounts({ average, count }: { average?: number | null; count?: num
 }
 
 function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
-  if (statistics.overallRatingCount === 0) return <Card>No ratings yet.</Card>
+  if (statistics.overallRatingCount === 0) return <Card>No ratings yet</Card>
 
   return (
     <div className={styles.grid}>
@@ -37,19 +42,26 @@ function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
         <Card key={category}>
           <h2>{categoryNames[category]}</h2>
           <RatingCounts average={averageScore} count={ratingCount} />
-          {presetOptions?.length ? (
-            <ul className={styles.presets}>
-              {presetOptions.map((option) => (
-                <li key={`${option.starGroup}:${option.optionCode ?? option.label}`}>
-                  <strong>{option.label}</strong>
-                  <span>
-                    {starGroupNames[option.starGroup]} · {option.selectionCount} selected ·{' '}
-                    {option.percentage}%
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          {starGroups.map(([group, label]) => {
+            const options = presetOptions?.filter((option) => option.starGroup === group)
+            if (!options?.length) return null
+            return (
+              <section key={group} className={styles.group}>
+                <h3>{label}</h3>
+                <ul className={styles.presets}>
+                  {options.map((option) => (
+                    <li key={option.optionCode ?? option.label}>
+                      <strong>{option.label}</strong>
+                      <span>
+                        {option.percentage}% of guests who gave {label} ({option.selectionCount}{' '}
+                        selected)
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          })}
         </Card>
       ))}
     </div>
@@ -57,8 +69,11 @@ function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
 }
 
 function RatingsRequest({ providerId }: { providerId: string }) {
-  const request = useMutation({
-    mutationFn: async () => {
+  const [retrying, setRetrying] = useState(false)
+  const request = useQuery({
+    queryKey: ['ratings', 'own-statistics', providerId],
+    enabled: false,
+    queryFn: async () => {
       const rows = await catalogueService.ratingStatistics([providerId], providerId)
       const statistics = rows.find((entry) => entry.providerId === providerId)
       if (!statistics) throw new Error('Ratings unavailable')
@@ -66,39 +81,50 @@ function RatingsRequest({ providerId }: { providerId: string }) {
     },
     retry: false,
   })
+  const failed = request.isError || retrying
+  const statistics = request.data
+  const retry = async () => {
+    setRetrying(true)
+    try {
+      await request.refetch({ cancelRefetch: false })
+    } finally {
+      setRetrying(false)
+    }
+  }
+
   return (
     <>
       <PageHeader
         title="Ratings"
         actions={
-          <Button variant="primary" busy={request.isPending} onClick={() => request.mutate()}>
-            {request.isSuccess ? 'Refresh ratings' : 'Request ratings'}
-          </Button>
+          failed ? undefined : (
+            <Button
+              variant="primary"
+              busy={request.isFetching}
+              onClick={() => void request.refetch({ cancelRefetch: false })}
+            >
+              {statistics ? 'Refresh ratings' : 'Request ratings'}
+            </Button>
+          )
         }
       />
       <div className={styles.content}>
-        {request.isIdle ? <Card>Request ratings to see your statistics.</Card> : null}
-        {request.isPending ? <p role="status">Requesting ratings…</p> : null}
-        {request.isError ? (
-          <Alert
-            tone="error"
-            action={
-              <Button variant="secondary" onClick={() => request.mutate()}>
-                Try again
-              </Button>
-            }
-          >
+        {failed ? (
+          <LoadError query={{ isFetching: retrying || request.isFetching, refetch: retry }}>
             Ratings are temporarily unavailable.
-          </Alert>
-        ) : null}
-        {request.isSuccess && (
+          </LoadError>
+        ) : statistics ? (
           <>
-            <Statistics statistics={request.data} />
+            <Statistics statistics={statistics} />
             <Card>
               <h2>Comments</h2>
               <PartnerComments providerId={providerId} />
             </Card>
           </>
+        ) : request.isFetching ? (
+          <p role="status">Requesting ratings…</p>
+        ) : (
+          <Card>Request ratings to see your statistics</Card>
         )}
       </div>
     </>
