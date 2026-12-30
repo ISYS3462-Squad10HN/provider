@@ -103,6 +103,20 @@ For ratings and reviews, PP sends an on-demand `{"providerIds":["provider-1"]}` 
 
 PP waits for its reply listener to have a partition for the reply topic before sending. A read allows up to four attempts, with two seconds per attempt and backoff of 100, 200, and 400 ms plus up to 50 ms of jitter. Retries keep the same request body, correlation ID, idempotency key and timestamp. Exhaustion returns HTTP `503`. Review cursors rejected by CP return `400`, and forbidden review scopes return `403`. PP requests fresh data on each read and keeps no local ratings or review cache.
 
+## Regional events
+
+CP provisions `rs.cp.pp.event-suggestion.request` and `rs.pp.cp.event-suggestion.reply`. Set `PROPERTY_KAFKA_EVENTS_ENABLED=true` when the PP service has permission to consume and publish on those topics and to write its event dead-letter topic (`PROPERTY_EVENTS_DLQ`). The request and reply use the favorite ID as the Kafka key. PP echoes the correlation ID. A replay with the same correlation must keep the original payload. A new correlation can request a fresh ranking for the same favorite.
+
+Example request:
+
+```json
+{"favoriteId":"favorite-1","eventId":"event-1","eventName":"Spring Festival","eventCity":"Seoul","eventCountry":"KR","eventCityCode":"KR-SEL","eventStartDate":"2027-04-12","eventEndDate":"2027-04-18"}
+```
+
+PP checks the single event-market shard for rooms available every night. Checkout is excluded and a one-day event uses one night. It requests current ratings from CP, excludes unrated providers, and returns at most two ranked providers. Rating ties break by provider ID. The reply includes the event and favorite IDs, location, publication time, and public provider data. It uses the cheapest eligible room for the displayed nightly price and branch name. If the catalogue or rating source fails, PP lets Kafka retry the request and uses the dead-letter topic if processing still fails. A failed lookup produces no empty success reply.
+
+CP schedules the exchange for immediate delivery for ongoing events and favorites made within two months of the start. CP schedules earlier favorites for two months before the start and checks the favorite and active Premium eligibility again before delivery. PP ranks on request and sends no customer information.
+
 ## Verification
 
 Unit tests cover filtering, paging, location failures and provider lookup. To run the PostgreSQL integration tests locally from this directory with Java 25 and Docker Compose, run

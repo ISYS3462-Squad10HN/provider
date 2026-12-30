@@ -20,20 +20,36 @@ import squad10.group20.providerproperty.service.PropertyService;
 
 @Component
 public class PropertyKafkaController {
+    static final String EVENT_REQUEST = "rs.cp.pp.event-suggestion.request";
+    static final String EVENT_REPLY = "rs.pp.cp.event-suggestion.reply";
     private final PropertyService service;
+    private final EventSuggestions events;
     private final ObjectMapper json;
     private final KafkaTemplate<String, String> kafka;
     private final String searchReply;
     private final String roomsReply;
 
-    public PropertyKafkaController(PropertyService service, ObjectMapper json, KafkaTemplate<String, String> kafka,
+    public PropertyKafkaController(PropertyService service, EventSuggestions events,
+            ObjectMapper json, KafkaTemplate<String, String> kafka,
             @Value("${property.kafka.search-reply}") String searchReply,
             @Value("${property.kafka.rooms-reply}") String roomsReply) {
         this.service = service;
+        this.events = events;
         this.json = json;
         this.kafka = kafka;
         this.searchReply = searchReply;
         this.roomsReply = roomsReply;
+    }
+
+    @KafkaListener(topics = EVENT_REQUEST, autoStartup = "${PROPERTY_KAFKA_EVENTS_ENABLED:false}")
+    public void eventSuggestions(ConsumerRecord<String, String> record) throws Exception {
+        RequestHeaders headers = headers(record, EVENT_REPLY);
+        var event = json.readValue(record.value(), EventSuggestions.Request.class);
+        EventSuggestions.validate(event, record.key());
+        if (!service.bindRequest("events", headers.correlationId(), record.value())) {
+            throw new IllegalArgumentException("Event correlation was reused with a different request.");
+        }
+        send(record, headers, events.rank(event));
     }
 
     @KafkaListener(topics = "${property.kafka.search-request}")

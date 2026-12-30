@@ -34,8 +34,37 @@ class PropertyKafkaControllerTest {
     private final PropertyService service = mock(PropertyService.class);
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
-    private final PropertyKafkaController controller = new PropertyKafkaController(service, json, kafka,
+    private final EventSuggestions events = mock(EventSuggestions.class);
+    private final PropertyKafkaController controller = new PropertyKafkaController(service, events, json, kafka,
             "rs.pp.cp.room-search.reply", REPLY);
+
+    @Test
+    void eventReplyUsesTheCpTopicFavoriteKeyAndOriginalCorrelation() throws Exception {
+        String payload = """
+                {"favoriteId":"provider-1","eventId":"event-1","eventName":"Festival","eventCity":"Seoul",
+                 "eventCountry":"KR","eventCityCode":"KR-SEL","eventStartDate":"2027-01-10","eventEndDate":"2027-01-12"}
+                """;
+        var request = request(PropertyKafkaController.EVENT_REQUEST, PropertyKafkaController.EVENT_REPLY, payload);
+        when(service.bindRequest("events", CORRELATION, payload)).thenReturn(true);
+        when(events.rank(any())).thenReturn(new EventSuggestions.Reply("provider-1", "event-1", "Seoul",
+                "KR", "KR-SEL", "NO_AVAILABLE_PROVIDERS", java.time.Instant.now(), List.of()));
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null),
+                CompletableFuture.failedFuture(new IllegalStateException("broker down")));
+        controller.eventSuggestions(request);
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> controller.eventSuggestions(request));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<ProducerRecord<String, String>> reply = ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(kafka, times(2)).send(reply.capture());
+        var record = reply.getAllValues().getFirst();
+        assertEquals(PropertyKafkaController.EVENT_REPLY, record.topic());
+        assertEquals("provider-1", record.key());
+        assertEquals(CORRELATION, new String(record.headers().lastHeader("correlationId").value(), StandardCharsets.UTF_8));
+        assertEquals("KR-SEL", json.readTree(record.value()).path("eventCityCode").stringValue(null));
+        assertThrows(IllegalArgumentException.class, () -> controller.eventSuggestions(
+                request(PropertyKafkaController.EVENT_REQUEST, PropertyKafkaController.EVENT_REPLY,
+                        payload.replace("provider-1", "another-favorite"))));
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"ERR_INVALID_REQUEST", "ERR_IDEMPOTENCY_CONFLICT", "ERR_SOURCE_UNAVAILABLE", "SUCCESS"})
