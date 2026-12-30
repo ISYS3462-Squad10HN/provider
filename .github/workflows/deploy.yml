@@ -49,10 +49,22 @@ jobs:
       - name: Start
         run: docker compose up -d --wait --wait-timeout 300
 
-      - name: Add the sample data
+      # The first run stops while its orders are still waiting in Kafka: booking can't save any as long as this table
+      # is locked. The second run must finish those orders and not add every guest again.
+      - name: Add the sample data, interrupted while the bookings are on their way
         run: |
           docker compose run --rm seed
-          node seed-bookings.mjs
+          sql() { docker compose exec -T booking-db psql -U booking -d booking -v ON_ERROR_STOP=1 -Atc "$1"; }
+          sql 'BEGIN; LOCK TABLE booking_room; SELECT pg_sleep(600)' &
+          if node seed-bookings.mjs; then echo 'The first run should not get an answer'; exit 1; fi
+          test "$(sql 'SELECT count(*) FROM booking_workflow')" = 0
+          node seed-bookings.mjs > seed.log 2>&1 &
+          second=$!
+          timeout 120 bash -c "until grep -q 'were sent before' seed.log; do sleep 1; done" || { cat seed.log; exit 1; }
+          sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(600)' AND pid <> pg_backend_pid()"
+          wait $second || { cat seed.log; exit 1; }
+          cat seed.log
+          test "$(sql "SELECT count(*) > 0 AND count(*) = count(DISTINCT snapshot->>'guestName') FROM booking_workflow")" = t
 
       - name: Adding it again changes nothing
         run: |

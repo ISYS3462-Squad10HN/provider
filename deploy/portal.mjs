@@ -147,10 +147,16 @@ export function ask(name, requests, keyOf = () => randomUUID()) {
     body,
   }))
   publish(`rs.cp.pp.${name}.request`, messages)
-  const answers = readTopic(replyTo)
-  return messages.map(({ headers, body }) => {
-    const answer = answers.find((a) => a.headers.includes(`correlationId:${headers.correlationId}`))
-    if (!answer) throw new Error(`No ${name} answer for ${JSON.stringify(body)}`)
-    return answer.body
-  })
+  let missing
+  for (let tries = 0; tries < 5; tries++) {
+    const sent = readTopic(replyTo)
+    const answers = messages.map(({ headers }) =>
+      sent.find((a) => a.headers.includes(`correlationId:${headers.correlationId}`)),
+    )
+    if (answers.every(Boolean)) return answers.map((answer) => answer.body)
+    missing = messages[answers.indexOf(undefined)].body
+  }
+  throw new Error(
+    `No ${name} answer yet, try again in a minute. Waiting for ${JSON.stringify(missing)}`,
+  )
 }

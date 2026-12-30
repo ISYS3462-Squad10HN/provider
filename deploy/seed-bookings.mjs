@@ -67,6 +67,36 @@ const byOrder = (body) => body.orderId
 /** Every sample guest is a new customer, found again from the order. */
 const customerOf = (orderId) => `sample-${orderId}`
 
+/** Sends the orders and gives back the guests that have a booking now, with why the others don't. */
+function create(orders) {
+  const [booked, refused] = [new Set(), new Map()]
+  ask('booking-create', orders, byOrder).forEach(({ bookingId, error }, i) => {
+    const guest = orders[i].customerFullName
+    if (!bookingId) return refused.set(guest, `${error?.errorCode} ${error?.message}`)
+    booked.add(guest)
+    did(`booking of ${guest}`)
+  })
+  return { booked, refused }
+}
+
+/**
+ * Finishes the orders that an interrupted run already sent. Booking may not have read them yet, so the guest looks
+ * missing, and a new order would become a second booking. Kafka still has the first one: sent again exactly as it
+ * was, it gets the same booking, however often booking reads it. Gives back the samples that still need an order: a
+ * refused one may be replaced.
+ */
+function finishEarlier(samples) {
+  const guests = samples.map((sample) => sample.guest)
+  const earlier = new Map()
+  for (const { body } of readTopic('rs.cp.pp.booking-create.request'))
+    if (body.customerId === customerOf(body.orderId) && guests.includes(body.customerFullName))
+      earlier.set(body.orderId, body)
+  if (!earlier.size) return samples
+  console.log(`  ${earlier.size} bookings were sent before, sending the same ones again`)
+  const { booked } = create([...earlier.values()])
+  return samples.filter((sample) => !booked.has(sample.guest))
+}
+
 /** Asks for a price, "pays" it and creates the booking. */
 async function add(samples) {
   const stays = []
@@ -122,11 +152,8 @@ async function add(samples) {
       },
     }
   })
-  ask('booking-create', orders, byOrder).forEach(({ bookingId, error }, i) => {
-    if (!bookingId)
-      throw new Error(`No booking for ${stays[i].guest}: ${error?.errorCode} ${error?.message}`)
-    did(`booking of ${stays[i].guest}`)
-  })
+  const [refused] = create(orders).refused
+  if (refused) throw new Error(`No booking for ${refused.join(': ')}`)
 }
 
 /** Approves or cancels, by whoever does that in the sample. */
@@ -223,7 +250,8 @@ async function settle(samples) {
 await waitForServices()
 let samples = await look()
 
-const missing = samples.filter((sample) => !sample.booking)
+let missing = samples.filter((sample) => !sample.booking)
+if (missing.length) missing = finishEarlier(missing)
 if (missing.length) await add(missing)
 samples = await look()
 
