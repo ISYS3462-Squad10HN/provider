@@ -23,6 +23,7 @@ import {
 import { useBranch } from '../hooks/useBranches'
 import { useRoomForm, useRoomOptions, useSaveRoom, type RoomDraft } from '../hooks/useRoom'
 import type { Branch, Room, RoomType } from '../services/catalogueService'
+import { ROOM_PHOTO_LIMIT } from '../services/roomMediaService'
 import { amenities, bedTypes } from './options'
 import styles from './RoomForm.module.css'
 import {
@@ -179,6 +180,7 @@ function RoomFields({
   // Without a subscription no room is shared. While that isn't known yet, the room keeps what it has, so saving
   // another change never takes it off the partner sites.
   const onPartnerSites = shared && partnerNetworkActive !== false
+  const originalPhotos = useRef(room.photos)
   const [photos, setPhotos] = useState<PickedImage[]>(() =>
     room.photos.map((p) => ({
       id: p.id,
@@ -263,7 +265,7 @@ function RoomFields({
       return
     }
     try {
-      const saved = await save(draft, photos)
+      const saved = await save(draft, photos, originalPhotos.current)
       if (isNew) {
         movingOn.current = true
         navigate(`${branchPath}/rooms/${encodeURIComponent(saved.id)}/edit`, {
@@ -278,6 +280,7 @@ function RoomFields({
         previewUrl: p.url,
         description: p.description,
       }))
+      originalPhotos.current = saved.photos
       setPhotos(savedPhotos)
       setShared(draft.onPartnerSites)
       setSavedSnapshot(JSON.stringify([draft, photoState(savedPhotos)]))
@@ -381,6 +384,7 @@ function RoomFields({
           <h2 id="room-photos">Photos</h2>
           <ImageUploader
             label="Room photos"
+            maxFiles={ROOM_PHOTO_LIMIT}
             initial={room.photos}
             onChange={setPhotos}
             key={savedAt ?? 'initial'}

@@ -36,6 +36,10 @@ import type {
   SearchResult,
   Stay,
 } from '@/modules/catalogue/services/catalogueService'
+import {
+  ROOM_PHOTO_LIMIT,
+  ROOM_PHOTO_UPLOAD_CHANGED,
+} from '@/modules/catalogue/services/roomMediaService'
 import type { Policy } from '@/modules/discounts/services/discountService'
 import { callingCodes } from '@/modules/auth'
 import type { Profile, ProfileUpdate } from '@/modules/profile/services/profileService'
@@ -691,6 +695,78 @@ const branchView = (record: BranchRecord) => ({
   currency: record.currency,
 })
 
+type SampleRoomPhoto = Room['photos'][number] & { uploadId?: string }
+
+const roomPhotoView = (photo: SampleRoomPhoto) => ({
+  imageId: photo.id,
+  url: photo.url,
+  caption: photo.description || null,
+  uploadId: photo.uploadId,
+})
+
+const photoAttempts = new Map<string, { imageId: string; replacesImageId: string | null }>()
+
+function roomPhotoRoutes(method: string, room: Room, imageId: string | undefined, body: unknown) {
+  const current = new Map(room.photos.map((photo) => [photo.id, photo]))
+  if (method === 'DELETE' && imageId) {
+    if (!current.has(imageId)) return catalogueMissing()
+    room.photos = room.photos.filter((photo) => photo.id !== imageId)
+    return new Reply(204)
+  }
+  if (method === 'PUT' && !imageId) {
+    const order = body as { imageId: string; caption: string | null }[]
+    if (
+      order.length !== current.size ||
+      new Set(order.map((entry) => entry.imageId)).size !== current.size ||
+      order.some((entry) => !current.has(entry.imageId))
+    )
+      return new Reply(409, { message: 'Provide every current image once.' })
+    room.photos = order.map(({ imageId, caption }) => ({
+      ...current.get(imageId)!,
+      description: caption ?? '',
+    }))
+    return new Reply(200, room.photos.map(roomPhotoView))
+  }
+  if (method !== 'POST' || imageId || !(body instanceof FormData)) return catalogueMissing()
+  const file = body.get('file')
+  if (!(file instanceof File) || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
+    return new Reply(400, { message: 'Choose a PNG, JPEG or WebP photo.' })
+  if (file.size > 5 * 1024 * 1024) return new Reply(413, { message: 'The photo is too large.' })
+
+  const uploadId = String(body.get('uploadId') ?? '')
+  const replacesImageId = body.get('replacesImageId')?.toString() ?? null
+  const key = `${room.id}/${uploadId}`
+  const changed = (message: string) => new Reply(409, { message, code: ROOM_PHOTO_UPLOAD_CHANGED })
+  const previous = uploadId ? photoAttempts.get(key) : undefined
+  if (previous) {
+    const saved = current.get(previous.imageId)
+    if (!saved) return changed('This upload already completed, but the photo was removed.')
+    if (previous.replacesImageId !== replacesImageId)
+      return new Reply(409, { message: 'This upload ID already belongs to a different photo.' })
+    return new Reply(201, roomPhotoView(saved))
+  }
+
+  const replaceIndex = room.photos.findIndex((photo) => photo.id === replacesImageId)
+  if (replacesImageId && !uploadId)
+    return new Reply(400, { message: 'A replacement needs an upload ID.' })
+  if (replacesImageId && replaceIndex < 0)
+    return changed('The photo to replace is no longer in this room.')
+  if (!replacesImageId && room.photos.length >= ROOM_PHOTO_LIMIT)
+    return changed('A room can have at most 10 photos.')
+
+  const saved: SampleRoomPhoto = {
+    id: crypto.randomUUID(),
+    url: URL.createObjectURL(file),
+    name: file.name,
+    description: String(body.get('caption') ?? ''),
+    uploadId: uploadId || undefined,
+  }
+  if (replaceIndex < 0) room.photos.push(saved)
+  else room.photos.splice(replaceIndex, 1, saved)
+  if (uploadId) photoAttempts.set(key, { imageId: saved.id, replacesImageId })
+  return new Reply(201, roomPhotoView(saved))
+}
+
 const roomView = (room: Room) => ({
   roomId: room.id,
   branchId: room.branchId,
@@ -704,11 +780,7 @@ const roomView = (room: Room) => ({
   currency: room.currency,
   amenities: [...room.amenities].sort(),
   policyId: room.discountPackageId,
-  images: room.photos.map((p) => ({
-    imageId: p.id,
-    url: p.url,
-    caption: p.description || null,
-  })),
+  images: room.photos.map(roomPhotoView),
 })
 
 interface CatalogueRoomInput {
@@ -914,10 +986,11 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
         })),
     )
 
-  if (what === 'rooms' && id && !inside) {
+  if (what === 'rooms' && id && (!inside || inside === 'images')) {
     const index = rooms.findIndex((r) => r.id === id && countryOfRoom(r.branchId) === country)
     if (index < 0) return catalogueMissing()
     const room = rooms[index]
+    if (inside === 'images') return roomPhotoRoutes(method, room, rest[3], body)
     if (method === 'GET') return new Reply(200, roomView(room))
     if (method === 'PUT') {
       const input = body as CatalogueRoomInput
@@ -1695,32 +1768,6 @@ function route(method: string, path: string, params: URLSearchParams, body: unkn
       return new Reply(200, booking)
     }
     return new Reply(409, { message: 'This booking was changed by someone else.' })
-  }
-
-  // Room photos: the app's own guess until #131 uses the catalogue service's.
-  const photosOf = path.match(/^\/branches\/([^/]+)\/rooms\/([^/]+)\/photos$/)
-  if (photosOf) {
-    const room = rooms.find((r) => r.id === decodeURIComponent(photosOf[2]))
-    if (!room) return new Reply(404, { message: 'Room not found' })
-    if (method === 'POST') {
-      const files = (body as FormData).getAll('photos') as File[]
-      const added = files.map((file, i) => ({
-        id: `ph-new-${Date.now()}-${i}`,
-        url: URL.createObjectURL(file),
-        name: file.name,
-        description: '',
-      }))
-      room.photos.push(...added)
-      return new Reply(200, added)
-    }
-    if (method === 'PUT') {
-      const { photos: order } = body as { photos: { id: string; description: string }[] }
-      room.photos = order.flatMap(({ id, description }) => {
-        const found = room.photos.find((p) => p.id === id)
-        return found ? [{ ...found, description }] : []
-      })
-      return new Reply(200, room.photos)
-    }
   }
 
   if (path.startsWith('/search/')) {

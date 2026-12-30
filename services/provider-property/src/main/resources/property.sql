@@ -143,3 +143,12 @@ FROM property_room r JOIN property_branch b ON b.branch_id=r.branch_id
 WHERE h.room_id=r.room_id AND h.city_code IS NULL;
 
 ALTER TABLE property_room_archive ALTER COLUMN archived_at SET DEFAULT clock_timestamp();
+
+-- Keep receipts even after a photo is removed so a delayed retry cannot recreate it.
+CREATE TABLE IF NOT EXISTS room_image_upload (
+    room_id varchar(64) NOT NULL REFERENCES property_room_identity(room_id),
+    upload_id uuid NOT NULL,
+    image_id text NOT NULL UNIQUE,
+    replaces_image_id text,
+    PRIMARY KEY (room_id, upload_id)
+);

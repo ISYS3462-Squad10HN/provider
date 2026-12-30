@@ -28,8 +28,8 @@ const NETWORK = 'GET /subscriptions/partner-network'
 const ROOM = 'GET /catalogue/JP/rooms/rm-1'
 const SAVE = 'PUT /catalogue/JP/rooms/rm-1'
 const ADD = 'POST /catalogue/JP/branches/br-1/rooms'
-const UPLOAD = 'POST /branches/br-1/rooms/rm-1/photos'
-const PHOTOS = 'PUT /branches/br-1/rooms/rm-1/photos'
+const UPLOAD = 'POST /catalogue/JP/rooms/rm-1/images'
+const PHOTOS = 'PUT /catalogue/JP/rooms/rm-1/images'
 
 function open(path = '/branches/br-1/rooms/rm-1/edit', answers: Record<string, unknown> = {}) {
   const server = stubServer({
@@ -38,8 +38,7 @@ function open(path = '/branches/br-1/rooms/rm-1/edit', answers: Record<string, u
     [NETWORK]: { active: true },
     [ROOM]: room,
     [SAVE]: ({ body }: { body: object }) => ({ ...room, ...body }),
-    [PHOTOS]: ({ body }: { body: { photos: object[] } }) =>
-      body.photos.map((p, i) => ({ ...p, url: `/${i}.jpg`, name: `${i}.jpg` })),
+    [PHOTOS]: ({ body }: { body: object[] }) => body.map((p, i) => ({ ...p, url: `/${i}.jpg` })),
     ...answers,
   })
   const { router } = renderScreen(
@@ -76,6 +75,11 @@ afterEach(() => {
 describe('W-05 typing is kept when the page data can’t be refreshed', () => {
   it.each([
     ['a room', '/branches/br-1/rooms/rm-1/edit', ROOM],
+    [
+      'an existing room after its branch request fails',
+      '/branches/br-1/rooms/rm-1/edit',
+      'GET /catalogue/JP/branches',
+    ],
     ['a new room', '/branches/br-1/rooms/new', 'GET /catalogue/JP/branches'],
   ])('keeps what was typed in %s', async (_, path, call) => {
     const { server } = open(path)
@@ -141,12 +145,10 @@ describe('W-05 save', () => {
       policyId: 'pk-1',
     })
     expect(await screen.findByText('Saved just now')).toBeTruthy()
-    expect(server.calls(PHOTOS)[0].body).toEqual({
-      photos: [
-        { id: 'ph-2', description: 'Garden view' },
-        { id: 'ph-1', description: 'Bed' },
-      ],
-    })
+    expect(server.calls(PHOTOS)[0].body).toEqual([
+      { imageId: 'ph-2', caption: 'Garden view' },
+      { imageId: 'ph-1', caption: 'Bed' },
+    ])
     expect(server.calls(UPLOAD)).toHaveLength(0)
   })
 
@@ -167,7 +169,7 @@ describe('W-05 save', () => {
       amenities: ['FREE_WIFI'],
       policyId: 'pk-1',
     })
-    expect(server.sent.some((s) => s.call.endsWith('/photos'))).toBe(false)
+    expect(server.sent.some((s) => s.call.endsWith('/images'))).toBe(false)
   })
 
   it('says the other changes are saved when only the photos failed', async () => {
@@ -177,6 +179,21 @@ describe('W-05 save', () => {
     press('Move photo 2 earlier')
     await renameAndSave()
     expect(await screen.findByText(/^Your other changes are saved, but the photos/)).toBeTruthy()
+  })
+
+  it('keeps the photo edits and offers recovery when a concurrent edit prevents saving', async () => {
+    const { server } = open()
+    server.answer(PHOTOS, new Failure(409, { message: 'Provide every current image once.' }))
+    await screen.findByLabelText(/Room name/)
+    press('Move photo 2 earlier')
+    type(/Description of photo 1/, 'Garden view')
+    await renameAndSave()
+
+    expect(await screen.findByText(/The photos changed while you were saving/)).toBeTruthy()
+    expect((screen.getByLabelText(/Description of photo 1/) as HTMLInputElement).value).toBe(
+      'Garden view',
+    )
+    expect(screen.queryByText(/Provide every current image once/)).toBeNull()
   })
 
   it.each([

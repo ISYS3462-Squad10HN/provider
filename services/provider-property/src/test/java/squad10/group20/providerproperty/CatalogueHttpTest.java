@@ -1,13 +1,18 @@
 package squad10.group20.providerproperty;
 
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import squad10.group20.providerproperty.config.ProviderAccess;
 import squad10.group20.providerproperty.config.ProviderAccess.Provider;
 import squad10.group20.providerproperty.controller.CatalogueController;
 import squad10.group20.providerproperty.controller.CatalogueErrors;
+import squad10.group20.providerproperty.dto.Catalogue.Image;
+import squad10.group20.providerproperty.dto.Catalogue.ImageUpload;
 import squad10.group20.providerproperty.service.CatalogueException;
 import squad10.group20.providerproperty.service.CatalogueService;
 import static org.junit.jupiter.api.Assertions.*;
@@ -71,5 +76,45 @@ class CatalogueHttpTest {
                 .addInterceptors(access).setControllerAdvice(new CatalogueErrors(), new squad10.group20.providerproperty.controller.RequestSizeErrors()).build();
         secured.perform(get("/api/catalogue/JP/branches"))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test void roomPhotoUploadBindsTheRetryAndReplacementFields() throws Exception {
+        var service = mock(CatalogueService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service)).build();
+        var owner = new Provider("owner", "Name", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+        var uploadId = UUID.randomUUID();
+        when(service.syncProvider("JP", owner)).thenReturn(owner.id());
+        when(service.addImage(eq("JP"), eq(owner.id()), eq("r1"), any(ImageUpload.class)))
+                .thenReturn(new Image("photo-2", "https://images.example/photo-2", "Front", uploadId));
+
+        mvc.perform(multipart("/api/catalogue/JP/rooms/r1/images")
+                .file(new MockMultipartFile("file", "new.png", "image/png", new byte[]{1, 2}))
+                .param("caption", "Front").param("uploadId", uploadId.toString())
+                .param("replacesImageId", "photo-1").requestAttr("catalogueProvider", owner))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.uploadId").value(uploadId.toString()));
+
+        var request = ArgumentCaptor.forClass(ImageUpload.class);
+        verify(service).addImage(eq("JP"), eq(owner.id()), eq("r1"), request.capture());
+        assertEquals(uploadId, request.getValue().uploadId());
+        assertEquals("photo-1", request.getValue().replacesImageId());
+        assertArrayEquals(new byte[]{1, 2}, request.getValue().content());
+    }
+
+    @Test void returnsAnExplicitCodeWhenAnUploadNeedsANewPlan() throws Exception {
+        var service = mock(CatalogueService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service))
+                .setControllerAdvice(new CatalogueErrors()).build();
+        var owner = new Provider("owner", "Name", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+        when(service.syncProvider("JP", owner)).thenReturn(owner.id());
+        when(service.addImage(eq("JP"), eq(owner.id()), eq("r1"), any(ImageUpload.class)))
+                .thenThrow(new CatalogueException(CatalogueException.Kind.CONFLICT,
+                        "The photo to replace is no longer in this room.", null, "ROOM_PHOTO_UPLOAD_CHANGED"));
+
+        mvc.perform(multipart("/api/catalogue/JP/rooms/r1/images")
+                .file(new MockMultipartFile("file", "new.png", "image/png", new byte[]{1, 2}))
+                .param("uploadId", UUID.randomUUID().toString())
+                .param("replacesImageId", "old").requestAttr("catalogueProvider", owner))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ROOM_PHOTO_UPLOAD_CHANGED"));
     }
 }

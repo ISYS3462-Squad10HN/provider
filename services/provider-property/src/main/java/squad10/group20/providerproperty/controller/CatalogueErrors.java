@@ -15,8 +15,9 @@ import squad10.group20.providerproperty.service.CatalogueException;
 @RestControllerAdvice(assignableTypes={CatalogueController.class, CatalogueMediaController.class, RoomSearchController.class, PortalCatalogueController.class, BookingInventoryController.class, InternalPolicyController.class})
 public class CatalogueErrors {
     public record FieldError(String field, String message) {}
-    public record Error(String message, List<FieldError> errors) {
-        Error(String message) { this(message, null); }
+    public record Error(String message, List<FieldError> errors, String code) {
+        Error(String message) { this(message, null, null); }
+        Error(String message, List<FieldError> errors) { this(message, errors, null); }
     }
 
     @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
@@ -58,7 +59,7 @@ public class CatalogueErrors {
         };
         return ResponseEntity.status(status)
                 .body(new Error(exception.getMessage(), exception.field() == null ? null
-                        : List.of(new FieldError(exception.field(), exception.getMessage()))));
+                        : List.of(new FieldError(exception.field(), exception.getMessage())), exception.code()));
     }
 
     @ExceptionHandler({DataAccessException.class, TransactionException.class})

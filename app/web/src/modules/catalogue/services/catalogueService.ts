@@ -453,19 +453,4 @@ export const catalogueService = {
       nextCursor: page.nextCursor ?? null,
     }
   },
-
-  // Room photos: sample backend only until #131 connects them to the catalogue service.
-  uploadPhotos: (branchId: string, roomId: string, files: File[], asProvider?: string | null) => {
-    const form = new FormData()
-    files.forEach((file) => form.append('photos', file))
-    return httpClient.post<RoomPhoto[]>(urls.roomPhotos(branchId, roomId), form, { asProvider })
-  },
-
-  /** The photos to keep, in order, with their descriptions; the rest are removed. */
-  savePhotoOrder: (
-    branchId: string,
-    roomId: string,
-    photos: { id: string; description: string }[],
-    asProvider?: string | null,
-  ) => httpClient.put<RoomPhoto[]>(urls.roomPhotos(branchId, roomId), { photos }, { asProvider }),
 }

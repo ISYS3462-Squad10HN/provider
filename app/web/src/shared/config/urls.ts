@@ -54,9 +54,6 @@ export const urls = {
     policyRooms: (country: string, policyId: string) =>
       `/catalogue/${country}/policies/${encodeURIComponent(policyId)}/rooms`,
   },
-  // Sample backend only, until room photos use the catalogue service (#131).
-  roomPhotos: (branchId: string, roomId: string) =>
-    `/branches/${encodeURIComponent(branchId)}/rooms/${encodeURIComponent(roomId)}/photos`,
   // Room search for providers (W-12, W-13); the catalogue service answers it (#138).
   search: {
     rooms: '/search/rooms',

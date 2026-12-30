@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PickedImage } from '@/headless/ImageUploader'
-import { signedInProviderId } from '@/shared/http/httpClient'
+import { HttpError, signedInProviderId } from '@/shared/http/httpClient'
 import { usePackageSummaries } from '@/modules/discounts'
 import { usePartnerNetwork } from '@/modules/subscription'
 import {
@@ -9,7 +9,9 @@ import {
   type CountryCode,
   type Room,
   type RoomInput,
+  type RoomPhoto,
 } from '../services/catalogueService'
+import { saveRoomMedia, type RoomPhotoUpload } from '../services/roomMediaService'
 import { refusalMessage } from './refusal'
 import { branchKeys, useBranch } from './useBranches'
 
@@ -53,32 +55,6 @@ class PhotosNotSaved extends Error {
 }
 
 /**
- * Uploads the new photos, then saves the order and descriptions, when anything about the photos changed. `uploaded`
- * remembers the photos already on the server (file → photo id), so trying again doesn't upload them twice.
- */
-async function savePhotos(
-  room: Room,
-  photos: PickedImage[],
-  providerId: string | null,
-  uploaded: Map<File, string>,
-) {
-  const state = (list: { id: string; description: string }[]) =>
-    JSON.stringify(list.map((p) => [p.id, p.description.trim()]))
-  if (!photos.some((p) => p.file) && state(photos) === state(room.photos)) return room.photos
-
-  const newFiles = photos.map((p) => p.file).filter((f): f is File => !!f && !uploaded.has(f))
-  if (newFiles.length) {
-    const saved = await catalogueService.uploadPhotos(room.branchId, room.id, newFiles, providerId)
-    newFiles.forEach((file, i) => uploaded.set(file, saved[i].id))
-  }
-  const ordered = photos.map((p) => ({
-    id: p.file ? uploaded.get(p.file)! : p.id,
-    description: p.description.trim(),
-  }))
-  return catalogueService.savePhotoOrder(room.branchId, room.id, ordered, providerId)
-}
-
-/**
  * Saves the room form: the fields first, then the photos, which can only be added to a room that exists. With no
  * `roomId` it adds the room to the branch (W-05 new). Steps that already went through are kept: when a later step
  * fails, Save again continues with the same room and photos instead of adding them a second time.
@@ -86,7 +62,7 @@ async function savePhotos(
 export function useSaveRoom(branchId: string, roomId: string | undefined, country: CountryCode) {
   const queryClient = useQueryClient()
   const createdId = useRef<string | null>(null)
-  const uploaded = useRef(new Map<File, string>())
+  const uploads = useRef(new Map<File, RoomPhotoUpload>())
   const keep = (room: Room, providerId: string | null) => {
     if (signedInProviderId() !== providerId) return
     queryClient.setQueryData(catalogueKeys.room(branchId, room.id), room)
@@ -97,10 +73,12 @@ export function useSaveRoom(branchId: string, roomId: string | undefined, countr
     mutationFn: async ({
       draft,
       photos,
+      original,
       providerId,
     }: {
       draft: RoomDraft
       photos: PickedImage[]
+      original: RoomPhoto[]
       providerId: string | null
     }) => {
       const id = roomId ?? createdId.current
@@ -109,7 +87,25 @@ export function useSaveRoom(branchId: string, roomId: string | undefined, countr
         : await catalogueService.createRoom(country, branchId, draft, providerId)
       if (!roomId) createdId.current = room.id
       try {
-        return { ...room, photos: await savePhotos(room, photos, providerId, uploaded.current) }
+        const unchanged =
+          photos.length === original.length &&
+          photos.every(
+            (photo, index) =>
+              !photo.file &&
+              photo.id === original[index].id &&
+              photo.description.trim() === original[index].description.trim(),
+          )
+        if (unchanged && uploads.current.size === 0) return room
+        const saved = await saveRoomMedia({
+          country,
+          roomId: room.id,
+          providerId,
+          original,
+          selected: photos,
+          uploads: uploads.current,
+        })
+        uploads.current.clear()
+        return { ...room, photos: saved }
       } catch (error) {
         throw new PhotosNotSaved(room, error)
       }
@@ -121,16 +117,25 @@ export function useSaveRoom(branchId: string, roomId: string | undefined, countr
   })
 
   return {
-    save: async (draft: RoomDraft, photos: PickedImage[]) => {
+    save: async (draft: RoomDraft, photos: PickedImage[], original: RoomPhoto[]) => {
       try {
-        return await mutation.mutateAsync({ draft, photos, providerId: signedInProviderId() })
+        return await mutation.mutateAsync({
+          draft,
+          photos,
+          original,
+          providerId: signedInProviderId(),
+        })
       } catch (e) {
         if (e instanceof PhotosNotSaved) {
           // Say what is already saved, so Save again doesn't look risky.
           const saved = roomId
             ? 'Your other changes are saved, but the photos aren’t.'
             : 'The room is added, but its photos aren’t saved.'
-          throw new Error(`${saved} ${refusalMessage(e.cause, 'room')}`)
+          const detail =
+            e.cause instanceof HttpError && e.cause.status === 409
+              ? 'The photos changed while you were saving. Try again, or reload to see the current photos.'
+              : refusalMessage(e.cause, 'room')
+          throw new Error(`${saved} ${detail}`)
         }
         // The HttpError rides along so the form can place field errors; the message is plain words.
         throw new Error(refusalMessage(e, 'room'), { cause: e })
