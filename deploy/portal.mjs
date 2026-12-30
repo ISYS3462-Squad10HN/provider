@@ -113,21 +113,45 @@ export function publish(topic, messages) {
   })
 }
 
-/** Every message there is, as its headers and its body. Stops after 6 quiet seconds. */
+/** How many messages a topic holds now. Fails when Kafka doesn't say. */
+function sizeOf(topic) {
+  const sum = (time) =>
+    docker(kafka('kafka-get-offsets', '--topic', topic, '--time', time))
+      .split('\n')
+      .reduce((total, line) => total + Number(line.split(':')[2]), 0)
+  const size = sum('latest') - sum('earliest')
+  if (Number.isNaN(size)) throw new Error(`Kafka doesn't say how many messages ${topic} has`)
+  return size
+}
+
+/**
+ * Every message there is, as its headers and its body. Stops after 6 quiet seconds, so it also gets answers that are
+ * just coming in. The consumer stops in the same way, without an error, when it can't reach Kafka. That must not look
+ * like an empty topic, so the messages are counted first.
+ */
 export function readTopic(topic) {
+  const size = sizeOf(topic)
+  let lines = []
+  for (let tries = 0; tries < 3; tries++) {
+    lines = consume(topic)
+    if (lines.length >= size) return lines.filter((line) => line.includes('{')).map(parse)
+  }
+  throw new Error(`Could only read ${lines.length} of ${size} messages of ${topic}, try again`)
+}
+
+const parse = (line) => ({
+  headers: line.slice(0, line.indexOf('{')),
+  body: JSON.parse(line.slice(line.indexOf('{'))),
+})
+
+function consume(topic) {
   const all = ['--from-beginning', '--timeout-ms', '6000', '--property', 'print.headers=true']
   const { stdout } = spawnSync(
     'docker',
     kafka('kafka-console-consumer', '--topic', topic, ...all),
     { cwd: folder, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   )
-  return stdout
-    .split('\n')
-    .filter((line) => line.includes('{'))
-    .map((line) => ({
-      headers: line.slice(0, line.indexOf('{')),
-      body: JSON.parse(line.slice(line.indexOf('{'))),
-    }))
+  return (stdout ?? '').split('\n').filter((line) => line.trim())
 }
 
 /**

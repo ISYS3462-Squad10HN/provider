@@ -58,6 +58,18 @@ jobs:
           sql 'BEGIN; LOCK TABLE booking_room; SELECT pg_sleep(600)' &
           if node seed-bookings.mjs; then echo 'The first run should not get an answer'; exit 1; fi
           test "$(sql 'SELECT count(*) FROM booking_workflow')" = 0
+
+          # When the earlier orders can't be read, it must stop, and not ask for a price for new ones. This is what the
+          # consumer does when it can't reach Kafka: no messages, and no error either.
+          quotes() { docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server kafka:9092 --topic rs.cp.pp.booking-quote.request; }
+          before=$(quotes)
+          mkdir -p "$RUNNER_TEMP/unread"
+          printf '#!/bin/bash\n[[ "$*" == *console-consumer*booking-create.request* ]] && exit 0\nexec %s "$@"\n' "$(which docker)" > "$RUNNER_TEMP/unread/docker"
+          chmod +x "$RUNNER_TEMP/unread/docker"
+          if PATH="$RUNNER_TEMP/unread:$PATH" node seed-bookings.mjs > seed.log 2>&1; then cat seed.log; exit 1; fi
+          grep 'Could only read 0 of' seed.log
+          test "$(quotes)" = "$before"
+
           node seed-bookings.mjs > seed.log 2>&1 &
           second=$!
           timeout 120 bash -c "until grep -q 'were sent before' seed.log; do sleep 1; done" || { cat seed.log; exit 1; }
