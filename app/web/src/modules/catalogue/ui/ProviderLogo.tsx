@@ -1,4 +1,5 @@
 import { initials } from '@/shared/format'
+import { ImageWithFallback } from '@/shared/ui'
 import styles from './ProviderLogo.module.css'
 
 interface ProviderLogoProps {
@@ -10,13 +11,10 @@ interface ProviderLogoProps {
 
 /** Another provider's logo, shown whole on white; its initials on indigo when it has none. Decorative. */
 export function ProviderLogo({ name, logoUrl, size = 'small' }: ProviderLogoProps) {
+  const letters = <span className={styles.initials}>{initials(name)}</span>
   return (
     <span className={`${styles.tile} ${styles[size]}`} aria-hidden="true">
-      {logoUrl ? (
-        <img src={logoUrl} alt="" />
-      ) : (
-        <span className={styles.initials}>{initials(name)}</span>
-      )}
+      {logoUrl ? <ImageWithFallback src={logoUrl} alt="" fallback={letters} /> : letters}
     </span>
   )
 }

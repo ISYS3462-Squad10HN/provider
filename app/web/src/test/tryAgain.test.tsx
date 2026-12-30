@@ -16,6 +16,7 @@ import { ProfileScreen } from '@/modules/profile/ui/ProfileScreen'
 import { PartnerNetworkSummary } from '@/modules/subscription'
 import { SubscriptionScreen } from '@/modules/subscription/ui/SubscriptionScreen'
 import { useSessionStore } from '@/shared/stores/sessionStore'
+import { gardenDouble, oneBranch, onePolicy } from './catalogue'
 import { Failure, renderScreen, signIn, stubServer } from './screen'
 
 type Answer = Failure | Promise<never> | object
@@ -37,11 +38,28 @@ const cities = {
   'GET /catalogue/KR/markets': [{ cityCode: 'KR-SEL', cityName: 'Seoul' }],
 }
 
+const room = { ...oneBranch, 'GET /catalogue/JP/rooms/rm-1': gardenDouble } as Record<
+  string,
+  object
+>
+
 const pages: [string, RouteObject, string, Record<string, object>?][] = [
   ['Branches', { path: '/branches', element: <BranchesScreen /> }, '/branches'],
   ['Branch', { path: '/branches/:branchId', element: <BranchDetailScreen /> }, '/branches/b-1'],
   ['Room', { path: '/b/:branchId/:roomId', element: <RoomForm /> }, '/b/b-1/r-1'],
   ['New room', { path: '/b/:branchId/new', element: <NewRoomForm /> }, '/b/b-1/new'],
+  [
+    'Room packages',
+    { path: '/b/:branchId/:roomId', element: <RoomForm /> },
+    '/b/br-1/rm-1',
+    { ...room, 'GET /subscriptions/partner-network': { active: true } },
+  ],
+  [
+    'Room sharing',
+    { path: '/b/:branchId/:roomId', element: <RoomForm /> },
+    '/b/br-1/rm-1',
+    { ...room, ...(onePolicy as Record<string, object>) },
+  ],
   ['Cities', { path: '/room-search', element: <RoomSearchScreen /> }, '/room-search'],
   ['Room search', { path: '/s', element: <RoomSearchScreen /> }, `/s?${stay}`, cities],
   ['Provider', { path: '/p/:providerId', element: <ProviderRoomsScreen /> }, `/p/x?${stay}`],
