@@ -139,6 +139,60 @@ describe('W-10 paying', () => {
     expect(document.activeElement).not.toBe(document.body)
   })
 
+  it('keeps the reason, the card and the focus when the subscription can’t be loaded again after a refusal', async () => {
+    const server = open(none)
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    server.answer(STATUS, new Failure(503))
+    server.answer(CHECKOUT, new Failure(409, { message: 'Your payment went through.' }))
+    button.focus()
+    fireEvent.click(button)
+
+    expect(await screen.findByText('Your payment went through.')).toBeTruthy()
+    expect(screen.getByText('Not subscribed')).toBeTruthy()
+    expect(document.activeElement).toBe(button)
+    expect(screen.getByText(/this may be out of date/)).toBeTruthy()
+
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    retry.focus()
+    fireEvent.click(retry)
+    await waitFor(() => expect(server.calls(STATUS)).toHaveLength(3))
+    await screen.findByText(/this may be out of date/)
+    expect(screen.getByText('Your payment went through.')).toBeTruthy()
+    expect(document.activeElement).toBe(retry)
+
+    server.answer(STATUS, active)
+    fireEvent.click(retry)
+    const status = await screen.findByText('Active')
+    expect(screen.queryByText(/out of date|Your payment went through/)).toBeNull()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.contains(status)).toBe(true)
+  })
+
+  it('keeps the focus on the card when trying again shows that nothing changed', async () => {
+    const server = open(none)
+    const button = await screen.findByRole('button', { name: 'Subscribe for a year' })
+    server.answer(STATUS, new Failure(503))
+    server.answer(CHECKOUT, new Failure(409, { message: 'You can renew from 12 Dec 2027.' }))
+    fireEvent.click(button)
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    server.answer(STATUS, none)
+    retry.focus()
+    fireEvent.click(retry)
+    await waitFor(() => expect(screen.queryByText(/out of date/)).toBeNull())
+    expect(screen.getByText('You can renew from 12 Dec 2027.')).toBeTruthy()
+    expect(document.activeElement?.contains(button)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('keeps "Confirming your payment" when Check again fails', async () => {
+    const server = open({ ...none, status: 'PROCESSING' })
+    await screen.findByText('Confirming your payment')
+    server.answer(STATUS, new Failure(503))
+    press('Check again')
+    expect(await screen.findByText(/this may be out of date/)).toBeTruthy()
+    expect(screen.getByText('Confirming your payment')).toBeTruthy()
+  })
+
   it('doesn’t bring an old message back when the subscription changes again', async () => {
     const server = open(none)
     const button = await screen.findByRole('button', { name: 'Subscribe for a year' })

@@ -84,12 +84,17 @@ export function SubscriptionScreen() {
           <h2 id="plan-title" className="sr-only">
             Your subscription
           </h2>
-          {loadFailed(network) ? (
+          {!network.data && loadFailed(network) ? (
             <LoadError query={network}>Couldn’t load your subscription.</LoadError>
           ) : !network.data ? (
             <LoadingText>Loading your subscription…</LoadingText>
           ) : (
-            <PlanCard data={network.data} onCheckAgain={() => void network.refetch()} />
+            <PlanCard
+              data={network.data}
+              outdated={network.isError}
+              checking={network.isFetching}
+              onCheckAgain={() => void network.refetch()}
+            />
           )}
         </section>
 
@@ -135,8 +140,16 @@ export function SubscriptionScreen() {
   )
 }
 
+interface PlanCardProps {
+  data: PartnerNetwork
+  /** The last refresh failed, so this is what was known before it. */
+  outdated: boolean
+  checking: boolean
+  onCheckAgain: () => void
+}
+
 /** The status, the paid year and the one action that fits it (subscribe, renew, subscribe again). */
-function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: () => void }) {
+function PlanCard({ data, outdated, checking, onCheckAgain }: PlanCardProps) {
   const checkout = useStartCheckout()
   const [failed, setFailed] = useState<{ message: string; data: PartnerNetwork } | null>(null)
   // Only for the subscription it was about: once that has changed, the card itself says what is going on.
@@ -159,11 +172,17 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
     onCheckAgain()
   }
 
-  // The button that was pressed can be gone with the new data: keep the keyboard focus on the card.
+  // The button that was pressed can be gone with the new data or the notice: keep the keyboard focus on the card.
   useEffect(() => {
     if (pressed.current && document.activeElement === document.body) card.current?.focus()
     pressed.current = false
-  }, [data])
+  }, [data, outdated])
+
+  const notice = outdated ? (
+    <LoadError tone="warning" query={{ isFetching: checking, refetch: checkAgain }}>
+      Couldn’t refresh your subscription, so this may be out of date.
+    </LoadError>
+  ) : null
 
   const fee = formatFee(data.annualFee, data.currency)
   const days = daysLeft(data)
@@ -181,6 +200,7 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
         <Button variant="secondary" size="small" className={styles.start} onClick={checkAgain}>
           Check again
         </Button>
+        {notice}
       </div>
     )
   }
@@ -225,6 +245,7 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
         ) : data.renewFrom ? (
           <p className={styles.note}>You can renew from {formatDate(data.renewFrom)}.</p>
         ) : null}
+        {notice}
       </div>
     )
   }
@@ -249,6 +270,7 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
         {ended ? 'Subscribe again' : 'Subscribe for a year'}
       </Button>
       <p className={styles.note}>{payNote}</p>
+      {notice}
     </div>
   )
 }
