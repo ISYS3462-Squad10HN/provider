@@ -467,7 +467,7 @@ public class Reservations {
                 """,UUID.randomUUID().toString(),order.originSquadId(),order.orderId(),kind,revision,encode(payload));
     }
 
-    private record Settlement(long revision, JsonNode payload) {}
+    private record Settlement(long revision, JsonNode payload, boolean samePayload) {}
 
     @Transactional
     public void settlement(JsonNode body) {
@@ -482,15 +482,15 @@ public class Reservations {
         long rev = revision.asLong();
         var action = required(body,"action");
         var match = db.query("""
-                SELECT revision,payload FROM booking_payment_action WHERE action_id=? AND origin=? AND order_id=?
+                SELECT revision,payload,payload = ?::jsonb FROM booking_payment_action WHERE action_id=? AND origin=? AND order_id=?
                 AND booking_id IS NOT DISTINCT FROM ?::text AND action=? AND amount_minor=? AND currency=? FOR UPDATE
-                """, (rs,i)->new Settlement(rs.getLong(1),decode(rs.getString(2),JsonNode.class)),
-                actionId,order.originSquadId(),order.orderId(),optional(body,"bookingId"),action,
+                """, (rs,i)->new Settlement(rs.getLong(1),decode(rs.getString(2),JsonNode.class),rs.getBoolean(3)),
+                encode(body),actionId,order.originSquadId(),order.orderId(),optional(body,"bookingId"),action,
                 amount.asLong(),required(body,"currency")).stream().findFirst()
                 .orElseThrow(()->invalid("Settlement does not match a decision."));
         if (rev < match.revision()) return;
         if (rev == match.revision()) {
-            if (!body.equals(match.payload()))
+            if (!match.samePayload())
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Settlement revision was reused with a different result.");
             return;
         }

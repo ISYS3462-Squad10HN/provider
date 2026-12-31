@@ -51,6 +51,7 @@ class ReservationReplayTest {
         var row = mock(ResultSet.class);
         when(row.getLong(1)).thenReturn(2L);
         when(row.getString(2)).thenReturn(request.toString());
+        when(row.getBoolean(3)).thenReturn(true, false);
         doAnswer(call -> List.of(call.<RowMapper<?>>getArgument(1).mapRow(row, 0))).when(db)
                 .query(contains("FROM booking_payment_action"), any(RowMapper.class), any(Object[].class));
 
