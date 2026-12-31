@@ -32,6 +32,14 @@ class RefreshSessionServiceTest {
 	private AccessTokenService accessTokens;
 
 	@Test
+	void rejectsRefreshExpiryThatDoesNotOutlastTheAccessToken() {
+		AccountProperties properties = new AccountProperties();
+		properties.setRefreshTokenTtl(properties.getAccessTokenTtl());
+		assertThrows(IllegalStateException.class,
+				() -> new RefreshSessionServiceImpl(repository, properties, accessTokens));
+	}
+
+	@Test
 	void issuesRefreshTokenSeparatelyFromSerializableResponse() {
 		AccountProperties properties = new AccountProperties();
 		RefreshSessionService service = new RefreshSessionServiceImpl(repository, properties, accessTokens);

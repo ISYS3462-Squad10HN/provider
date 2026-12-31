@@ -3,10 +3,12 @@ package squad10.group20.providerproperty;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import squad10.group20.providerproperty.dto.PropertyMessages.*;
 import squad10.group20.providerproperty.repository.PropertyRepository;
+import squad10.group20.providerproperty.repository.JdbcPropertyRepository;
 import squad10.group20.providerproperty.service.PropertyServiceImpl;
 import squad10.group20.providerproperty.service.UsdPrices;
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,6 +57,19 @@ class PropertyServiceTest {
                 null, null, null, null, null, null, null, null, null, 10);
         assertEquals("ERR_INVALID_LOCATION", service.search(bad).error().errorCode());
         verifyNoInteractions(repository);
+    }
+
+    @Test void anUnsupportedCountryDoesNotQueryAnyDataSource() {
+        DataSource directory = mock(DataSource.class);
+        DataSource jp = mock(DataSource.class);
+        DataSource kr = mock(DataSource.class);
+        var search = new PropertyServiceImpl(new JdbcPropertyRepository(directory, jp, kr, "https://example.test"),
+                new UsdPrices(new BigDecimal("150"), new BigDecimal("1350")));
+        var input = new SearchRequest("EXACT", null, "Paris", "FR", "FR-PAR", null, null, null,
+                null, null, null, null, null, null, 10);
+
+        assertEquals("ERR_INVALID_LOCATION", search.search(input).error().errorCode());
+        verifyNoInteractions(directory, jp, kr);
     }
 
     @Test void aSelectedShardFailureNeverReturnsAnEmptySuccessOrQueriesAnotherShard() {

@@ -13,6 +13,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import squad10.group20.providerproperty.dto.PropertyMessages.*;
 import squad10.group20.providerproperty.dto.PropertyMessages.Error;
@@ -71,8 +72,13 @@ public class PropertyKafkaController {
         }
         SearchRequest request;
         try {
-            request = json.readValue(record.value(), SearchRequest.class);
-            if (request == null) throw new IllegalArgumentException("Empty request");
+            var body = json.readTree(record.value());
+            if (body == null || !body.isObject() || !optionalInteger(body, "roomQuantity")
+                    || !optionalInteger(body, "adults") || !optionalInteger(body, "children")
+                    || !optionalInteger(body, "limit")) {
+                throw new IllegalArgumentException("Invalid search fields");
+            }
+            request = json.treeToValue(body, SearchRequest.class);
         } catch (RuntimeException exception) {
             send(record, headers, new SearchReply(mode, "FAILURE", java.util.List.of(), null, false,
                     new Error("ERR_INVALID_REQUEST", "Invalid search request.")));
@@ -98,7 +104,7 @@ public class PropertyKafkaController {
         String city = body.path("cityCode").stringValue(null);
         boolean invalidCity = body.hasNonNull("cityCode") && (city == null || !city.matches("[A-Z]{2}-[A-Z]{3}"));
         if (invalidCity || (body.hasNonNull("roomId") && !body.path("roomId").isString())
-                || (body.hasNonNull("roomQuantity") && !body.path("roomQuantity").isIntegralNumber())) {
+                || !optionalInteger(body, "roomQuantity")) {
             send(record, headers, roomsFailure(providerId, invalidCity ? null : city,
                     "ERR_INVALID_REQUEST", "Invalid room request."));
             return;
@@ -121,6 +127,11 @@ public class PropertyKafkaController {
 
     private static RoomsReply roomsFailure(String providerId, String city, String code, String message) {
         return new RoomsReply("FAILURE", providerId, null, null, List.of(), new Error(code, message), city);
+    }
+
+    private static boolean optionalInteger(JsonNode body, String field) {
+        var value = body.path(field);
+        return !body.hasNonNull(field) || (value.isIntegralNumber() && value.canConvertToInt());
     }
 
     /** The agreed mode goes back in every answer, also when the rest of the request can't be read or looked up. */

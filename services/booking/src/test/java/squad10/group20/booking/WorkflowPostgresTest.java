@@ -118,6 +118,10 @@ class WorkflowPostgresTest {
         refunded.putObject("providerRecovery").put("status", "SUCCEEDED");
         reservations.settlement(refunded);
         reservations.settlement(refunded);
+        var conflictingReplay = refunded.deepCopy();
+        conflictingReplay.putObject("customerRefund").put("status", "FAILED");
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> reservations.settlement(conflictingReplay)).getStatusCode().value());
         reservations.settlement(released.put("settlementRevision", 2));
         var view = workflow.detail("Bearer demo", bookingId);
         assertEquals("CANCELLED", view.get("status").asString());

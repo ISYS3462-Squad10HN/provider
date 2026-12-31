@@ -14,7 +14,6 @@ import java.time.Instant;
 
 import org.springframework.stereotype.Service;
 import squad10.group20.account.service.LoginCircuitBreakers;
-import squad10.group20.account.service.AccountUnavailableException;
 import squad10.group20.account.service.FieldValidationException;
 import squad10.group20.account.service.ShardResolver;
 
@@ -39,18 +38,20 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 	@Override
 	public Optional<AccountRoute> findRoute(String identifierType, String identifier) {
 		String normalized = normalize(identifierType, identifier);
-		// A cached source shard can still contain an old account while relocation cleanup is pending.
-		Optional<AccountRoute> route = circuitBreakers.call(
-				"directory",
-				() -> repository.findRoute(identifierType, normalized));
-		if (!route.equals(routeCache.get(identifierType, normalized))) {
+		return circuitBreakers.call("directory", () -> {
+			Optional<AccountRoute> cached = routeCache.get(identifierType, normalized);
+			// A retired shard can still contain an old account while relocation cleanup is pending.
+			if (cached.isPresent() && repository.isCurrentRoute(identifierType, normalized, cached.get())) {
+				return cached;
+			}
+			Optional<AccountRoute> route = repository.findRoute(identifierType, normalized);
 			if (route.isPresent()) {
 				routeCache.put(identifierType, normalized, route.get());
-			} else {
+			} else if (cached.isPresent()) {
 				routeCache.delete(identifierType, normalized);
 			}
-		}
-		return route;
+			return route;
+		});
 	}
 
 	@Override
@@ -120,17 +121,13 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 		if (!validLogo(content, contentType)) {
 			throw new FieldValidationException("file");
 		}
-		AccountRoute route = findRouteByProviderId(providerId)
-				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
 		ProviderLogo logo = resizeLogo(content, contentType);
-		repository.saveLogo(route, logo.content(), logo.contentType());
+		repository.saveLogo(providerId, logo.content(), logo.contentType());
 	}
 
 	@Override
 	public void deleteLogo(String providerId) {
-		AccountRoute route = findRouteByProviderId(providerId)
-				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-		repository.deleteLogo(route);
+		repository.deleteLogo(providerId);
 	}
 
 	@Override

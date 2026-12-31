@@ -46,7 +46,8 @@ class ReservationKafka {
         String operation = record.topic().substring(IN.length(),record.topic().length()-".request".length());
         String topic = "rs.pp.cp."+operation+".reply";
         String correlation = header(record,"correlationId");
-        UUID.fromString(correlation);
+        if (!UUID.fromString(correlation).toString().equalsIgnoreCase(correlation))
+            throw new IllegalArgumentException("Invalid correlation ID.");
         String idem = header(record,"idempotencyKey");
         Instant.parse(header(record,"sentAt"));
         if (idem.length()<16 || idem.length()>128 || !topic.equals(header(record,"replyTo")))

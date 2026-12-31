@@ -46,8 +46,9 @@ class PropertyKafkaControllerTest {
                 """;
         var request = request(PropertyKafkaController.EVENT_REQUEST, PropertyKafkaController.EVENT_REPLY, payload);
         when(service.bindRequest("events", CORRELATION, payload)).thenReturn(true);
-        when(events.rank(any())).thenReturn(new EventSuggestions.Reply("provider-1", "event-1", "Seoul",
-                "KR", "KR-SEL", "NO_AVAILABLE_PROVIDERS", java.time.Instant.now(), List.of()));
+        when(events.rank(any())).thenReturn(new EventSuggestions.Reply("provider-1", "event-1", "Festival", "Seoul",
+                "KR", "KR-SEL", java.time.LocalDate.parse("2027-01-10"), java.time.LocalDate.parse("2027-01-12"),
+                "NO_AVAILABLE_PROVIDERS", java.time.Instant.now(), List.of()));
         when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null),
                 CompletableFuture.failedFuture(new IllegalStateException("broker down")));
         controller.eventSuggestions(request);
@@ -60,7 +61,11 @@ class PropertyKafkaControllerTest {
         assertEquals(PropertyKafkaController.EVENT_REPLY, record.topic());
         assertEquals("provider-1", record.key());
         assertEquals(CORRELATION, new String(record.headers().lastHeader("correlationId").value(), StandardCharsets.UTF_8));
-        assertEquals("KR-SEL", json.readTree(record.value()).path("eventCityCode").stringValue(null));
+        var body = json.readTree(record.value());
+        assertEquals("KR-SEL", body.path("eventCityCode").stringValue(null));
+        assertEquals("Festival", body.path("eventName").stringValue(null));
+        assertEquals("2027-01-10", body.path("eventStartDate").stringValue(null));
+        assertEquals("2027-01-12", body.path("eventEndDate").stringValue(null));
         assertThrows(IllegalArgumentException.class, () -> controller.eventSuggestions(
                 request(PropertyKafkaController.EVENT_REQUEST, PropertyKafkaController.EVENT_REPLY,
                         payload.replace("provider-1", "another-favorite"))));
@@ -115,6 +120,29 @@ class PropertyKafkaControllerTest {
         header(request, "correlationId", "1-1-1-1-1");
         assertThrows(IllegalArgumentException.class, () -> controller.search(request));
         verifyNoInteractions(service, kafka);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"roomQuantity\":1.5", "\"adults\":\"2\"", "\"children\":true", "\"limit\":2147483648"})
+    void rejectsNonIntegerSearchFieldsWithACorrelatedReply(String field) throws Exception {
+        String topic = "rs.pp.cp.room-search.reply";
+        String payload = "{\"matchMode\":\"EXACT\",\"city\":\"Tokyo\",\"country\":\"JP\",\"cityCode\":\"JP-TYO\"," + field + "}";
+        when(service.bindRequest("search", KEY, payload)).thenReturn(true);
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
+
+        controller.search(request("rs.cp.pp.room-search.request", topic, payload));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<ProducerRecord<String, String>> reply = ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(kafka).send(reply.capture());
+        var sent = reply.getValue();
+        assertEquals(topic, sent.topic());
+        assertEquals("provider-1", sent.key());
+        assertEquals(CORRELATION, new String(sent.headers().lastHeader("correlationId").value(), StandardCharsets.UTF_8));
+        var body = json.readTree(sent.value());
+        assertEquals("EXACT", body.path("matchMode").asText());
+        assertEquals("ERR_INVALID_REQUEST", body.path("error").path("errorCode").asText());
+        verify(service, never()).search(any());
     }
 
     @Test

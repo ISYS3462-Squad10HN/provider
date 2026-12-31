@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { Alert, Button, Card, PageHeader } from '@/shared/ui'
 import { PartnerComments } from '@/modules/catalogue'
@@ -57,33 +57,36 @@ function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
 }
 
 function RatingsRequest({ providerId }: { providerId: string }) {
-  const request = useMutation({
-    mutationFn: async () => {
+  const request = useQuery({
+    queryKey: ['own-rating-statistics', providerId],
+    queryFn: async () => {
       const rows = await catalogueService.ratingStatistics([providerId], providerId)
       const statistics = rows.find((entry) => entry.providerId === providerId)
       if (!statistics) throw new Error('Ratings unavailable')
       return statistics
     },
     retry: false,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   return (
     <>
       <PageHeader
         title="Ratings"
         actions={
-          <Button variant="primary" busy={request.isPending} onClick={() => request.mutate()}>
-            {request.isSuccess ? 'Refresh ratings' : 'Request ratings'}
+          <Button variant="primary" busy={request.isFetching} onClick={() => request.refetch()}>
+            Refresh ratings
           </Button>
         }
       />
       <div className={styles.content}>
-        {request.isIdle ? <Card>Request ratings to see your statistics.</Card> : null}
         {request.isPending ? <p role="status">Requesting ratings…</p> : null}
         {request.isError ? (
           <Alert
             tone="error"
             action={
-              <Button variant="secondary" onClick={() => request.mutate()}>
+              <Button variant="secondary" busy={request.isFetching} onClick={() => request.refetch()}>
                 Try again
               </Button>
             }
@@ -91,15 +94,11 @@ function RatingsRequest({ providerId }: { providerId: string }) {
             Ratings are temporarily unavailable.
           </Alert>
         ) : null}
-        {request.isSuccess && (
-          <>
-            <Statistics statistics={request.data} />
-            <Card>
-              <h2>Comments</h2>
-              <PartnerComments providerId={providerId} />
-            </Card>
-          </>
-        )}
+        {request.data && <Statistics statistics={request.data} />}
+        <Card>
+          <h2>Comments</h2>
+          <PartnerComments providerId={providerId} />
+        </Card>
       </div>
     </>
   )

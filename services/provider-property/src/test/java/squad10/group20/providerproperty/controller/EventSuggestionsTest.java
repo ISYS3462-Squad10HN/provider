@@ -1,6 +1,7 @@
 package squad10.group20.providerproperty.controller;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +24,7 @@ class EventSuggestionsTest {
     private final EventSuggestions events = new EventSuggestions(property, catalogue, ratings,
             new UsdPrices(new BigDecimal("150"), new BigDecimal("1350")));
     private final LocalDate start = LocalDate.of(2027, 1, 10);
+    private final Instant beforeStart = Instant.parse("2027-01-09T01:00:00Z");
 
     @Test void ranksOnlyRatedProvidersWithStockForEveryNight() {
         var event = request("KR", start.plusDays(2));
@@ -34,7 +36,7 @@ class EventSuggestionsTest {
         when(catalogue.branch("KR", "a", "a")).thenReturn(new Branch("a", "First hotel", "Street", "KR-SEL", "USD"));
         when(catalogue.branch("KR", "b", "b")).thenReturn(new Branch("b", "Second hotel", "Street", "KR-SEL", "USD"));
 
-        var reply = events.rank(event);
+        var reply = events.rank(event, beforeStart);
         assertEquals("SUCCESS", reply.status());
         assertEquals(List.of("a", "b"), reply.topProviders().stream().map(EventSuggestions.Suggestion::providerId).toList());
         assertEquals("First hotel", reply.topProviders().getFirst().name());
@@ -50,14 +52,32 @@ class EventSuggestionsTest {
         when(property.listings("KR", "KR-SEL", null, null, start, start.plusDays(1))).thenReturn(List.of(room("a", 1)));
         when(ratings.ratings(List.of("a"))).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE))
                 .thenReturn(List.of(stats("a", null)));
-        assertThrows(ResponseStatusException.class, () -> events.rank(event));
-        assertEquals("NO_AVAILABLE_PROVIDERS", events.rank(event).status());
+        assertThrows(ResponseStatusException.class, () -> events.rank(event, beforeStart));
+        assertEquals("NO_AVAILABLE_PROVIDERS", events.rank(event, beforeStart).status());
         verifyNoInteractions(catalogue);
     }
 
     @Test void mismatchedMarketDoesNotProbeAnyShard() {
         assertEquals("INVALID_LOCATION", events.rank(request("JP", start)).status());
         verifyNoInteractions(property, ratings, catalogue);
+    }
+
+    @Test void ongoingEventStartsAvailabilityOnTheMarketLocalDate() {
+        var end = start.plusDays(3);
+        var todayInSeoul = start.plusDays(1);
+        var event = request("KR", end);
+        when(property.market("KR", "KR-SEL")).thenReturn(Optional.of(new Market("KR", "KR-SEL", "Seoul", "Asia/Seoul")));
+        when(property.listings("KR", "KR-SEL", null, null, todayInSeoul, end)).thenReturn(List.of(room("a", 1)));
+        when(ratings.ratings(List.of("a"))).thenReturn(List.of(stats("a", 4.8)));
+        when(catalogue.branch("KR", "a", "a")).thenReturn(new Branch("a", "Hotel", "Street", "KR-SEL", "USD"));
+
+        var reply = events.rank(event, Instant.parse("2027-01-10T16:00:00Z"));
+        assertEquals("SUCCESS", reply.status());
+        assertEquals("Festival", reply.eventName());
+        assertEquals(start, reply.eventStartDate());
+        assertEquals(end, reply.eventEndDate());
+        verify(property).listings("KR", "KR-SEL", null, null, todayInSeoul, end);
+        verify(property, never()).listings("KR", "KR-SEL", null, null, start, end);
     }
 
     private EventSuggestions.Request request(String country, LocalDate end) {

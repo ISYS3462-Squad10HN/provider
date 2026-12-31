@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -103,7 +105,7 @@ class PostgresAccountRepositoryIntegrationTest {
 		assertFalse(repository.hasPendingLocalAccount(email));
 
 		byte[] png = {(byte) 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3};
-		repository.saveLogo(pending, png, "image/png");
+		repository.saveLogo(pending.providerId(), png, "image/png");
 		assertArrayEquals(png, repository.findLogo(pending).orElseThrow().content());
 
 		repository.updateProfile(pending.providerId(), "Updated Provider", "+821099999999", "Updated address", "HOTEL");
@@ -123,7 +125,7 @@ class PostgresAccountRepositoryIntegrationTest {
 				() -> repository.changeCountry(pending.providerId(), "US", "shard-0"));
 		assertTrue(cooldown.nextAllowedAt().isAfter(Instant.now()));
 
-		repository.deleteLogo(moved);
+		repository.deleteLogo(moved.providerId());
 		assertTrue(repository.findLogo(moved).isEmpty());
 		assertNull(repository.findAccount(moved).orElseThrow().logoVersion());
 	}
@@ -136,7 +138,7 @@ class PostgresAccountRepositoryIntegrationTest {
 		AccountRoute source = repository.createLocalAccount(
 				new RegistrationFields(email, phone, "KR", "Provider", "Address"), "password-hash", activation);
 		assertTrue(repository.activateLocalAccount(activation));
-		repository.saveLogo(source, new byte[] {1, 2, 3}, "image/png");
+		repository.saveLogo(source.providerId(), new byte[] {1, 2, 3}, "image/png");
 
 		var directory = databases.directory();
 		directory.execute("""
@@ -153,7 +155,7 @@ class PostgresAccountRepositoryIntegrationTest {
 			directory.execute("ALTER TABLE provider_account_route DROP CONSTRAINT test_block_country_move");
 		}
 
-		repository.deleteLogo(source);
+		repository.deleteLogo(source.providerId());
 		var sourceShard = databases.shard(source.shardId());
 		sourceShard.execute("""
 				CREATE TABLE test_hold_source_account (
@@ -178,6 +180,9 @@ class PostgresAccountRepositoryIntegrationTest {
 			assertEquals("JP", service.findAccountByIdentifier("PHONE", phone).orElseThrow().countryCode());
 			verify(cache).put("EMAIL", email, target);
 			verify(cache).put("PHONE", phone, target);
+			assertTrue(repository.isCurrentRoute("EMAIL", email, target));
+			assertFalse(repository.isCurrentRoute("EMAIL", email, source));
+			assertFalse(repository.isCurrentRoute("EMAIL", "different-" + email, target));
 		} finally {
 			sourceShard.execute("DROP TABLE test_hold_source_account");
 		}
@@ -201,6 +206,16 @@ class PostgresAccountRepositoryIntegrationTest {
 		assertEquals(route, repository.findRoute("EMAIL", email).orElseThrow());
 		assertEquals(route, repository.findRoute("PHONE", phone).orElseThrow());
 		assertTrue(repository.findAccount(new AccountRoute(route.providerId(), "shard-1")).isEmpty());
+
+		var cache = mock(AccountRouteCache.class);
+		when(cache.get("EMAIL", email)).thenReturn(Optional.of(route));
+		var observedRepository = spy(repository);
+		var service = new AccountDirectoryServiceImpl(observedRepository, cache,
+				new LoginCircuitBreakers(new AccountProperties()), new ShardResolver(databases));
+		assertEquals(route.providerId(), service.findAccountByIdentifier("EMAIL", email).orElseThrow().providerId());
+		assertEquals(route.providerId(), service.findAccountByIdentifier("PHONE", phone).orElseThrow().providerId());
+		verify(observedRepository, never()).findRoute("EMAIL", email);
+		verify(cache).put("PHONE", phone, route);
 	}
 
 	private static AccountProperties.Database database(String name) {

@@ -91,7 +91,7 @@ Browser requests from a separate frontend origin must include credentials (for e
 
 If a move stops before the directory commits, the source is still authoritative. A retry overwrites any unfinished destination copy. After the directory commits, the old row can be deleted. If deletion fails, the directory retains the cleanup marker so a profile read or repeat country request can retry it. Cleanup locks the route and checks that the old shard is still retired before deleting.
 
-The directory enforces unique email, phone, and provider-subject identifiers. Email and phone sign-in resolve the committed directory route before querying a shard. Redis uses hashed identifier keys and its cached routes are corrected when they differ from the directory. Login circuit breakers protect both directory and shard database calls.
+The directory enforces unique email, phone, and provider-subject identifiers. Email and phone sign-in first look up the route in Redis using a hashed identifier key. The directory verifies that a cached identifier, provider, and shard still match the active route before sign-in reads that shard. A cache miss or stale mapping is resolved from the directory. Login circuit breakers protect both directory and shard database calls.
 
 The country-of-residence key is required during account onboarding and groups related account records without relying on mutable login identifiers. The default login breaker opens after three destination failures for ten seconds, then lets one request probe recovery. Redis calls and connections give up after `ACCOUNT_REDIS_TIMEOUT` (2 seconds by default); without Redis, requests that need it answer `503` with `Retry-After`.
 

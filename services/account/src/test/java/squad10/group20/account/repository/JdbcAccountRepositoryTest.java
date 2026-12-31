@@ -70,6 +70,30 @@ class JdbcAccountRepositoryTest {
 	}
 
 	@Test
+	void logoWritesUseTheShardSelectedUnderTheDirectoryLock() {
+		var databases = mock(AccountDataSourceRegistry.class);
+		var directory = mock(JdbcTemplate.class);
+		var target = mock(JdbcTemplate.class);
+		var repository = new JdbcAccountRepository(databases, mock(ShardResolver.class));
+		when(databases.directory()).thenReturn(directory);
+		when(databases.shard("shard-0")).thenReturn(target);
+		doReturn(List.of(new AccountRoute("provider-1", "shard-0"))).when(directory).query(
+				ArgumentMatchers.contains("FOR UPDATE"), ArgumentMatchers.<RowMapper<AccountRoute>>any(),
+				ArgumentMatchers.eq("provider-1"));
+		doAnswer(invocation -> invocation.<TransactionCallback<?>>getArgument(0).doInTransaction(null))
+				.when(databases).inDirectoryTransaction(any());
+		when(target.update(anyString(), any(Object[].class))).thenReturn(1);
+		byte[] content = {1, 2, 3};
+
+		repository.saveLogo("provider-1", content, "image/png");
+		repository.deleteLogo("provider-1");
+
+		verify(target).update(ArgumentMatchers.contains("SET logo_content = ?"), ArgumentMatchers.eq(content),
+				ArgumentMatchers.eq("image/png"), anyString(), ArgumentMatchers.eq("provider-1"));
+		verify(target).update(ArgumentMatchers.contains("SET logo_content = NULL"), ArgumentMatchers.eq("provider-1"));
+	}
+
+	@Test
 	void countryChangeCopiesAccountSwitchesRouteAndRemovesSourceRecord() {
 		AccountDataSourceRegistry databases = mock(AccountDataSourceRegistry.class);
 		JdbcTemplate directory = mock(JdbcTemplate.class);
