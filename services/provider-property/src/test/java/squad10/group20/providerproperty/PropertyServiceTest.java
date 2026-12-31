@@ -3,6 +3,8 @@ package squad10.group20.providerproperty;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import squad10.group20.providerproperty.dto.PropertyMessages.*;
@@ -202,5 +204,28 @@ class PropertyServiceTest {
         var reply = service.rooms(new RoomsRequest("P", "R", null, null, 1));
         assertEquals("branch", reply.rooms().getFirst().branchId());
         assertEquals("R", reply.rooms().getFirst().roomId());
+        assertEquals(List.of(), reply.rooms().getFirst().images());
+    }
+
+    @Test void roomReplyKeepsTheFirstTenValidHttpsPhotosInDisplayOrder() {
+        var urls = IntStream.rangeClosed(1, 11)
+                .mapToObj(i -> "https://media.example.test/rooms/photo-" + i + ".webp")
+                .toList();
+        var photos = Stream.concat(
+                Stream.of("http://media.example.test/old.jpg", "/rooms/relative.jpg", "https://bad host/photo.jpg"),
+                urls.stream()).map(url -> new Photo(url, "")).toList();
+        var listing = new Listing("P", "Provider", "HOTEL", null, "branch", null, "JP-TYO", "R",
+                "Room", "DOUBLE_BED", 2, 2, 2, new BigDecimal("49.00"), "USD", List.of(), photos, null);
+        when(repository.countriesForProvider("P")).thenReturn(List.of("JP"));
+        when(repository.listings("JP", null, "P", null, null, null)).thenReturn(List.of(listing));
+        when(repository.listings("JP", null, "P", "R", null, null)).thenReturn(List.of(listing));
+
+        var list = service.rooms(new RoomsRequest("P", null, null, null, 1));
+        var detail = service.rooms(new RoomsRequest("P", "R", null, null, 1));
+
+        assertEquals("SUCCESS", list.status());
+        assertEquals("SUCCESS", detail.status());
+        assertEquals(urls.subList(0, 10), list.rooms().getFirst().images());
+        assertEquals(list.rooms().getFirst().images(), detail.rooms().getFirst().images());
     }
 }
