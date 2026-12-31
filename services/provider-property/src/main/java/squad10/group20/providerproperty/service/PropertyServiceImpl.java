@@ -1,6 +1,7 @@
 package squad10.group20.providerproperty.service;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -23,6 +24,7 @@ import squad10.group20.providerproperty.repository.PropertyRepository;
 
 @Service
 public class PropertyServiceImpl implements PropertyService {
+    private static final int MAX_ROOM_PHOTOS = 10;
     private static final Set<String> TYPES = Set.of("BUNK_BED", "SINGLE_TWIN_BED", "DOUBLE_BED");
     private static final Set<String> CATEGORIES = Set.of("RESORT", "HOTEL", "MOTEL_HOSTEL", "HOMESTAY");
     private static final Set<String> AMENITIES = Set.of("FREE_WIFI", "KITCHEN", "WASHING_MACHINE", "PETS_ALLOWED");
@@ -135,10 +137,23 @@ public class PropertyServiceImpl implements PropertyService {
             List<Room> rooms = listings.stream().filter(l -> l.availableQuantity() >= quantity)
                     .sorted(Comparator.comparing(Listing::roomId))
                     .map(l -> new Room(l.roomId(), l.branchId(), l.address(), l.roomName(), l.roomType(),
-                            l.availableQuantity(), prices.convert(l.price(), l.currency()), l.amenities(), l.photos().stream().map(Photo::url).toList(), l.policy())).toList();
+                            l.availableQuantity(), prices.convert(l.price(), l.currency()), l.amenities(),
+                            l.photos().stream().map(Photo::url).filter(PropertyServiceImpl::isHttpsPhoto)
+                                    .limit(MAX_ROOM_PHOTOS).toList(),
+                            l.policy())).toList();
             return new RoomsReply("SUCCESS", r.providerId(), first.providerName(), first.category(), rooms, null);
         } catch (DataAccessException | IllegalArgumentException exception) {
             return roomsFailure(r.providerId(), "FAILURE", "ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
+        }
+    }
+
+    private static boolean isHttpsPhoto(String url) {
+        if (url == null || !url.startsWith("https://")) return false;
+        try {
+            var uri = URI.create(url);
+            return uri.getHost() != null && uri.getRawUserInfo() == null;
+        } catch (IllegalArgumentException invalidUrl) {
+            return false;
         }
     }
 
