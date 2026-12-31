@@ -86,6 +86,14 @@ public class Reservations {
         }
     }
 
+    private static Instant instant(JsonNode body, String field) {
+        try {
+            return Instant.parse(required(body, field));
+        } catch (DateTimeParseException error) {
+            throw invalid("Invalid " + field);
+        }
+    }
+
     private Terms terms(JsonNode b) {
         var in = date(b,"checkInDate");
         var out = date(b,"checkOutDate");
@@ -96,7 +104,7 @@ public class Reservations {
         String tier = required(b,"membershipTier");
         if (nights < 1 || nights > 30 || adults < 1 || children < 0 || count < 1 || count > (long) adults + children
                 || !Set.of("PREMIUM","STANDARD").contains(tier)) throw invalid("Invalid stay or membership.");
-        Instant validUntil = tier.equals("PREMIUM") ? Instant.parse(required(b,"membershipValidUntil")) : null;
+        Instant validUntil = tier.equals("PREMIUM") ? instant(b,"membershipValidUntil") : null;
         return new Terms(new Stay(required(b,"providerId"),required(b,"roomId"),in,out,count),adults,children,tier,validUntil);
     }
 
@@ -187,7 +195,7 @@ public class Reservations {
         var amount = value.path("amountMinor");
         if (!amount.isIntegralNumber() || !amount.canConvertToLong()) throw invalid("Invalid payment amount.");
         var payment = new Payment(required(value,"paymentId"),required(value,"status"),amount.asLong(),
-                required(value,"currency"),required(value,"providerReference"),Instant.parse(required(value,"capturedAt")));
+                required(value,"currency"),required(value,"providerReference"),instant(value,"capturedAt"));
         if (!payment.status().equals("CAPTURED") || !payment.currency().matches("[A-Z]{3}") || payment.amountMinor() < 0
                 || payment.capturedAt().isBefore(quote.issuedAt()) || payment.capturedAt().isAfter(Instant.now()))
             throw invalid("Invalid capture evidence.");
