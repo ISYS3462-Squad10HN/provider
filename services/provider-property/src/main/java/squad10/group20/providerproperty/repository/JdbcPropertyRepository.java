@@ -44,6 +44,7 @@ public class JdbcPropertyRepository implements PropertyRepository {
 
     @Override
     public Optional<Market> market(String country, String cityCode) {
+        if (!shards.containsKey(country)) return Optional.empty();
         return directory.query("SELECT country_code, city_code, name, time_zone FROM market WHERE country_code=? AND city_code=?",
                 (rs, row) -> new Market(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)),
                 country, cityCode).stream().findFirst();

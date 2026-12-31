@@ -56,6 +56,21 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
+	public boolean isCurrentRoute(String identifierType, String identifier, AccountRoute route) {
+		return Boolean.TRUE.equals(databases.directory().queryForObject("""
+				SELECT EXISTS (
+				  SELECT 1
+				  FROM provider_account_route account_route
+				  JOIN provider_login_identifier login ON login.provider_id = account_route.provider_id
+				    AND login.shard_id = account_route.shard_id
+				  WHERE account_route.provider_id = ? AND account_route.shard_id = ?
+				    AND account_route.status = 'ACTIVE'
+				    AND login.identifier_type = ? AND login.normalized_value = ?
+				)
+				""", Boolean.class, route.providerId(), route.shardId(), identifierType, identifier));
+	}
+
+	@Override
 	public Optional<AccountRoute> findSsoRoute(String provider, String subject) {
 		return findRoute("SSO", ssoIdentifier(provider, subject));
 	}
@@ -281,18 +296,7 @@ public class JdbcAccountRepository implements AccountRepository {
 		JdbcTemplate directory = databases.directory();
 		try {
 			databases.inDirectoryTransaction(transaction -> {
-				var routes = directory.query("""
-						SELECT provider_id, shard_id
-						FROM provider_account_route
-						WHERE provider_id = ? AND status = 'ACTIVE'
-						FOR UPDATE
-						""", (rs, rowNum) -> new AccountRoute(
-								rs.getString("provider_id"), rs.getString("shard_id")),
-						providerId);
-				if (routes.isEmpty()) {
-					throw new AccountUnavailableException("Provider account is unavailable");
-				}
-				AccountRoute route = routes.getFirst();
+				AccountRoute route = lockActiveRoute(providerId);
 				int identifierUpdated = directory.update("""
 						UPDATE provider_login_identifier
 						SET normalized_value = ?
@@ -317,9 +321,9 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
-	public void saveLogo(AccountRoute route, byte[] content, String contentType) {
+	public void saveLogo(String providerId, byte[] content, String contentType) {
 		databases.inDirectoryTransaction(transaction -> {
-			lockActiveRoute(route);
+			AccountRoute route = lockActiveRoute(providerId);
 			int updated = databases.shard(route.shardId()).update("""
 					UPDATE provider_account
 					SET logo_content = ?, logo_content_type = ?, logo_version = ?, logo_url = NULL
@@ -333,9 +337,9 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
-	public void deleteLogo(AccountRoute route) {
+	public void deleteLogo(String providerId) {
 		databases.inDirectoryTransaction(transaction -> {
-			lockActiveRoute(route);
+			AccountRoute route = lockActiveRoute(providerId);
 			int updated = databases.shard(route.shardId()).update("""
 					UPDATE provider_account
 					SET logo_content = NULL, logo_content_type = NULL, logo_url = NULL, logo_version = NULL
@@ -359,7 +363,7 @@ public class JdbcAccountRepository implements AccountRepository {
 				route.providerId()).stream().findFirst();
 	}
 
-	private void lockActiveRoute(AccountRoute expectedRoute) {
+	private AccountRoute lockActiveRoute(String providerId) {
 		var routes = databases.directory().query("""
 				SELECT provider_id, shard_id
 				FROM provider_account_route
@@ -367,10 +371,11 @@ public class JdbcAccountRepository implements AccountRepository {
 				FOR UPDATE
 				""", (rs, rowNum) -> new AccountRoute(
 						rs.getString("provider_id"), rs.getString("shard_id")),
-				expectedRoute.providerId());
-		if (routes.isEmpty() || !routes.getFirst().equals(expectedRoute)) {
+				providerId);
+		if (routes.isEmpty()) {
 			throw new AccountUnavailableException("Provider account is unavailable");
 		}
+		return routes.getFirst();
 	}
 
 	@Override

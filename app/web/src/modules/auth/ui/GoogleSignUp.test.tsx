@@ -6,10 +6,11 @@ import { urls } from '@/shared/config/urls'
 import { HttpError } from '@/shared/http/httpClient'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { errorIsAtTheButtons } from '@/test/screen'
-import { rememberReturn } from '../returnTo'
+import { rememberReturn, takeReturn } from '../returnTo'
 import { authService, type SsoExchange } from '../services/authService'
 import { CompleteSignUpForm } from './CompleteSignUpForm'
 import { GoogleCallback } from './GoogleCallback'
+import { RegisterForm } from './RegisterForm'
 
 afterEach(cleanup)
 
@@ -38,6 +39,7 @@ function renderAt(path: string) {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
+          <Route path="/register" element={<RegisterForm />} />
           <Route path="/auth/callback" element={<GoogleCallback />} />
           <Route path="/register/complete" element={<CompleteSignUpForm />} />
           <Route path="/bookings" element={<p>bookings page</p>} />
@@ -73,6 +75,19 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   useSessionStore.getState().signOut()
+})
+
+it('starts Google signup from registration without keeping an earlier sign-in destination', () => {
+  const url = '/oauth2/authorization/google'
+  vi.spyOn(authService, 'googleSignInUrl').mockReturnValue(url)
+  rememberReturn('/subscription/return')
+  renderAt('/register')
+
+  const link = screen.getByRole('link', { name: 'Sign up with Google' })
+  expect(link.getAttribute('href')).toBe(url)
+  link.addEventListener('click', (event) => event.preventDefault())
+  fireEvent.click(link)
+  expect(takeReturn()).toBe('/bookings')
 })
 
 describe('Google callback', () => {

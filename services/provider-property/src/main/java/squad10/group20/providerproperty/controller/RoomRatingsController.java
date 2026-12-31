@@ -22,6 +22,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public class RoomRatingsController implements ConsumerSeekAware {
     static final String REQUEST = "rs.pp.cp.rating-statistics.request";
     static final String REPLY = "rs.cp.pp.rating-statistics.reply";
+    private static final Set<String> CATEGORIES = Set.of("SERVICE", "FRIENDLINESS", "ROOM");
+    private static final Set<String> STAR_GROUPS = Set.of("1_2_STARS", "3_STARS", "4_5_STARS");
     @JsonIgnoreProperties(ignoreUnknown=true)
     public record PresetOption(String starGroup, String optionCode, String label, int selectionCount,
                                BigDecimal percentage) {}
@@ -60,10 +62,9 @@ public class RoomRatingsController implements ConsumerSeekAware {
                     || reply.providers().size() != providerIds.size()
                     || reply.providers().stream().anyMatch(stats -> stats == null
                             || !validScore(stats.overallRating(), stats.overallRatingCount())
-                            || stats.subcategories() == null || stats.subcategories().stream().anyMatch(category ->
-                                    category == null || category.ratingCount() == null
-                                    || !validScore(category.averageScore(), category.ratingCount())
-                                    || category.presetOptions() == null))
+                            || stats.subcategories() == null
+                            || stats.subcategories().stream().anyMatch(category -> !validCategory(category))
+                            || stats.subcategories().stream().map(Category::category).distinct().count() != stats.subcategories().size())
                     || !reply.providers().stream().map(Stats::providerId).collect(java.util.stream.Collectors.toSet())
                             .equals(Set.copyOf(providerIds))) return null;
             return reply.providers();
@@ -72,6 +73,17 @@ public class RoomRatingsController implements ConsumerSeekAware {
 
     private static boolean validScore(Double average, int count) {
         return count == 0 ? average == null : count > 0 && average != null && average >= 1 && average <= 5;
+    }
+
+    private static boolean validCategory(Category category) {
+        return category != null && category.category() != null && CATEGORIES.contains(category.category())
+                && category.ratingCount() != null && validScore(category.averageScore(), category.ratingCount())
+                && category.presetOptions() != null && category.presetOptions().stream().allMatch(option ->
+                        option != null && option.starGroup() != null && STAR_GROUPS.contains(option.starGroup())
+                        && option.label() != null && !option.label().isBlank()
+                        && option.selectionCount() >= 0 && option.selectionCount() <= category.ratingCount()
+                        && option.percentage() != null && option.percentage().signum() >= 0
+                        && option.percentage().compareTo(BigDecimal.valueOf(100)) <= 0);
     }
 
     @GetMapping("/api/search/providers/{id}/comments")

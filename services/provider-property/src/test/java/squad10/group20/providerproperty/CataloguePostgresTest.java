@@ -319,6 +319,58 @@ class CataloguePostgresTest {
         assertEquals(0, night.availableQuantity());
     }
 
+    @Test void activeInventoryHoldBlocksBothRoomAndBranchArchival() {
+        var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Held room", "Street", "JP-TYO"));
+        var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        var checkIn = LocalDate.now(ZoneId.of("Asia/Tokyo")).plusDays(1);
+        String allocationId = UUID.randomUUID().toString();
+        assertTrue(catalogue.withOwnerLock("JP", owner.id(), () -> catalogue.holdInventory(
+                "JP", allocationId, owner.id(), room.roomId(), checkIn, checkIn.plusDays(1), 1, () -> true)));
+
+        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
+                () -> catalogue.archiveRoom("JP", owner.id(), room.roomId())).kind());
+        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
+                () -> catalogue.archiveBranch("JP", owner.id(), branch.branchId())).kind());
+        assertEquals(room.roomId(), catalogue.room("JP", owner.id(), room.roomId()).roomId());
+
+        catalogue.releaseInventory("JP", allocationId);
+        catalogue.archiveBranch("JP", owner.id(), branch.branchId());
+        assertTrue(catalogue.archivedRooms("JP", owner.id()).stream()
+                .anyMatch(archived -> archived.roomId().equals(room.roomId())));
+    }
+
+    @Test void photoLimitAppliesToUploadsAndRemovingOneFreesASlot() {
+        var room = newRoom(2);
+        var upload = new ImageUpload(new byte[] {1, 2}, "image/png", null);
+        for (int i = 0; i < 10; i++) catalogue.addImage("JP", owner.id(), room.roomId(), upload);
+
+        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
+                () -> catalogue.addImage("JP", owner.id(), room.roomId(), upload)).kind());
+        var images = catalogue.room("JP", owner.id(), room.roomId()).images();
+        assertEquals(10, images.size());
+        catalogue.removeImage("JP", owner.id(), room.roomId(), images.getFirst().imageId());
+        catalogue.addImage("JP", owner.id(), room.roomId(), upload);
+        assertEquals(10, catalogue.room("JP", owner.id(), room.roomId()).images().size());
+    }
+
+    @Test void expiredPackagesCannotBeAssignedFromEitherRoomOrPackageEditing() {
+        var room = newRoom(2);
+        var otherRoom = newRoom(2);
+        var policy = catalogue.savePolicy("JP", owner.id(), null, discount("Assignment expiry", 10, null, true));
+        catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(policy.policyId(), 2));
+        catalogue.savePolicy("JP", owner.id(), policy.policyId(), discount("Assignment expiry", 10,
+                LocalDate.now(ZoneId.of("Asia/Tokyo")).minusDays(1), true));
+
+        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
+                () -> catalogue.saveRoom("JP", owner.id(), null, otherRoom.roomId(), input(policy.policyId(), 2))).kind());
+        assertThrows(CatalogueException.class,
+                () -> catalogue.savePolicyRooms("JP", owner.id(), policy.policyId(), List.of(otherRoom.roomId())));
+        assertNull(catalogue.room("JP", owner.id(), otherRoom.roomId()).policyId());
+        assertEquals(policy.policyId(), catalogue.saveRoom("JP", owner.id(), null, room.roomId(),
+                input(policy.policyId(), 3)).policyId());
+        assertNull(catalogue.saveRoom("JP", owner.id(), null, room.roomId(), input(null, 3)).policyId());
+    }
+
     @Test void replacingPolicyRoomsIsAtomicAndPreservesHistory() {
         var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Assignment", "Street", "JP-TYO"));
         var otherBranch = catalogue.saveBranch("JP", other.id(), null, new BranchInput("Other", "Street", "JP-TYO"));

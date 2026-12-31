@@ -110,7 +110,7 @@ src/
 | Route | Screen (module) | Status |
 |---|---|---|
 | `/sign-in` | F-01 Sign in, email or phone + password, Continue with Google (auth) | built |
-| `/register` | F-02 Register (auth) | placeholder |
+| `/register` | F-02 Start Google registration (auth) | built |
 | `/bookings`, `/bookings/:id` | W-01 Bookings tabs and search, W-02 booking panel: approve, cancel, archive (bookings); getting-started list for a new provider (onboarding) | built |
 | `/branches` | W-03 Branches, D-07 add branch (catalogue) | built |
 | `/branches/:id` | W-04 Branch rooms, D-07 edit branch, D-04 archive room (catalogue) | built |

@@ -92,12 +92,13 @@ class RoomRatingsControllerTest {
             ids.add(new String(correlation.value(), java.nio.charset.StandardCharsets.UTF_8));
             sentAt.add(new String(request.headers().lastHeader("sentAt").value(),
                     java.nio.charset.StandardCharsets.UTF_8));
-            String body = ids.size() == 1 ? "{\"status\":\"SUCCESS\",\"providers\":[null]}" : """
+            String valid = """
                     {"status":"SUCCESS","providers":[{"providerId":"a","overallRating":4.5,"overallRatingCount":42,
                     "subcategories":[{"category":"SERVICE","averageScore":4.8,"ratingCount":40,"presetOptions":[
                     {"starGroup":"4_5_STARS","optionCode":"FOOD","label":"Delicious food","selectionCount":21,"percentage":60.5}
                     ]}]}]}
                     """;
+            String body = ids.size() == 1 ? valid.replace("60.5", "101") : valid;
             var reply = new ConsumerRecord<>(RoomRatingsController.REPLY, 0, 0, "a", body);
             reply.headers().add(correlation);
             controller.receive(reply);

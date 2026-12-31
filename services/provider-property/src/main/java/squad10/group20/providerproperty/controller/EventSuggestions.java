@@ -3,6 +3,7 @@ package squad10.group20.providerproperty.controller;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -19,7 +20,8 @@ public class EventSuggestions {
             String eventCountry, String eventCityCode, LocalDate eventStartDate, LocalDate eventEndDate) {}
     record Suggestion(String providerId, String accommodationProviderName, String name, String type,
             String logoUrl, BigDecimal pricePerNight, double overallRating, int availableRooms) {}
-    record Reply(String favoriteId, String eventId, String eventCity, String eventCountry, String eventCityCode,
+    record Reply(String favoriteId, String eventId, String eventName, String eventCity, String eventCountry,
+            String eventCityCode, LocalDate eventStartDate, LocalDate eventEndDate,
             String status, Instant publishedAt, List<Suggestion> topProviders) {}
 
     private final PropertyRepository property;
@@ -47,12 +49,19 @@ public class EventSuggestions {
     }
 
     Reply rank(Request event) {
+        return rank(event, Instant.now());
+    }
+
+    Reply rank(Request event, Instant now) {
         String country = event.eventCountry();
         String city = event.eventCityCode();
-        if (!city.startsWith(country + "-") || property.market(country, city).isEmpty()) {
-            return reply(event, "INVALID_LOCATION", List.of());
-        }
-        LocalDate start = event.eventStartDate();
+        if (!city.startsWith(country + "-")) return reply(event, now, "INVALID_LOCATION", List.of());
+        var market = property.market(country, city);
+        if (market.isEmpty()) return reply(event, now, "INVALID_LOCATION", List.of());
+
+        LocalDate today = now.atZone(ZoneId.of(market.get().timeZone())).toLocalDate();
+        if (today.isAfter(event.eventEndDate())) return reply(event, now, "NO_AVAILABLE_PROVIDERS", List.of());
+        LocalDate start = event.eventStartDate().isBefore(today) ? today : event.eventStartDate();
         LocalDate checkout = start.equals(event.eventEndDate()) ? start.plusDays(1) : event.eventEndDate();
         var available = new LinkedHashMap<String, List<Listing>>();
         for (var listing : property.listings(country, city, null, null, start, checkout)) {
@@ -70,7 +79,7 @@ public class EventSuggestions {
                 .sorted(Comparator.comparing(RoomRatingsController.Stats::overallRating).reversed()
                         .thenComparing(RoomRatingsController.Stats::providerId))
                 .limit(2).map(stats -> suggestion(country, stats, available.get(stats.providerId()))).toList();
-        return reply(event, top.isEmpty() ? "NO_AVAILABLE_PROVIDERS" : "SUCCESS", top);
+        return reply(event, now, top.isEmpty() ? "NO_AVAILABLE_PROVIDERS" : "SUCCESS", top);
     }
 
     private Suggestion suggestion(String country, RoomRatingsController.Stats stats, List<Listing> rooms) {
@@ -89,8 +98,8 @@ public class EventSuggestions {
         return value != null && !value.isBlank() && value.length() <= 64;
     }
 
-    private static Reply reply(Request event, String status, List<Suggestion> providers) {
-        return new Reply(event.favoriteId(), event.eventId(), event.eventCity(), event.eventCountry(),
-                event.eventCityCode(), status, Instant.now(), providers);
+    private static Reply reply(Request event, Instant now, String status, List<Suggestion> providers) {
+        return new Reply(event.favoriteId(), event.eventId(), event.eventName(), event.eventCity(), event.eventCountry(),
+                event.eventCityCode(), event.eventStartDate(), event.eventEndDate(), status, now, providers);
     }
 }
