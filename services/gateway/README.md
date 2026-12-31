@@ -70,7 +70,7 @@ The gateway's own errors use `application/problem+json`, like the services. Erro
 | 503 | The service is down or none is registered, or sign-in can't be checked. `Retry-After: 10` |
 | 504 | No answer within 30 seconds (15 for sign-in) |
 
-- **Reads try another copy** when the first can't be reached. For booking, which has two (PP-BOOK-U01), approving, cancelling and archiving do too. Only a request that never arrived is sent again: when a copy breaks off in the middle, the answer is 502.
+- **Reads try another copy** when the first can't be reached, never one that the same request already tried. For booking, which has two (PP-BOOK-U01), approving, cancelling and archiving do too. Only a request that never arrived is sent again: when a copy breaks off in the middle, the answer is 502.
 - **Sign-in fails fast (BE-U08).** After five failures in a row to reach account, callers get 503 at once. After ten seconds the next two requests are let through as a test, and if they work everyone gets through again. A 503 that account sends itself, because one country's database is down, doesn't count, so the other country keeps working.
 
 ## HTTPS

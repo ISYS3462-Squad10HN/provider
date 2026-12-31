@@ -50,7 +50,7 @@ The data is in [`seed/data.mjs`](seed/data.mjs). The script adds it through the 
 
 ```sh
 node check.mjs              # HTTPS, both shards, session cookie, photos, booking, room search and price quotes over Kafka
-node check.mjs --failover   # also stops one web container and booking for a moment
+node check.mjs --failover   # also stops one web container, and booking while a booking is approved
 node check.mjs --messages   # also prints the Kafka messages of the room lookups and price quotes
 ```
 
