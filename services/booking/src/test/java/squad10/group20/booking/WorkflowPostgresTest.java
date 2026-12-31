@@ -5,6 +5,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.*;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,10 +23,12 @@ class WorkflowPostgresTest {
     static final String SCHEMA = "workflow_"+UUID.randomUUID().toString().replace("-","");
     static JdbcTemplate admin;
     static HttpServer account;
+    static final java.util.concurrent.atomic.AtomicBoolean premiumPolicyActive = new java.util.concurrent.atomic.AtomicBoolean(true);
     @Autowired WorkflowController workflow;
     @Autowired RoomArchiveGuard guard;
     @Autowired JdbcTemplate db;
     @Autowired Reservations reservations;
+    @Autowired ReservationKafka kafka;
     @Autowired tools.jackson.databind.ObjectMapper json;
 
     @DynamicPropertySource static void settings(DynamicPropertyRegistry p) throws Exception {
@@ -42,11 +45,35 @@ class WorkflowPostgresTest {
             exchange.sendResponseHeaders(200,body.length);
             try (var out = exchange.getResponseBody()) { out.write(body); }
         });
+        account.createContext("/internal/booking-inventory/quote", exchange -> {
+            var stay = new tools.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody());
+            String discount = "discount-room".equals(stay.path("roomId").stringValue(null)) && premiumPolicyActive.get()
+                    ? ",\"discountId\":\"premium-policy\",\"discountName\":\"Premium\",\"discountPercentage\":10,\"discountRevision\":1"
+                    : "";
+            byte[] body = ("""
+                    {"country":"JP","branchId":"joint-branch","branchName":"Tokyo",
+                    "roomName":"Double","providerName":"Joint test hotel","maxGuests":2,
+                    "available":3,"nightlyPrice":60
+                    """ + discount + "}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var out = exchange.getResponseBody()) { out.write(body); }
+        });
+        account.createContext("/internal/booking-inventory/hold", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, 4);
+            try (var out = exchange.getResponseBody()) { out.write("true".getBytes(StandardCharsets.UTF_8)); }
+        });
+        account.createContext("/internal/booking-inventory/release", exchange -> {
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
         account.start();
         p.add("BOOKING_JDBC_URL",()->url+"?currentSchema="+SCHEMA);
         p.add("BOOKING_DB_USER",()->user);
         p.add("BOOKING_DB_PASSWORD",()->password);
         p.add("BOOKING_ACCOUNT_URL",()->"http://127.0.0.1:"+account.getAddress().getPort());
+        p.add("BOOKING_PROPERTY_URL",()->"http://127.0.0.1:"+account.getAddress().getPort());
         p.add("BOOKING_INTERNAL_KEY",()->"integration-test-key");
     }
 
@@ -61,6 +88,112 @@ class WorkflowPostgresTest {
                 .put("checkInDate", "2030-01-01").put("checkOutDate", "2030-02-30");
         var error = assertThrows(ResponseStatusException.class, () -> reservations.quote(request));
         assertEquals(400, error.getStatusCode().value());
+    }
+
+    @Test void paidBookingReplaysAndShowsOnlyTheCurrentSettlementAfterCustomerCancellation() {
+        var request = quoteAndCapture("joint-approval");
+        assertEquals("UNKNOWN", reservations.status(request).get("result"));
+        var created = reservations.create(request);
+        assertEquals(created, reservations.create(request));
+        assertEquals("PENDING_APPROVAL", created.get("bookingStatus"));
+        String bookingId = (String) created.get("bookingId");
+
+        assertEquals("CONFIRMED", workflow.approve("Bearer demo", bookingId).get("status").asString());
+        var approved = reservations.status(request);
+        var release = (Reservations.Decision) approved.get("paymentDecision");
+        assertEquals("RELEASE", release.action());
+        workflow.approve("Bearer demo", bookingId);
+        assertEquals(approved, reservations.status(request));
+        var released = settlement(request, bookingId, release);
+        released.putObject("releaseResult").put("status", "SUCCEEDED");
+        reservations.settlement(released);
+        assertEquals("RELEASED", workflow.detail("Bearer demo", bookingId).get("paymentStatus").asString());
+
+        request.put("bookingId", bookingId).put("cancelledBy", "CUSTOMER");
+        assertEquals("ACCEPTED", reservations.cancel(request).get("decision"));
+        var cancelled = reservations.status(request);
+        assertEquals("ACCEPTED", reservations.cancel(request).get("decision"));
+        assertEquals(cancelled, reservations.status(request));
+        var refund = (Reservations.Decision) cancelled.get("paymentDecision");
+        assertEquals("REFUND", refund.action());
+        var refunded = settlement(request, bookingId, refund);
+        refunded.putObject("customerRefund").put("status", "SUCCEEDED");
+        refunded.putObject("providerRecovery").put("status", "SUCCEEDED");
+        reservations.settlement(refunded);
+        reservations.settlement(refunded);
+        reservations.settlement(released.put("settlementRevision", 2));
+        var view = workflow.detail("Bearer demo", bookingId);
+        assertEquals("CANCELLED", view.get("status").asString());
+        assertEquals("CUSTOMER", view.get("cancelledBy").asString());
+        assertEquals("REFUNDED", view.get("paymentStatus").asString());
+        assertEquals(2, db.queryForObject("""
+                SELECT count(*) FROM booking_outbox WHERE order_id='joint-approval' AND kind='BOOKING_OUTCOME'
+                """, Integer.class));
+    }
+
+    @Test void receptionistRefusalKeepsOneRefundDecisionOnReplay() {
+        var request = quoteAndCapture("joint-refusal");
+        String bookingId = (String) reservations.create(request).get("bookingId");
+        workflow.cancel("Bearer demo", bookingId, new WorkflowController.Cancellation("Unavailable"));
+        var decision = reservations.status(request);
+        workflow.cancel("Bearer demo", bookingId, new WorkflowController.Cancellation("Unavailable"));
+        assertEquals(decision, reservations.status(request));
+        assertEquals("REFUND", ((Reservations.Decision) decision.get("paymentDecision")).action());
+        assertEquals("PROVIDER", workflow.detail("Bearer demo", bookingId).get("cancelledBy").asString());
+        assertEquals(1, db.queryForObject("""
+                SELECT count(*) FROM booking_outbox WHERE order_id='joint-refusal' AND kind='BOOKING_OUTCOME'
+                """, Integer.class));
+    }
+
+    @Test void appliesOnlyAnEligiblePolicyAndKeepsIssuedQuotesAfterCancellation() {
+        var now = java.time.Instant.now();
+        var standard = quoteRequest("discount-standard", "discount-room");
+        var expired = quoteRequest("discount-expired", "discount-room").put("membershipTier", "PREMIUM")
+                .put("membershipValidUntil", now.minusSeconds(60).toString());
+        var premium = quoteRequest("discount-premium", "discount-room").put("membershipTier", "PREMIUM")
+                .put("membershipValidUntil", now.plusSeconds(3600).toString());
+        assertEquals(12000L, reservations.quote(standard).get("amountMinor"));
+        assertEquals(12000L, reservations.quote(expired).get("amountMinor"));
+        var issued = reservations.quote(premium);
+        assertEquals(10800L, issued.get("amountMinor"));
+        assertEquals(1200L, issued.get("discountAmountMinor"));
+        assertEquals("premium-policy", issued.get("appliedDiscountId"));
+
+        premiumPolicyActive.set(false);
+        try {
+            assertEquals(issued, reservations.quote(premium));
+            var afterCancellation = premium.deepCopy().put("orderId", "discount-after-cancellation");
+            assertEquals(12000L, reservations.quote(afterCancellation).get("amountMinor"));
+        } finally {
+            premiumPolicyActive.set(true);
+        }
+    }
+
+    private tools.jackson.databind.node.ObjectNode quoteRequest(String orderId, String roomId) {
+        var arrival = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tokyo")).plusDays(10);
+        return json.createObjectNode().put("originSquadId", "SQUAD-10").put("orderId", orderId)
+                .put("providerId", "owner").put("roomId", roomId).put("checkInDate", arrival.toString())
+                .put("checkOutDate", arrival.plusDays(2).toString()).put("roomQuantity", 1)
+                .put("adults", 2).put("children", 0).put("membershipTier", "STANDARD");
+    }
+
+    private tools.jackson.databind.node.ObjectNode quoteAndCapture(String orderId) {
+        var request = quoteRequest(orderId, "joint-room");
+        var quote = reservations.quote(request);
+        assertEquals(12000L, quote.get("amountMinor"));
+        request.put("quoteId", (String) quote.get("quoteId")).put("customerId", "joint-guest");
+        request.putObject("payment").put("paymentId", orderId + "-payment").put("status", "CAPTURED")
+                .put("amountMinor", 12000).put("currency", "USD").put("providerReference", orderId + "-capture")
+                .put("capturedAt", java.time.Instant.now().toString());
+        return request;
+    }
+
+    private tools.jackson.databind.node.ObjectNode settlement(tools.jackson.databind.JsonNode order,
+            String bookingId, Reservations.Decision decision) {
+        return json.createObjectNode().put("originSquadId", "SQUAD-10").put("orderId", order.get("orderId").asString())
+                .put("bookingId", bookingId).put("paymentActionId", decision.paymentActionId())
+                .put("action", decision.action()).put("amountMinor", decision.amountMinor())
+                .put("currency", decision.currency()).put("settlementRevision", 1);
     }
 
     @Test void listArchiveAndProtectRooms() {
@@ -128,5 +261,56 @@ class WorkflowPostgresTest {
         assertEquals("2030-01-01T01:00:00Z", detail.get("refundUpdatedAt").asString());
         assertEquals(404, assertThrows(ResponseStatusException.class,
                 () -> workflow.detail("Bearer other","bkg-historical")).getStatusCode().value());
+    }
+
+    @Test void historicalFailedRefundUsesItsAuthorizedAmountAndRecoversTheOriginalTimeOnReplay() throws Exception {
+        var request = quoteAndCapture("historical-refund");
+        String bookingId = (String) reservations.create(request).get("bookingId");
+        workflow.cancel("Bearer demo", bookingId, new WorkflowController.Cancellation("Unavailable"));
+        var decision = (Reservations.Decision) reservations.status(request).get("paymentDecision");
+        var failed = settlement(request, bookingId, decision).put("settlementRevision", 2);
+        failed.putObject("customerRefund").put("status", "FAILED").put("failureCode", "card_expired");
+        failed.putObject("providerRecovery").put("status", "NOT_REQUIRED");
+
+        db.update("""
+                UPDATE booking_payment_action SET revision=2,payload=?::jsonb WHERE action_id=?
+                """, failed.toString(), decision.paymentActionId());
+        db.update("""
+                UPDATE booking_workflow SET snapshot=(snapshot - 'refundAmount' - 'refundUpdatedAt') ||
+                    '{"paymentStatus":"FAILED","refundFailureReason":"card_expired","totalPrice":180}'::jsonb
+                WHERE booking_id=?
+                """, bookingId);
+
+        var detail = workflow.detail("Bearer demo", bookingId);
+        assertEquals(120, detail.path("refundAmount").asInt());
+        assertEquals(180, detail.path("totalPrice").asInt());
+        assertFalse(detail.hasNonNull("refundUpdatedAt"));
+        var row = workflow.list("Bearer demo","CANCELLED",bookingId,null,null,null,null,null,"requested-desc")
+                .items().getFirst();
+        assertEquals(120, row.path("refundAmount").asInt());
+        assertEquals(404, assertThrows(ResponseStatusException.class,
+                () -> workflow.detail("Bearer other", bookingId)).getStatusCode().value());
+
+        replaySettlement(failed.deepCopy().put("settlementRevision", 1), "2026-12-20T02:00:00Z");
+        var differentPayload = failed.deepCopy();
+        differentPayload.putObject("customerRefund").put("status", "FAILED").put("failureCode", "another_code");
+        replaySettlement(differentPayload, "2026-12-20T03:00:00Z");
+        assertFalse(workflow.detail("Bearer demo", bookingId).hasNonNull("refundUpdatedAt"));
+
+        replaySettlement(failed, "2026-12-20T04:00:00Z");
+        replaySettlement(failed, "2026-12-20T05:00:00Z");
+        var recovered = workflow.detail("Bearer demo", bookingId);
+        assertEquals("FAILED", recovered.path("paymentStatus").asString());
+        assertEquals("card_expired", recovered.path("refundFailureReason").asString());
+        assertEquals("2026-12-20T04:00:00Z", recovered.path("refundUpdatedAt").asString());
+        assertEquals(2L, db.queryForObject("SELECT revision FROM booking_payment_action WHERE action_id=?",
+                Long.class, decision.paymentActionId()));
+    }
+
+    private void replaySettlement(tools.jackson.databind.JsonNode body, String occurredAt) throws Exception {
+        var message = new ConsumerRecord<>(ReservationKafka.SETTLEMENT, 0, 0L,
+                body.path("orderId").asString(), body.toString());
+        message.headers().add("occurredAt", occurredAt.getBytes(StandardCharsets.UTF_8));
+        kafka.consume(message);
     }
 }

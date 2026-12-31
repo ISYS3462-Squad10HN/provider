@@ -37,7 +37,7 @@ export interface Booking {
   decidedAt?: string | null
   archived: boolean
   paymentStatus: PaymentStatus
-  /** Why a refund failed, when paymentStatus is FAILED. */
+  /** Why a refund failed, when paymentStatus is FAILED: a code of the payment provider, such as EXPIRED_CARD. */
   refundFailureReason?: string | null
   refundAmount?: number | null
   refundUpdatedAt?: string | null

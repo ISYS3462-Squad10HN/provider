@@ -2,6 +2,7 @@ package squad10.group20.booking;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -40,7 +41,7 @@ class ReservationKafka {
         if (!origin.equals(order.originSquadId()) || !order.orderId().equals(record.key()))
             throw new IllegalArgumentException("Unexpected booking source or partition key.");
         if (SETTLEMENT.equals(record.topic())) {
-            reservations.settlement(body);
+            reservations.settlement(body, settlementTime(record));
             return;
         }
         String operation = record.topic().substring(IN.length(),record.topic().length()-".request".length());
@@ -78,6 +79,16 @@ class ReservationKafka {
         var trace = record.headers().lastHeader("traceparent");
         if (trace!=null) reply.headers().add(trace);
         kafka.send(reply).get(5,TimeUnit.SECONDS);
+    }
+
+    private static Instant settlementTime(ConsumerRecord<String,String> record) {
+        var occurredAt = record.headers().lastHeader("occurredAt");
+        if (occurredAt == null || occurredAt.value() == null) return null;
+        try {
+            return Instant.parse(new String(occurredAt.value(), StandardCharsets.UTF_8));
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
     }
 
     private static String header(ConsumerRecord<String,String> record, String name) {

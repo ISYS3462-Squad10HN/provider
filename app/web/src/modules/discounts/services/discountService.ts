@@ -35,6 +35,14 @@ export interface PackageSummary {
   endsOn: string | null
 }
 
+export interface RoomTransfer {
+  id: string
+  name: string
+  branchName: string
+  packageId: string
+  packageName: string
+}
+
 export interface DiscountPackage extends PackageSummary {
   /** Rooms that use it now, or will from its first day; empty once ended (the rooms went back to their normal price). */
   rooms: PackageRoom[]
@@ -170,6 +178,16 @@ export const discountService = {
   },
 
   /** These rooms use the package and no others. All or nothing; a room leaves the package it had. */
-  savePackageRooms: (country: CountryCode, policyId: string, roomIds: string[], as?: As) =>
-    httpClient.put<void>(urls.catalogue.policyRooms(country, policyId), { roomIds }, as),
+  savePackageRooms: (
+    country: CountryCode,
+    policyId: string,
+    roomIds: string[],
+    expectedPolicies: Record<string, string | null>,
+    as?: As,
+  ) =>
+    httpClient.put<void>(
+      urls.catalogue.policyRooms(country, policyId),
+      { roomIds, expectedPolicies },
+      as,
+    ),
 }

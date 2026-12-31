@@ -230,14 +230,14 @@ describe('W-09 logo', () => {
 
 describe('D-05 country of residence', () => {
   const tooSoon = new Failure(409, {
-    detail: 'Business country can only be changed once every two months',
+    detail: 'Country of residence can only be changed once every two months',
     code: 'COUNTRY_CHANGE_COOLDOWN',
     nextAllowedAt: '2027-02-20T03:00:00Z',
   })
 
   async function saveKorea() {
-    await waitFor(() => expect(field(/Business country/).disabled).toBe(false))
-    type(/Business country/, 'KR')
+    await waitFor(() => expect(field(/Country of residence/).disabled).toBe(false))
+    type(/Country of residence/, 'KR')
     press('Save changes')
     const question = await dialog(/^Change your country to/)
     press('Save and move', question)
@@ -257,15 +257,16 @@ describe('D-05 country of residence', () => {
     const server = await open()
     server.answer(COUNTRY, tooSoon)
     await saveKorea()
-    const message = await screen.findByText(/once every two months/)
+    const message = await screen.findByText(/the next change is possible on/i)
     expect(message.textContent).toMatch(/20 Feb(ruary)? 2027/)
     expect(message.textContent).not.toMatch(/other changes/)
-    expect(field(/Business country/).getAttribute('aria-invalid')).toBe('true')
+    expect(field(/Country of residence/).getAttribute('aria-invalid')).toBe('true')
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: /^Change your country to/ })).toBeNull(),
     )
-    type(/Business country/, 'JP')
-    expect(screen.queryByText(/once every two months/)).toBeNull()
+    type(/Country of residence/, 'JP')
+    expect(screen.queryByText(/the next change is possible on/i)).toBeNull()
+    expect(field(/Country of residence/).getAttribute('aria-invalid')).not.toBe('true')
   })
 
   it('says the other changes are saved when only the move was refused', async () => {

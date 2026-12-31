@@ -136,7 +136,7 @@ public class CatalogueController {
     @PutMapping("/{country}/policies/{id}/rooms") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void savePolicyRooms(@PathVariable String country, @PathVariable String id,
             @RequestAttribute("catalogueProvider") Provider owner, @Valid @RequestBody PolicyRooms input) {
-        service.savePolicyRooms(country, service.syncProvider(country, owner), id, input.roomIds());
+        service.savePolicyRooms(country, service.syncProvider(country, owner), id, input.roomIds(), input.expectedPolicies());
     }
 
     @PostMapping(value="/{country}/rooms/{id}/images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)

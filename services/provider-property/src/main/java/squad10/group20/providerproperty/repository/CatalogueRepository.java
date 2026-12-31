@@ -1,6 +1,7 @@
 package squad10.group20.providerproperty.repository;
 
 import java.util.List;
+import java.util.Map;
 import java.time.LocalDate;
 import squad10.group20.providerproperty.config.ProviderAccess.Provider;
 import squad10.group20.providerproperty.dto.Catalogue.*;
@@ -23,7 +24,11 @@ public interface CatalogueRepository {
     void archiveRoom(String country, String owner, String id);
     List<Policy> policies(String country, String owner);
     Policy savePolicy(String country, String owner, String id, PolicyInput input);
-    void savePolicyRooms(String country, String owner, String id, List<String> roomIds);
+    default void savePolicyRooms(String country, String owner, String id, List<String> roomIds) {
+        savePolicyRooms(country, owner, id, roomIds, null);
+    }
+
+    void savePolicyRooms(String country, String owner, String id, List<String> roomIds, Map<String, String> expectedPolicies);
     Image addImage(String country, String owner, String roomId, ImageUpload upload);
     List<Image> orderImages(String country, String owner, String roomId, List<ImageOrder> images);
     void removeImage(String country, String owner, String roomId, String imageId);

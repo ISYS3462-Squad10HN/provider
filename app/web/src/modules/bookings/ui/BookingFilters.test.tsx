@@ -180,14 +180,43 @@ describe('booking rules', () => {
         cancelledBy: 'CUSTOMER',
         decidedAt: '2026-12-21T03:00:00Z',
         paymentStatus: 'FAILED',
-        refundFailureReason: 'card expired',
+        refundFailureReason: 'EXPIRED_CARD',
         refundAmount: 5000,
       }),
     )
     expect(summary).toEqual({
       tone: 'problem',
       title: 'Cancelled by the guest 21 Dec 2026',
-      detail: 'Refund of ¥5,000 failed: card expired',
+      detail: 'Refund of ¥5,000 failed: expired card.',
+    })
+  })
+
+  it.each([
+    ['lost_or_stolen_card', 'Refund of ¥64,800 failed: lost or stolen card.'],
+    ['The bank refused it.', 'Refund of ¥64,800 failed: The bank refused it.'],
+    ['UNKNOWN', 'Refund of ¥64,800 failed.'],
+    ['', 'Refund of ¥64,800 failed.'],
+    [null, 'Refund of ¥64,800 failed.'],
+  ])('explains a failed refund in words when the reason is %j', (refundFailureReason, detail) => {
+    const failed = {
+      status: 'CANCELLED',
+      paymentStatus: 'FAILED',
+      refundAmount: 64_800,
+      refundFailureReason,
+    } as const
+    expect(statusSummary(at(failed)).detail).toBe(detail)
+  })
+
+  it('says when paying the provider failed, not that it is still pending', () => {
+    const confirmed = { status: 'CONFIRMED', decidedAt: '2026-12-21T03:00:00Z' } as const
+    expect(statusSummary(at({ ...confirmed, paymentStatus: 'FAILED' }))).toEqual({
+      tone: 'problem',
+      title: 'Confirmed 21 Dec 2026',
+      detail: 'Paying you ¥64,800 failed. The booking still stands.',
+    })
+    expect(statusSummary(at({ ...confirmed, paymentStatus: 'HELD' }))).toMatchObject({
+      tone: 'done',
+      detail: 'Payment release is pending.',
     })
   })
 

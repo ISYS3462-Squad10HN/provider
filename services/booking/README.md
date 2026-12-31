@@ -19,6 +19,8 @@ Set `BOOKING_KAFKA_ENABLED=true` only with the configured Customer Portal broker
 
 Contract reference is `ISYS3462-Squad10HN/api-contract` at `ed4c9951f8fface43e290078b5e51efe6af1b484`. Customer Portal verifies and captures funds in the sandbox, then reports the capture on the trusted Kafka channel. Booking authorizes release or refund and records each reported result. Retry the same order after an uncertain response. A timeout alone provides no refund authority.
 
+For a local quote, Property supplies the room's assigned, active policy using its market date. Booking multiplies the USD nightly price by the room count and number of nights, excluding checkout. It applies the package percentage to that subtotal, rounded half up to cents, only if CP reports Premium membership that remains valid when the quote is issued. A discounted quote expires at the earlier of ten minutes or membership expiry. A policy edit or cancellation applies to new quotes. Replaying an issued quote returns its original price, discount, and expiry, and accepted bookings retain their original pricing.
+
 For deployment acceptance, exercise quote/create replay, overlapping stays, approval, cancellation, refund settlement, and primary failover with the actual Customer Portal. A delayed inventory release stays in the outbox until Property accepts it.
 
 ## Partner premium draft workflow
@@ -81,4 +83,7 @@ alongside `branchId`.
 The authenticated provider owns the returned bookings. Earlier records use their original
 reservation quote for `countryCode` when the snapshot has no country. Refund details
 include `refundAmount` in booking currency, `refundUpdatedAt` for the latest accepted
-refund settlement, and a failure reason when supplied.
+refund settlement, and a failure reason when supplied. An older failed refund can read
+its amount from the currently authorized payment action. Older rows did not store the
+Kafka event time. An exact replay of that settlement can restore it from `occurredAt`.
+The timestamp is omitted when the original time is unavailable.

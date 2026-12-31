@@ -115,10 +115,67 @@ describe('W-07 new package', () => {
     expect(await screen.findByText('Rooms using it (2)')).toBeTruthy()
   })
 
+  it('asks again if another session changed the source package before Save', async () => {
+    const { policies, rooms, server } = open('/discounts/new')
+    fireEvent.click(await screen.findByLabelText(/Garden double/))
+    type(/Package name/, 'Spring')
+    type(/^Discount \*/, '15')
+
+    policies.push({ ...winterPolicy, policyId: 'pk-2', packageName: 'Weekend 12%' })
+    rooms[0].policyId = 'pk-2'
+    press('Add package')
+    const first = await dialog('Move rooms to this package?')
+    expect(first.textContent).toContain('Winter 10%')
+    press('Move rooms and save', first)
+
+    const second = await dialog('Room assignments changed')
+    expect(second.textContent).toContain('Weekend 12%')
+    expect(second.textContent).not.toContain('Winter 10%')
+    expect(server.calls(ADD)).toHaveLength(0)
+    expect(server.calls(saveRooms('pk-10'))).toHaveLength(0)
+    press('Keep editing', second)
+    expect(screen.getByRole('textbox', { name: 'Package name' })).toHaveProperty('value', 'Spring')
+  })
+
+  it('asks about a newly assigned room when the catalogue rejects the stale write', async () => {
+    const { policies, rooms, server, setRooms } = open('/discounts/new')
+    fireEvent.click(await screen.findByLabelText(/Family suite/))
+    type(/Package name/, 'Spring')
+    type(/^Discount \*/, '15')
+
+    const save = saveRooms('pk-9')
+    server.answer(save, () => {
+      policies.push({ ...winterPolicy, policyId: 'pk-2', packageName: 'Weekend 12%' })
+      rooms[2].policyId = 'pk-2'
+      server.answer(save, setRooms('pk-9'))
+      return new Failure(409, {
+        errors: [{ field: 'expectedPolicies', message: 'Room assignments changed.' }],
+      })
+    })
+    press('Add package')
+
+    const confirmation = await dialog('Room assignments changed')
+    expect(confirmation.textContent).toContain('Weekend 12%')
+    expect(server.calls(save)[0].body).toEqual({
+      roomIds: ['rm-3'],
+      expectedPolicies: { 'rm-3': null },
+    })
+    expect(rooms[2].policyId).toBe('pk-2')
+    press('Move rooms and save', confirmation)
+
+    expect(await screen.findByText('Rooms using it (1)')).toBeTruthy()
+    expect(server.calls(ADD)).toHaveLength(1)
+    expect(server.calls(save)[1].body).toEqual({
+      roomIds: ['rm-3'],
+      expectedPolicies: { 'rm-3': 'pk-2' },
+    })
+    expect(rooms[2].policyId).toBe('pk-9')
+  })
+
   it('offers only the rooms of the chosen country, and adds the package there', async () => {
-    const { server } = open('/discounts/new', [], seoul)
+    const { server } = open('/discounts/new', [winterPolicy], seoul)
     server.answer('POST /catalogue/KR/policies', { ...winterPolicy, policyId: 'pk-kr' })
-    fireEvent.click(await screen.findByLabelText('Garden double, Kyoto Gion'))
+    fireEvent.click(await screen.findByLabelText(/^Garden double, Kyoto Gion/))
     expect(screen.queryByLabelText(/Ondol room/)).toBeNull()
 
     expect(screen.getByText('(1 selected)')).toBeTruthy()
@@ -253,10 +310,7 @@ describe('W-07 new package', () => {
   it('never moves the rooms for another provider who signs in meanwhile', async () => {
     const { server, roomSaves } = open('/discounts/new')
     server.answer(ADD, () => {
-      server.answer(ROOMS, () => {
-        signIn('p-2')
-        return [garden, bunk, suite]
-      })
+      signIn('p-2')
       return { ...winterPolicy, policyId: 'pk-9' }
     })
     fireEvent.click(await screen.findByLabelText(/Garden double/))

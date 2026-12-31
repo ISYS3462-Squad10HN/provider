@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PagedTable, type Column } from '@/headless/PagedTable'
 import { formatDate } from '@/shared/format'
 import { loadFailed } from '@/shared/http/loadError'
@@ -84,17 +84,17 @@ export function SubscriptionScreen() {
           <h2 id="plan-title" className="sr-only">
             Your subscription
           </h2>
-          {loadFailed(network) && !network.data ? (
+          {!network.data && loadFailed(network) ? (
             <LoadError query={network}>Couldn’t load your subscription.</LoadError>
           ) : !network.data ? (
             <LoadingText>Loading your subscription…</LoadingText>
           ) : (
-            <>
-              <PlanCard data={network.data} onCheckAgain={() => void network.refetch()} />
-              {loadFailed(network) ? (
-                <LoadError query={network}>Couldn’t refresh the subscription status.</LoadError>
-              ) : null}
-            </>
+            <PlanCard
+              data={network.data}
+              outdated={network.isError}
+              checking={network.isFetching}
+              onCheckAgain={() => void network.refetch()}
+            />
           )}
         </section>
 
@@ -140,18 +140,49 @@ export function SubscriptionScreen() {
   )
 }
 
+interface PlanCardProps {
+  data: PartnerNetwork
+  /** The last refresh failed, so this is what was known before it. */
+  outdated: boolean
+  checking: boolean
+  onCheckAgain: () => void
+}
+
 /** The status, the paid year and the one action that fits it (subscribe, renew, subscribe again). */
-function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: () => void }) {
+function PlanCard({ data, outdated, checking, onCheckAgain }: PlanCardProps) {
   const checkout = useStartCheckout()
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setFailed] = useState<{ message: string; data: PartnerNetwork } | null>(null)
+  // Only for the subscription it was about: once that has changed, the card itself says what is going on.
+  const error = failed?.data === data ? failed.message : null
+  const card = useRef<HTMLDivElement>(null)
+  const pressed = useRef(false)
+
   const pay = async () => {
-    setError(null)
+    pressed.current = true
+    setFailed(null)
     try {
       await checkout.start()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Couldn’t open the payment page.')
+      const message = e instanceof Error ? e.message : 'Couldn’t open the payment page.'
+      setFailed({ message, data })
     }
   }
+  const checkAgain = () => {
+    pressed.current = true
+    onCheckAgain()
+  }
+
+  // The button that was pressed can be gone with the new data or the notice: keep the keyboard focus on the card.
+  useEffect(() => {
+    if (pressed.current && document.activeElement === document.body) card.current?.focus()
+    pressed.current = false
+  }, [data, outdated])
+
+  const notice = outdated ? (
+    <LoadError tone="warning" query={{ isFetching: checking, refetch: checkAgain }}>
+      Couldn’t refresh your subscription, so this may be out of date.
+    </LoadError>
+  ) : null
 
   const fee = formatFee(data.annualFee, data.currency)
   const days = daysLeft(data)
@@ -160,15 +191,16 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
 
   if (data.status === 'PROCESSING') {
     return (
-      <div className={styles.card}>
+      <div ref={card} tabIndex={-1} className={styles.card}>
         <PlanStatus kind="clock">Confirming your payment</PlanStatus>
         <p className={styles.muted}>
           Stripe is confirming your payment. This usually takes less than a minute; you don’t need
           to pay again.
         </p>
-        <Button variant="secondary" size="small" className={styles.start} onClick={onCheckAgain}>
+        <Button variant="secondary" size="small" className={styles.start} onClick={checkAgain}>
           Check again
         </Button>
+        {notice}
       </div>
     )
   }
@@ -177,7 +209,7 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
     const nextStart = nextPeriodStart(data.endsAt)
     const year = yearUsed(data.endsAt)
     return (
-      <div className={styles.card}>
+      <div ref={card} tabIndex={-1} className={styles.card}>
         <PlanStatus kind={renewOpen ? 'waiting' : 'done'}>
           {renewOpen ? `Active, ends in ${days} ${days === 1 ? 'day' : 'days'}` : 'Active'}
         </PlanStatus>
@@ -213,13 +245,14 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
         ) : data.renewFrom ? (
           <p className={styles.note}>You can renew from {formatDate(data.renewFrom)}.</p>
         ) : null}
+        {notice}
       </div>
     )
   }
 
   const ended = data.status === 'EXPIRED' && data.endsAt
   return (
-    <div className={styles.card}>
+    <div ref={card} tabIndex={-1} className={styles.card}>
       <PlanStatus kind={ended ? 'ended' : 'none'}>
         {ended ? (
           <>
@@ -237,6 +270,7 @@ function PlanCard({ data, onCheckAgain }: { data: PartnerNetwork; onCheckAgain: 
         {ended ? 'Subscribe again' : 'Subscribe for a year'}
       </Button>
       <p className={styles.note}>{payNote}</p>
+      {notice}
     </div>
   )
 }

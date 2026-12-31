@@ -62,7 +62,7 @@ function renderProfile(path = '/profile') {
 }
 
 async function chooseKorea() {
-  const country = (await screen.findByLabelText(/Business country/)) as HTMLSelectElement
+  const country = (await screen.findByLabelText(/Country of residence/)) as HTMLSelectElement
   await waitFor(() => expect(country.disabled).toBe(false))
   fireEvent.change(country, { target: { value: 'KR' } })
 }

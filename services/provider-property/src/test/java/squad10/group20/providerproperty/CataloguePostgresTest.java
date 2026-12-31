@@ -5,6 +5,8 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -299,6 +301,37 @@ class CataloguePostgresTest {
                 new PolicyInput("Assignment saver", null, BigDecimal.TEN, null, null, false));
         assertThrows(CatalogueException.class, () -> catalogue.savePolicyRooms("JP", owner.id(),
                 policy.policyId(), List.of(first.roomId())));
+    }
+
+    @Test void changedRoomAssignmentRejectsTheWholeTransferUntilReconfirmed() {
+        var branch = catalogue.saveBranch("JP", owner.id(), null,
+                new BranchInput("Transfer", "Street", "JP-TYO"));
+        var target = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("Transfer target", null, BigDecimal.TEN, null, null, true));
+        var source = catalogue.savePolicy("JP", owner.id(), null,
+                new PolicyInput("Other session", null, BigDecimal.TEN, null, null, true));
+        var old = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(target.policyId(), 2));
+        var first = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        var second = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
+        var selected = List.of(first.roomId(), second.roomId());
+        Map<String, String> expected = new HashMap<>();
+        expected.put(first.roomId(), null);
+        expected.put(second.roomId(), null);
+
+        catalogue.savePolicyRooms("JP", owner.id(), source.policyId(), List.of(second.roomId()));
+        var refused = assertThrows(CatalogueException.class,
+                () -> catalogue.savePolicyRooms("JP", owner.id(), target.policyId(), selected, expected));
+        assertEquals(CatalogueException.Kind.CONFLICT, refused.kind());
+        assertEquals("expectedPolicies", refused.field());
+        assertEquals(target.policyId(), catalogue.room("JP", owner.id(), old.roomId()).policyId());
+        assertNull(catalogue.room("JP", owner.id(), first.roomId()).policyId());
+        assertEquals(source.policyId(), catalogue.room("JP", owner.id(), second.roomId()).policyId());
+
+        expected.put(second.roomId(), source.policyId());
+        catalogue.savePolicyRooms("JP", owner.id(), target.policyId(), selected, expected);
+        assertNull(catalogue.room("JP", owner.id(), old.roomId()).policyId());
+        assertEquals(target.policyId(), catalogue.room("JP", owner.id(), first.roomId()).policyId());
+        assertEquals(target.policyId(), catalogue.room("JP", owner.id(), second.roomId()).policyId());
     }
 
     @Test void policyAndAssignmentHistorySurviveEditsCancellationAndArchive() {

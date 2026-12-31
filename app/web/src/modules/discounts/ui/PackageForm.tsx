@@ -15,7 +15,7 @@ import {
   useFocusFirstError,
 } from '@/shared/ui'
 import { UnavailableRooms, useRoomChoices, useSavePackage } from '../hooks/useDiscountPackages'
-import type { DiscountPackage } from '../services/discountService'
+import type { DiscountPackage, RoomTransfer } from '../services/discountService'
 import styles from './PackagePanel.module.css'
 import {
   discounted,
@@ -86,8 +86,10 @@ export function PackageForm({
   }
   const focusFirstError = useFocusFirstError(formRef)
   const rooms = allRooms.filter((r) => r.countryCode === country)
-  const transfers = rooms.filter(
-    (r) => roomIds.includes(r.id) && r.packageId && r.packageId !== pkg?.id,
+  const transfers = rooms.flatMap((room): RoomTransfer[] =>
+    roomIds.includes(room.id) && room.packageId && room.packageId !== pkg?.id
+      ? [{ ...room, packageId: room.packageId, packageName: room.packageName ?? 'another package' }]
+      : [],
   )
   const options = rooms.map((r) => ({
     value: r.id,
@@ -111,18 +113,25 @@ export function PackageForm({
         }.`
       : 'Off the nightly price, for Premium customers only.'
 
-  const saveChanges = async () => {
+  const saveChanges = async (confirmed: RoomTransfer[]) => {
     setSaveError(null)
     setUnavailable([])
     try {
-      const saved = await save({
-        countryCode: country,
-        name: name.trim(),
-        percentage: pct,
-        roomIds,
-      })
+      const result = await save(
+        {
+          countryCode: country,
+          name: name.trim(),
+          percentage: pct,
+          roomIds,
+        },
+        confirmed,
+      )
+      if (result.kind === 'reconfirm') {
+        confirmTransfers(result.transfers, true)
+        return
+      }
       onDirtyChange(false)
-      onSaved(saved)
+      onSaved(result.package)
     } catch (e) {
       const cause = e instanceof Error ? e.cause : undefined
       if (cause instanceof UnavailableRooms) {
@@ -141,6 +150,19 @@ export function PackageForm({
     }
   }
 
+  const confirmTransfers = (current: RoomTransfer[], changed = false) => {
+    const names = current.map((r) => `${r.name} (${r.branchName}, currently in ${r.packageName})`)
+    askConfirm({
+      title: changed ? 'Room assignments changed' : 'Move rooms to this package?',
+      message: names.length
+        ? `${new Intl.ListFormat('en-GB').format(names)}. These rooms will leave their current packages. Existing bookings keep their price.`
+        : 'The selected rooms no longer need to move from another package. Review the updated selection before saving.',
+      confirmLabel: names.length ? 'Move rooms and save' : 'Save with current assignments',
+      cancelLabel: 'Keep editing',
+      onConfirm: () => saveChanges(current),
+    })
+  }
+
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     if (saving) return
@@ -149,20 +171,8 @@ export function PackageForm({
       focusFirstError()
       return
     }
-    if (transfers.length) {
-      const names = transfers.map(
-        (r) => `${r.name} (${r.branchName}, currently in ${r.packageName})`,
-      )
-      askConfirm({
-        title: 'Move rooms to this package?',
-        message: `${new Intl.ListFormat('en-GB').format(names)}. These rooms will leave their current packages. Existing bookings keep their price.`,
-        confirmLabel: 'Move rooms and save',
-        cancelLabel: 'Keep editing',
-        onConfirm: saveChanges,
-      })
-      return
-    }
-    void saveChanges()
+    if (transfers.length) confirmTransfers(transfers)
+    else void saveChanges([])
   }
 
   return (

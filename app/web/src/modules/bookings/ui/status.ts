@@ -24,6 +24,14 @@ export interface StatusSummary {
   detail: string
 }
 
+/** The Customer Portal passes on the payment provider's code, such as EXPIRED_CARD. Any code can come, or none. */
+function refundProblem(reason: string | null | undefined) {
+  const words = reason?.trim().replace(/\.$/, '') ?? ''
+  if (/\s/.test(words)) return `: ${words}.`
+  const plain = words.replace(/[_-]+/g, ' ').trim().toLowerCase()
+  return plain && plain !== 'unknown' ? `: ${plain}.` : '.'
+}
+
 /** The booking's state and its money in one sentence pair, for the top of the panel. */
 export function statusSummary(b: Booking): StatusSummary {
   const money = formatMoney(b.totalPrice, b.currency)
@@ -37,6 +45,13 @@ export function statusSummary(b: Booking): StatusSummary {
     }
   }
   if (b.status === 'CONFIRMED') {
+    // The booking stands. Only the payout went wrong, and the service gets no reason for that.
+    if (b.paymentStatus === 'FAILED')
+      return {
+        tone: 'problem',
+        title: `Confirmed${on}`,
+        detail: `Paying you ${money} failed. The booking still stands.`,
+      }
     return {
       tone: 'done',
       title: `Confirmed${on}`,
@@ -52,7 +67,7 @@ export function statusSummary(b: Booking): StatusSummary {
     return {
       tone: 'problem',
       title,
-      detail: `${refundLabel} failed${b.refundFailureReason ? `: ${b.refundFailureReason}` : '.'}`,
+      detail: `${refundLabel} failed${refundProblem(b.refundFailureReason)}`,
     }
   }
   if (b.paymentStatus === 'REFUND_PENDING') {

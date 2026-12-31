@@ -27,14 +27,25 @@ public class WorkflowController {
     private static final String COUNTRY = "coalesce(snapshot->>'countryCode',(SELECT quote #>> '{offer,country}'"
             + " FROM reservation_order WHERE reservation_order.booking_id=booking_workflow.booking_id))";
     private static final String CHECK_IN = "coalesce(snapshot->>'checkIn','')";
+    // Legacy snapshots did not store the approved refund amount. Read only the current, matched refund action.
+    private static final String LEGACY_REFUND = """
+            CASE WHEN status='CANCELLED' AND snapshot->>'paymentStatus'='FAILED'
+                AND snapshot->>'refundAmount' IS NULL
+            THEN coalesce((SELECT jsonb_build_object('refundAmount', pa.amount_minor / 100.0)
+                FROM reservation_order ro JOIN booking_payment_action pa
+                    ON pa.action_id=ro.decision->>'paymentActionId' AND pa.origin=ro.origin AND pa.order_id=ro.order_id
+                WHERE ro.booking_id=booking_workflow.booking_id AND pa.booking_id=ro.booking_id
+                    AND pa.action='REFUND' AND pa.payload#>>'{customerRefund,status}'='FAILED'), '{}')
+            ELSE '{}' END
+            """;
     private static final String VIEW = """
             SELECT booking_id, (SELECT coalesce(jsonb_object_agg(key,value),'{}') FROM jsonb_each(snapshot)
             WHERE key IN ('guestName','guestEmail','premiumMember','branchName','roomName','roomPhotoUrl',
             'roomCount','checkIn','checkOut','adults','children','cancelledBy','decidedAt','paymentStatus',
             'refundFailureReason','refundAmount','refundUpdatedAt','nightlyPrice','discount','totalPrice','currency','history')) ||
             jsonb_build_object('id',booking_id,'branchId',branch_id,'status',status,'archived',archived,
-            'createdAt',created_at,'countryCode',%s) AS item FROM booking_workflow WHERE provider_id=:owner
-            """.formatted(COUNTRY);
+            'createdAt',created_at,'countryCode',%s) || %s AS item FROM booking_workflow WHERE provider_id=:owner
+            """.formatted(COUNTRY, LEGACY_REFUND);
     private final NamedParameterJdbcTemplate db;
     private final RestClient account;
     private final ObjectMapper json;

@@ -56,12 +56,19 @@ export function usePaymentList() {
   }
 }
 
+const isRefused = (error: unknown): error is HttpError =>
+  error instanceof HttpError && error.status === 409
+
 /** Start one checkout at a time, and unlock it when returning via browser history. */
 export function useStartCheckout() {
   const client = useQueryClient()
   const locked = useRef(false)
   const [leaving, setLeaving] = useState(false)
-  const { mutateAsync } = useMutation({ mutationFn: subscriptionService.startCheckout })
+  const { mutateAsync } = useMutation({
+    mutationFn: subscriptionService.startCheckout,
+    onError: (error) =>
+      isRefused(error) ? client.invalidateQueries({ queryKey: subscriptionKeys.all }) : undefined,
+  })
   useEffect(() => {
     const onReturn = (event: PageTransitionEvent) => {
       if (!event.persisted) return
@@ -84,10 +91,12 @@ export function useStartCheckout() {
       } catch (e) {
         locked.current = false
         setLeaving(false)
-        if (e instanceof HttpError && e.status === 409) {
-          void client.invalidateQueries({ queryKey: subscriptionKeys.partnerNetwork })
+        // Too early to renew, already paid, or still being confirmed: the service says which.
+        if (isRefused(e)) {
           throw new Error(
-            'A payment is already being confirmed. Wait a minute and reload the page.',
+            e.message === 'Request failed with status 409'
+              ? 'You can’t pay right now. Reload the page to see your subscription.'
+              : e.message,
           )
         }
         throw new Error('Couldn’t open the payment page. Nothing was charged; try again.')

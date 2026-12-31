@@ -349,7 +349,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
             required
           />
           <SelectField
-            label="Business country"
+            label="Country of residence"
             value={country}
             disabled={!countries.data}
             hint={
@@ -357,7 +357,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
                 ? 'Saving moves your account to match its new country. You stay signed in, and branches, rooms and bookings don’t change.'
                 : countries.isError
                   ? 'Couldn’t load the list of countries. Reload the page to change it.'
-                  : 'Where your business is based. It can differ from your phone’s calling code and from where your branches are.'
+                  : 'Your account is stored by country of residence. You can change it once every two months.'
             }
             error={errors.countryCode}
             onChange={(e) => {
