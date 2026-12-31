@@ -86,7 +86,11 @@ function RatingsRequest({ providerId }: { providerId: string }) {
           <Alert
             tone="error"
             action={
-              <Button variant="secondary" busy={request.isFetching} onClick={() => request.refetch()}>
+              <Button
+                variant="secondary"
+                busy={request.isFetching}
+                onClick={() => request.refetch()}
+              >
                 Try again
               </Button>
             }

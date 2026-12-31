@@ -76,7 +76,9 @@ it('loads the signed-in provider’s aggregate and comments and displays the rep
   ])
   fireEvent.click(screen.getByRole('button', { name: 'Refresh ratings' }))
   await waitFor(() =>
-    expect(fetch.mock.calls.filter(([url]) => url === '/api/search/ratings?providerIds=own-provider')).toHaveLength(2),
+    expect(
+      fetch.mock.calls.filter(([url]) => url === '/api/search/ratings?providerIds=own-provider'),
+    ).toHaveLength(2),
   )
 })
 
@@ -84,7 +86,10 @@ it('distinguishes unavailable ratings from zero reviews and can request them aga
   let attempts = 0
   const fetch = vi.fn(async (url: string) => {
     if (url.includes('/comments'))
-      return json({ items: [{ comment: 'Comments still load', createdAt: '2026-12-21' }], nextCursor: null })
+      return json({
+        items: [{ comment: 'Comments still load', createdAt: '2026-12-21' }],
+        nextCursor: null,
+      })
     if (++attempts === 1) return json({ message: 'Unavailable' }, 503)
     return json([{ providerId: provider.id, overallRatingCount: 0, subcategories: [] }])
   })
