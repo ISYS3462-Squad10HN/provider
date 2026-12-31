@@ -26,7 +26,7 @@ class EventSuggestionsTest {
     private final LocalDate start = LocalDate.of(2027, 1, 10);
     private final Instant beforeStart = Instant.parse("2027-01-09T01:00:00Z");
 
-    @Test void ranksHighestRatedProvidersWithStockForEveryNight() {
+    @Test void ranksOnlyRatedProvidersWithStockForEveryNight() {
         var event = request("KR", start.plusDays(2));
         when(property.market("KR", "KR-SEL")).thenReturn(Optional.of(new Market("KR", "KR-SEL", "Seoul", "Asia/Seoul")));
         when(property.listings("KR", "KR-SEL", null, null, start, start.plusDays(2))).thenReturn(List.of(
@@ -52,11 +52,9 @@ class EventSuggestionsTest {
         when(property.listings("KR", "KR-SEL", null, null, start, start.plusDays(1))).thenReturn(List.of(room("a", 1)));
         when(ratings.ratings(List.of("a"))).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE))
                 .thenReturn(List.of(stats("a", null)));
-        when(catalogue.branch("KR", "a", "a")).thenReturn(new Branch("a", "Hotel", "Street", "KR-SEL", "USD"));
         assertThrows(ResponseStatusException.class, () -> events.rank(event, beforeStart));
-        var reply = events.rank(event, beforeStart);
-        assertEquals("SUCCESS", reply.status());
-        assertNull(reply.topProviders().getFirst().overallRating());
+        assertEquals("NO_AVAILABLE_PROVIDERS", events.rank(event, beforeStart).status());
+        verifyNoInteractions(catalogue);
     }
 
     @Test void mismatchedMarketDoesNotProbeAnyShard() {
