@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { loadFailed } from '@/shared/http/loadError'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { Alert, Button, Card, PageHeader } from '@/shared/ui'
+import { Button, Card, LoadError, PageHeader } from '@/shared/ui'
 import { PartnerComments } from '@/modules/catalogue'
+import { searchKeys } from '@/modules/catalogue/hooks/useRoomSearch'
 import {
   catalogueService,
   type ProviderRatingStatistics,
@@ -15,7 +17,7 @@ function RatingCounts({ average, count }: { average?: number | null; count?: num
   return (
     <p className={styles.score}>
       <strong>{average == null ? 'No ratings' : `${average.toFixed(1)} / 5`}</strong>
-      {count != null && (
+      {average != null && count != null && (
         <span>
           {count.toLocaleString('en')} {count === 1 ? 'rating' : 'ratings'}
         </span>
@@ -57,6 +59,7 @@ function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
 }
 
 function RatingsRequest({ providerId }: { providerId: string }) {
+  const queryClient = useQueryClient()
   const request = useQuery({
     queryKey: ['own-rating-statistics', providerId],
     queryFn: async () => {
@@ -75,28 +78,23 @@ function RatingsRequest({ providerId }: { providerId: string }) {
       <PageHeader
         title="Ratings"
         actions={
-          <Button variant="primary" busy={request.isFetching} onClick={() => request.refetch()}>
+          <Button
+            variant="primary"
+            busy={request.isFetching}
+            onClick={() => {
+              void request.refetch()
+              void queryClient.invalidateQueries({ queryKey: searchKeys.comments(providerId) })
+            }}
+          >
             Refresh ratings
           </Button>
         }
       />
       <div className={styles.content}>
-        {request.isPending ? <p role="status">Requesting ratings…</p> : null}
-        {request.isError ? (
-          <Alert
-            tone="error"
-            action={
-              <Button
-                variant="secondary"
-                busy={request.isFetching}
-                onClick={() => request.refetch()}
-              >
-                Try again
-              </Button>
-            }
-          >
-            Ratings are temporarily unavailable.
-          </Alert>
+        {loadFailed(request) ? (
+          <LoadError query={request}>Ratings are temporarily unavailable.</LoadError>
+        ) : request.isPending ? (
+          <p role="status">Requesting ratings…</p>
         ) : null}
         {request.data && <Statistics statistics={request.data} />}
         <Card>

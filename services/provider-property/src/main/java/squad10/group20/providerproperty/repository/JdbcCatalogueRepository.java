@@ -379,14 +379,6 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     }
 
     private void archiveRooms(String country, String condition, String id) {
-        Boolean held = db(country).queryForObject("""
-                SELECT EXISTS (
-                    SELECT 1 FROM property_room r
-                    JOIN room_allocation a ON a.room_id = r.room_id
-                    WHERE NOT a.released AND a.check_out > (CURRENT_TIMESTAMP AT TIME ZONE ?)::date
-                      AND (
-                """ + condition + "))", Boolean.class, zone(country), id);
-        if (Boolean.TRUE.equals(held)) throw conflict("Rooms with active inventory holds cannot be archived.");
         db(country).update("""
                 INSERT INTO property_room_archive(room_id,snapshot)
                 SELECT r.room_id,to_jsonb(r) FROM property_room r WHERE

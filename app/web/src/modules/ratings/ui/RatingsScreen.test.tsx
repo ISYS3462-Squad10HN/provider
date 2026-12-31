@@ -80,6 +80,11 @@ it('loads the signed-in provider’s aggregate and comments and displays the rep
       fetch.mock.calls.filter(([url]) => url === '/api/search/ratings?providerIds=own-provider'),
     ).toHaveLength(2),
   )
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.filter(([url]) => url === '/api/search/providers/own-provider/comments'),
+    ).toHaveLength(2),
+  )
 })
 
 it('distinguishes unavailable ratings from zero reviews and can request them again', async () => {

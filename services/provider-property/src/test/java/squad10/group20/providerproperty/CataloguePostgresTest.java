@@ -319,7 +319,7 @@ class CataloguePostgresTest {
         assertEquals(0, night.availableQuantity());
     }
 
-    @Test void activeInventoryHoldBlocksBothRoomAndBranchArchival() {
+    @Test void archivingABranchPreservesTheRoomsInventoryHold() {
         var branch = catalogue.saveBranch("JP", owner.id(), null, new BranchInput("Held room", "Street", "JP-TYO"));
         var room = catalogue.saveRoom("JP", owner.id(), branch.branchId(), null, input(null, 2));
         var checkIn = LocalDate.now(ZoneId.of("Asia/Tokyo")).plusDays(1);
@@ -327,16 +327,14 @@ class CataloguePostgresTest {
         assertTrue(catalogue.withOwnerLock("JP", owner.id(), () -> catalogue.holdInventory(
                 "JP", allocationId, owner.id(), room.roomId(), checkIn, checkIn.plusDays(1), 1, () -> true)));
 
-        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
-                () -> catalogue.archiveRoom("JP", owner.id(), room.roomId())).kind());
-        assertEquals(CatalogueException.Kind.CONFLICT, assertThrows(CatalogueException.class,
-                () -> catalogue.archiveBranch("JP", owner.id(), branch.branchId())).kind());
-        assertEquals(room.roomId(), catalogue.room("JP", owner.id(), room.roomId()).roomId());
-
-        catalogue.releaseInventory("JP", allocationId);
         catalogue.archiveBranch("JP", owner.id(), branch.branchId());
         assertTrue(catalogue.archivedRooms("JP", owner.id()).stream()
                 .anyMatch(archived -> archived.roomId().equals(room.roomId())));
+        assertEquals(Boolean.FALSE, db.queryForObject(
+                "SELECT released FROM room_allocation WHERE allocation_id=?", Boolean.class, allocationId));
+        catalogue.releaseInventory("JP", allocationId);
+        assertEquals(Boolean.TRUE, db.queryForObject(
+                "SELECT released FROM room_allocation WHERE allocation_id=?", Boolean.class, allocationId));
     }
 
     @Test void photoLimitAppliesToUploadsAndRemovingOneFreesASlot() {

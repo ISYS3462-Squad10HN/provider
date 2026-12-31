@@ -115,7 +115,7 @@ public class RoomRatingsController implements ConsumerSeekAware {
         try {
             for (int attempt = 0; attempt < 4; attempt++) {
                 if (attempt > 0) Thread.sleep((100L << (attempt-1)) + ThreadLocalRandom.current().nextInt(51));
-                if (assigned.stream().noneMatch(partition -> partition.topic().equals(replyTopic))) break;
+                if (assigned.stream().noneMatch(partition -> partition.topic().equals(replyTopic))) continue;
                 var future = new CompletableFuture<String>();
                 pending.put(correlation, new Pending(key, replyTopic, future));
                 var request = new ProducerRecord<String,String>(topic, key, payload);

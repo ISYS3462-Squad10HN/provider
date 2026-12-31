@@ -13,6 +13,7 @@ import { NewRoomForm, RoomForm } from '@/modules/catalogue/ui/RoomForm'
 import { RoomSearchScreen } from '@/modules/catalogue/ui/RoomSearchScreen'
 import { DiscountsScreen } from '@/modules/discounts/ui/DiscountsScreen'
 import { ProfileScreen } from '@/modules/profile/ui/ProfileScreen'
+import { RatingsScreen } from '@/modules/ratings/ui/RatingsScreen'
 import { PartnerNetworkSummary } from '@/modules/subscription'
 import { SubscriptionScreen } from '@/modules/subscription/ui/SubscriptionScreen'
 import { useSessionStore } from '@/shared/stores/sessionStore'
@@ -54,6 +55,12 @@ const pages: [string, RouteObject, string, Record<string, object>?][] = [
     { 'GET /bookings': { items: [], nextCursor: null }, 'GET /bookings/counts': {} },
   ],
   ['Profile', { path: '/profile', element: <ProfileScreen /> }, '/profile'],
+  [
+    'Ratings',
+    { path: '/ratings', element: <RatingsScreen /> },
+    '/ratings',
+    { 'GET /search/providers/p-1/comments': { items: [], nextCursor: null } },
+  ],
   ['Partner network', { path: '/subscription', element: <SubscriptionScreen /> }, '/subscription'],
   ['Partner status', { path: '/x', element: <PartnerNetworkSummary /> }, '/x'],
 ]

@@ -1,5 +1,6 @@
 package squad10.group20.providerproperty.controller;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -19,7 +20,8 @@ public class EventSuggestions {
     record Request(String favoriteId, String eventId, String eventName, String eventCity,
             String eventCountry, String eventCityCode, LocalDate eventStartDate, LocalDate eventEndDate) {}
     record Suggestion(String providerId, String accommodationProviderName, String name, String type,
-            String logoUrl, BigDecimal pricePerNight, double overallRating, int availableRooms) {}
+            String logoUrl, BigDecimal pricePerNight,
+            @JsonInclude(JsonInclude.Include.ALWAYS) Double overallRating, int availableRooms) {}
     record Reply(String favoriteId, String eventId, String eventName, String eventCity, String eventCountry,
             String eventCityCode, LocalDate eventStartDate, LocalDate eventEndDate,
             String status, Instant publishedAt, List<Suggestion> topProviders) {}
@@ -75,8 +77,9 @@ public class EventSuggestions {
         for (int startIndex = 0; startIndex < ids.size(); startIndex += 50) {
             scored.addAll(ratings.ratings(ids.subList(startIndex, Math.min(startIndex + 50, ids.size()))));
         }
-        var top = scored.stream().filter(stats -> stats.overallRating() != null)
-                .sorted(Comparator.comparing(RoomRatingsController.Stats::overallRating).reversed()
+        var top = scored.stream()
+                .sorted(Comparator.comparing(RoomRatingsController.Stats::overallRating,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
                         .thenComparing(RoomRatingsController.Stats::providerId))
                 .limit(2).map(stats -> suggestion(country, stats, available.get(stats.providerId()))).toList();
         return reply(event, now, top.isEmpty() ? "NO_AVAILABLE_PROVIDERS" : "SUCCESS", top);
