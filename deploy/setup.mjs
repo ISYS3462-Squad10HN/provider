@@ -3,6 +3,20 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
+if (process.argv.includes('--check-testing')) {
+  const origin = process.env.PUBLIC_URL
+  const url = URL.parse(origin ?? '')
+  const host = url?.hostname.replace(/\.$/, '')
+  if (url?.protocol !== 'https:' || !host || !host.includes('.') ||
+      host.endsWith('.localhost') || /^127\./.test(host) ||
+      host === '0.0.0.0' || origin !== url.origin) {
+    console.error('Set PUBLIC_URL to the approved Testing HTTPS origin before deploying.')
+    process.exit(1)
+  }
+  console.log(`Testing media prefix: ${url.origin}/api/catalogue-media/`)
+  process.exit()
+}
+
 const target = new URL('.env', import.meta.url)
 if (existsSync(target)) {
   console.log('.env is already there, nothing changed.')

@@ -48,6 +48,17 @@ The data is in [`seed/data.mjs`](seed/data.mjs). The script adds it through the 
 
 ## Check
 
+For Testing, confirm the deployed builds and approved public HTTPS origin with Customer. Run
+`node --env-file=.env setup.mjs --check-testing && docker compose up -d --build --wait`
+from this directory. The check validates the configured origin. Verify public TLS and any redirect
+from outside the deployment before sharing the media prefix `/api/catalogue-media/`.
+
+The seed includes a dedicated JP-TYO Discovery double room using `double.webp` as the cover,
+followed by `double-side.webp`. Match the seed output's provider, branch and room IDs to fixture
+room `a6a60a92-6c40-31b0-82a3-6447946d55e1` in `testing-id-map-template.csv`.
+The check reads both Kafka replies and downloads the two photos in order.
+Use the same room in Customer Testing to verify the list, cold detail and failed-cover fallback.
+
 ```sh
 node check.mjs              # HTTPS, both shards, session cookie, photos, booking, room search and price quotes over Kafka
 node check.mjs --failover   # also stops one web container and booking for a moment

@@ -253,6 +253,39 @@ const checks = {
     assert.equal(photo.headers['content-type'], 'image/jpeg')
   },
 
+  'Discovery double gallery is ordered in both Kafka replies and opens without signing in': async () => {
+    const token = await tokenOf('desk@asakusabunks.example')
+    const read = async (path) => {
+      const answer = await call(path, { token })
+      assert.equal(answer.status, 200, path)
+      return answer.json()
+    }
+    const { id: providerId } = await read('/api/providers/me')
+    const branches = await read('/api/catalogue/JP/branches')
+    const { branchId } = branches.find((branch) => branch.name === 'Tokyo Ueno')
+    const rooms = await read(`/api/catalogue/JP/branches/${branchId}/rooms`)
+    const { roomId, images } = rooms.find((room) => room.name === 'Discovery double pilot')
+    assert.equal(images.length, 2)
+
+    const expected = images.map(({ imageId }) => new URL(
+      `/api/catalogue-media/JP/${imageId}`, site,
+    ).href)
+    const listRequest = { providerId, roomQuantity: 1 }
+    const [list, detail] = ask('provider-rooms', [listRequest, { ...listRequest, roomId }], () => providerId)
+    assert.equal(list.status, 'SUCCESS')
+    assert.equal(detail.status, 'SUCCESS')
+    assert.deepEqual(detail.rooms.map((room) => room.roomId), [roomId])
+    assert.deepEqual(list.rooms.find((room) => room.roomId === roomId).images, expected)
+    assert.deepEqual(detail.rooms[0].images, expected)
+
+    for (const [index, file] of ['double.webp', 'double-side.webp'].entries()) {
+      const photo = await call(expected[index])
+      assert.equal(photo.status, 200)
+      assert.equal(photo.headers['content-type'], 'image/webp')
+      assert.deepEqual(photo.body, readFileSync(new URL(`./seed/discovery/${file}`, import.meta.url)))
+    }
+  },
+
   'an account that is not activated can not sign in': async () => {
     assert.equal((await signIn('office@jejuresort.example')).status, 401)
   },

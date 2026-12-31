@@ -257,6 +257,16 @@ export const providers = [
                 nightlyPrice: 9600,
                 amenities: [wifi],
               },
+              {
+                name: 'Discovery double pilot',
+                roomType: 'DOUBLE_BED',
+                description: 'Double room for the Customer Discovery gallery check.',
+                listedQuantity: 1,
+                maxGuests: 2,
+                nightlyPrice: 9600,
+                amenities: [wifi],
+                discoveryGallery: true,
+              },
             ],
           },
           {

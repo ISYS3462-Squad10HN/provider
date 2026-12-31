@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { providers } from './data.mjs'
 
+const discoveryPhotos = ['double.webp', 'double-side.webp']
 const setting = (name) => {
   const value = process.env[name]
   if (!value) throw new Error(`Set ${name}`)
@@ -143,12 +144,27 @@ async function category(token, wanted) {
   added(`category ${wanted}`)
 }
 
-async function addPhotos(token, base, room, files) {
-  for (const file of files) {
+async function addPhotos(token, base, room, files, discovery = false) {
+  const directory = discovery ? new URL('./discovery/', import.meta.url) : photos
+  const type = discovery ? 'image/webp' : 'image/jpeg'
+  const load = (file) => readFile(discovery ? new URL(file, directory) : join(directory, file))
+
+  if (discovery) {
+    if (room.images.length > files.length) throw new Error('Unexpected extra Discovery pilot photos')
+    const country = base.split('/').at(-1)
+    for (const [index, { imageId }] of room.images.entries()) {
+      const response = await fetch(`${gateway}/api/catalogue-media/${country}/${encodeURIComponent(imageId)}`)
+      const bytes = Buffer.from(await response.arrayBuffer())
+      if (!response.ok || response.headers.get('content-type') !== type || !bytes.equals(await load(files[index])))
+        throw new Error(`Unexpected Discovery pilot photo at position ${index + 1}`)
+    }
+  }
+
+  for (const file of files.slice(room.images.length)) {
     const form = new FormData()
     form.append(
       'file',
-      new Blob([await readFile(join(photos, file))], { type: 'image/jpeg' }),
+      new Blob([await load(file)], { type }),
       file,
     )
     form.append('caption', room.name)
@@ -221,6 +237,7 @@ async function catalogue(token, country, { packages = [], branches }) {
           photos: _,
           busy: __,
           archived: ___,
+          discoveryGallery: ____,
           ...fields
         } = sample
         room = (
@@ -237,7 +254,9 @@ async function catalogue(token, country, { packages = [], branches }) {
         added(`room ${sample.name}, ${input.name}`)
       }
       // From the first missing one on: an earlier run may have stopped halfway.
-      await addPhotos(token, base, room, (sample.photos ?? []).slice(room.images.length))
+      const files = sample.discoveryGallery ? discoveryPhotos : (sample.photos ?? [])
+      await addPhotos(token, base, room, files, sample.discoveryGallery)
+      if (sample.discoveryGallery) console.log(`  Discovery pilot branch ${branch.branchId}, room ${room.roomId}`)
       if (sample.busy) await addBusyDays(token, base, room, sample.busy)
       if (sample.archived) await call('DELETE', `${base}/rooms/${room.roomId}`, { token })
     }
