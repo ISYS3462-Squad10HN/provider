@@ -2,6 +2,7 @@ package squad10.group20.account.controller;
 
 import squad10.group20.account.service.AccountConflictException;
 import squad10.group20.account.service.AccountUnavailableException;
+import squad10.group20.account.service.ActivationLinkGoneException;
 import squad10.group20.account.service.CircuitOpenException;
 import squad10.group20.account.service.InvalidCredentialsException;
 import squad10.group20.account.service.AccountLockedException;
@@ -39,6 +40,12 @@ public class AccountExceptionHandler {
 	public ResponseEntity<ProblemDetail> invalidCredentials() {
 		return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
 				.body(ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+	}
+
+	@ExceptionHandler(ActivationLinkGoneException.class)
+	public ResponseEntity<ProblemDetail> activationLinkGone() {
+		return ResponseEntity.status(HttpStatus.GONE)
+				.body(ProblemDetail.forStatusAndDetail(HttpStatus.GONE, "Activation link is no longer valid"));
 	}
 
 	@ExceptionHandler(AccountConflictException.class)
