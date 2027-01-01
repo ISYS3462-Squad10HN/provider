@@ -270,7 +270,11 @@ const checks = {
   },
 
   'property and booking listen for the Customer Portal on Kafka': async () => {
-    await listening('pp-property', ['room-search.request', 'provider-rooms.request'])
+    await listening('pp-property', [
+      'room-search.request',
+      'provider-rooms.request',
+      'event-suggestion.request',
+    ])
     await listening('pp-booking', bookingTopics)
   },
 
@@ -282,6 +286,29 @@ const checks = {
       const found = answers[i].items.map((item) => item.providerName).sort()
       assert.deepEqual(found, expectedIn(code), cities[code])
     })
+  },
+
+  // Suggestions need the ratings of the Customer Portal, which isn't here. These two answers don't.
+  'an event that is over or in an unknown city gets an answer without suggestions': () => {
+    const event = (cityCode, lastDay) => ({
+      favoriteId: randomUUID(),
+      eventId: randomUUID(),
+      eventName: 'Festival',
+      eventCity: 'Seoul',
+      eventCountry: 'KR',
+      eventCityCode: cityCode,
+      eventStartDate: inDays(lastDay - 2),
+      eventEndDate: inDays(lastDay),
+    })
+    const events = [event('KR-SEL', -2), event('KR-XXX', 30)]
+    const answers = ask('event-suggestion', events, (request) => request.favoriteId)
+    assert.deepEqual(
+      answers.map(({ favoriteId, status, topProviders }) => [favoriteId, status, topProviders]),
+      [
+        [events[0].favoriteId, 'NO_AVAILABLE_PROVIDERS', []],
+        [events[1].favoriteId, 'INVALID_LOCATION', []],
+      ],
+    )
   },
 
   'a search leaves out rooms that are taken on those days': async () => {

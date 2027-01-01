@@ -215,6 +215,8 @@ services:
       PROPERTY_KRW_PER_USD: ${PROPERTY_KRW_PER_USD:-1350}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      # Off by default, for a broker without the event topics. Here kafka-topics creates them.
+      PROPERTY_KAFKA_EVENTS_ENABLED: 'true'
     healthcheck:
       <<: *java-ready
       test: ['CMD', 'bash', '-c', '</dev/tcp/127.0.0.1/8082']
@@ -378,7 +380,7 @@ services:
         topics() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 "$$@"; }
         names='rs.pp.cp.booking-outcome rs.cp.pp.payment-settlement rs.cp.pp.payment-settlement.dlq'
         # The Customer Portal asks, we answer.
-        for name in room-search provider-rooms booking-quote booking-create booking-status booking-cancel; do
+        for name in room-search provider-rooms event-suggestion booking-quote booking-create booking-status booking-cancel; do
           names="$$names rs.cp.pp.$$name.request rs.cp.pp.$$name.request.dlq rs.pp.cp.$$name.reply"
         done
         # We ask, the Customer Portal answers.
