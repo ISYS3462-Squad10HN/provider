@@ -132,6 +132,29 @@ class WorkflowPostgresTest {
                 """, Integer.class));
     }
 
+    @Test void bookingResponsesOmitBlankAndMissingGuestEmails() {
+        String token = "Bearer demo";
+        String approvedId = (String) reservations.create(quoteAndCapture("email-approval")).get("bookingId");
+        String cancelledId = (String) reservations.create(quoteAndCapture("email-cancellation")).get("bookingId");
+        assertFalse(workflow.list(token, "PENDING", approvedId, null, null).items().getFirst().has("guestEmail"));
+        assertFalse(workflow.approve(token, approvedId).has("guestEmail"));
+
+        // Older snapshots can contain whitespace, JSON null, or no email at all.
+        for (String email : List.of("{\"guestEmail\":\"  \\t\\n\"}", "{\"guestEmail\":null}", "{}")) {
+            db.update("UPDATE booking_workflow SET snapshot=(snapshot - 'guestEmail') || ?::jsonb WHERE booking_id=?",
+                    email, cancelledId);
+            assertFalse(workflow.detail(token, cancelledId).has("guestEmail"));
+        }
+        db.update("UPDATE booking_workflow SET snapshot=snapshot || ?::jsonb WHERE booking_id=?",
+                "{\"guestEmail\":\"  \\t\"}", cancelledId);
+        assertFalse(workflow.cancel(token, cancelledId, null).has("guestEmail"));
+        assertFalse(workflow.archive(token, cancelledId).has("guestEmail"));
+
+        db.update("UPDATE booking_workflow SET snapshot=snapshot || ?::jsonb WHERE booking_id=?",
+                "{\"guestEmail\":\"guest@example.test\"}", cancelledId);
+        assertEquals("guest@example.test", workflow.detail(token, cancelledId).get("guestEmail").asString());
+    }
+
     @Test void receptionistRefusalKeepsOneRefundDecisionOnReplay() {
         var request = quoteAndCapture("joint-refusal");
         String bookingId = (String) reservations.create(request).get("bookingId");
