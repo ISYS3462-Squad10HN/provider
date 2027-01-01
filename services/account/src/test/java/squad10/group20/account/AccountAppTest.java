@@ -248,7 +248,8 @@ class AccountAppTest {
 		assertEquals(401, login(values.get("email"), PASSWORD).status());
 		String link = link(values.get("email"));
 		assertEquals(200, activate(link).status());
-		assertEquals(401, activate(link).status());
+		assertEquals(410, activate(link).status());
+		assertEquals(401, login(values.get("email"), "WrongPassword1!").status());
 
 		assertEquals(200, login(values.get("phone"), PASSWORD).status());
 		Answer login = login(" " + values.get("email").toUpperCase() + " ", PASSWORD);
@@ -273,9 +274,9 @@ class AccountAppTest {
 		assertEquals(200, send("POST", "/api/auth/activation/resend", Map.of("email", values.get("email").toUpperCase()), null).status());
 		String second = link(values.get("email"));
 		assertNotEquals(first, second);
-		assertEquals(401, activate(first).status());
+		assertEquals(410, activate(first).status());
 		databases.directory().update("UPDATE provider_account_activation SET expires_at=now()-interval '1 second'");
-		assertEquals(401, activate(second).status());
+		assertEquals(410, activate(second).status());
 		send("POST", "/api/auth/activation/resend", Map.of("email", values.get("email")), null);
 		assertEquals(200, activate(link(values.get("email"))).status());
 	}

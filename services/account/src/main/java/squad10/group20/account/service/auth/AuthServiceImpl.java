@@ -154,7 +154,7 @@ public class AuthServiceImpl implements AuthService {
 	public void activateLocal(String activationToken) {
 		if (activationToken == null || activationToken.isBlank()
 				|| !directory.activateLocalAccount(hash(activationToken))) {
-			throw new InvalidCredentialsException();
+			throw new ActivationLinkGoneException();
 		}
 	}
 
