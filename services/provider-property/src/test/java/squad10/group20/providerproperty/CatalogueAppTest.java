@@ -45,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CatalogueAppTest {
     private static final String RUN = UUID.randomUUID().toString().replace("-", "");
     private static final java.util.Set<String> PENDING_ROOMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Set<String> KNOWN_PROVIDERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final java.util.Set<String> REOPENED_ROOMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final HttpServer DEPENDENCIES = dependencies();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -77,6 +78,7 @@ class CatalogueAppTest {
         registry.add("property.account-url", () -> "http://127.0.0.1:" + DEPENDENCIES.getAddress().getPort());
         registry.add("BOOKING_URL", () -> "http://127.0.0.1:" + DEPENDENCIES.getAddress().getPort());
         registry.add("BOOKING_INTERNAL_KEY", () -> "property-test-booking-key");
+        registry.add("property.internal-token", () -> "property-test-token");
         registry.add("property.frontend-origin", () -> "https://portal.example");
         registry.add("spring.kafka.listener.auto-startup", () -> "false");
     }
@@ -106,7 +108,8 @@ class CatalogueAppTest {
                     case "unnamed" -> provider.formatted("unnamed", "null", "PROVIDER_RECEPTIONIST", "\"HOTEL\"");
                     case "customer" -> provider.formatted("c", "\"C\"", "CUSTOMER", "null");
                     case "html" -> "<html>";
-                    default -> "{}";
+                    default -> KNOWN_PROVIDERS.contains(token)
+                            ? provider.formatted(token, "\"Sakura\"", "PROVIDER_RECEPTIONIST", "\"HOTEL\"") : "{}";
                 };
                 if (token.startsWith("status-")) status = Integer.parseInt(token.substring(7));
                 byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -520,5 +523,346 @@ class CatalogueAppTest {
         Answer answer = send("owner", method, "/api/catalogue/JP" + path.replace("/R", "/" + room), type, "--b--\r\n".getBytes(StandardCharsets.UTF_8));
         assertTrue(answer.status() >= 400 && answer.status() < 500);
         assertFalse(answer.text("message").isBlank());
+    }
+
+    // ---- Booking asks for a price and takes rooms
+
+    private static final LocalDate CHECK_IN = LocalDate.now().plusDays(40);
+
+    private Answer inventory(String key, String path, String body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/internal/booking-inventory/" + path))
+                .POST(BodyPublishers.ofString(body)).header("Content-Type", "application/json").header("X-Internal-Key", key).build();
+        var response = HTTP.send(request, BodyHandlers.ofByteArray());
+        return new Answer(response.statusCode(), response.body().length == 0 ? JSON.readTree("{}") : JSON.readTree(response.body()), response);
+    }
+
+    /** A stay that starts `from` days after CHECK_IN. */
+    private String stay(int from, int nights, int quantity) {
+        return "{\"providerId\":\"owner\",\"roomId\":\"" + room + "\",\"checkIn\":\"" + CHECK_IN.plusDays(from)
+                + "\",\"checkOut\":\"" + CHECK_IN.plusDays(from + nights) + "\",\"quantity\":" + quantity + "}";
+    }
+
+    private int free(int from, int nights) throws Exception {
+        Answer offer = inventory("property-test-booking-key", "quote", stay(from, nights, 1));
+        assertEquals(200, offer.status());
+        return offer.body().path("available").asInt();
+    }
+
+    private boolean hold(String id, String stay) throws Exception {
+        Answer answer = inventory("property-test-booking-key", "hold", "{\"allocationId\":\"" + id + "\",\"country\":\"JP\",\"stay\":" + stay + "}");
+        assertEquals(200, answer.status());
+        return answer.body().asBoolean();
+    }
+
+    private void release(String id) throws Exception {
+        assertEquals(204, inventory("property-test-booking-key", "release", "{\"allocationId\":\"" + id + "\",\"country\":\"JP\"}").status());
+    }
+
+    @Test void aHeldRoomIsTakenOnItsOwnNightsUntilItIsReleased() throws Exception {
+        String id = UUID.randomUUID().toString();
+        assertTrue(hold(id, stay(1, 2, 4)));
+        assertEquals(1, free(1, 2));
+        assertEquals(1, free(0, 4), "one full night is enough to stop a longer stay");
+        assertEquals(5, free(0, 1), "the night before");
+        assertEquals(5, free(3, 1), "the night of the check-out");
+        assertTrue(hold(id, stay(1, 2, 4)), "the same request again is the same hold");
+        assertFalse(hold(id, stay(1, 3, 4)), "one booking can't change its stay this way");
+        assertFalse(hold(UUID.randomUUID().toString(), stay(2, 1, 2)));
+        assertEquals(1, free(1, 2));
+
+        release(id);
+        release(id);
+        assertEquals(5, free(1, 2));
+        assertFalse(hold(id, stay(1, 2, 4)), "a cancelled booking can't take its room back");
+        assertEquals(5, free(1, 2));
+    }
+
+    @Test void aBookingCancelledBeforeItsHoldArrivedNeverTakesARoom() throws Exception {
+        String id = UUID.randomUUID().toString();
+        release(id);
+        assertFalse(hold(id, stay(0, 1, 1)));
+        assertEquals(5, free(0, 1));
+    }
+
+    /** Looking whether a room is free and taking it is one step: a second customer waits until the first is done. */
+    @Test void aCustomerWaitsWhileAnotherOneIsTakingARoomOfTheSameProvider() throws Exception {
+        try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+                var another = databases.get("jpDataSource").getConnection()) {
+            another.setAutoCommit(false);
+            another.createStatement().executeQuery("SELECT 1 FROM property_provider WHERE provider_id='owner' FOR UPDATE").next();
+            String wanted = stay(20, 1, 1);
+            var customer = pool.submit(() -> hold(UUID.randomUUID().toString(), wanted));
+            assertThrows(java.util.concurrent.TimeoutException.class,
+                    () -> customer.get(1, java.util.concurrent.TimeUnit.SECONDS));
+            another.rollback();
+            assertTrue(customer.get(20, java.util.concurrent.TimeUnit.SECONDS));
+        }
+    }
+
+    @Test void theLastRoomsGoToAsManyCustomersAsThereAreRooms() throws Exception {
+        assertTrue(hold(UUID.randomUUID().toString(), stay(0, 3, 3)));
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var customers = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
+            for (int i = 0; i < 8; i++) {
+                String wanted = stay(i % 3, 1 + i % 2, 1);
+                customers.add(pool.submit(() -> {
+                    start.await();
+                    return hold(UUID.randomUUID().toString(), wanted);
+                }));
+            }
+            start.countDown();
+            int[] taken = new int[4];
+            for (int i = 0; i < 8; i++)
+                if (customers.get(i).get(20, java.util.concurrent.TimeUnit.SECONDS))
+                    for (int night = i % 3; night <= i % 3 + i % 2; night++) taken[night]++;
+            for (int night = 0; night < 3; night++) {
+                assertTrue(taken[night] <= 2, "night " + night + " was given away " + taken[night] + " times");
+                assertEquals(2 - taken[night], free(night, 1));
+            }
+        }
+        // All of them want the same night.
+        int first = 10;
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
+            var customers = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
+            for (int i = 0; i < 8; i++) customers.add(pool.submit(() -> hold(UUID.randomUUID().toString(), stay(first, 1, 1))));
+            int won = 0;
+            for (var customer : customers) if (customer.get(20, java.util.concurrent.TimeUnit.SECONDS)) won++;
+            assertEquals(5, won);
+        }
+        assertEquals(0, free(first, 1));
+    }
+
+    @Test void aQuoteHasThePriceInDollarsAndTheRunningPackage() throws Exception {
+        Answer plain = inventory("property-test-booking-key", "quote", stay(0, 2, 1));
+        assertEquals("80.00", plain.body().path("nightlyPrice").decimalValue().setScale(2).toString());
+        assertEquals("Namba", plain.text("branchName"));
+        assertEquals("Sakura", plain.text("providerName"));
+        assertEquals("JP", plain.text("country"));
+        assertEquals(2, plain.body().path("maxGuests").asInt());
+        assertTrue(plain.body().path("discountId").isMissingNode());
+
+        String policy = discount("Quote", "");
+        assertEquals(204, send("owner", "PUT", "/policies/" + policy + "/rooms", "{\"roomIds\":[\"" + room + "\"]}").status());
+        Answer discounted = inventory("property-test-booking-key", "quote", stay(0, 2, 1));
+        assertEquals(policy, discounted.text("discountId"));
+        assertEquals(10, discounted.body().path("discountPercentage").asInt());
+
+        String notYet = discount("Later", ",\"startsOn\":\"" + LocalDate.now().plusDays(3) + "\"");
+        assertEquals(204, send("owner", "PUT", "/policies/" + notYet + "/rooms", "{\"roomIds\":[\"" + room + "\"]}").status());
+        assertTrue(inventory("property-test-booking-key", "quote", stay(0, 2, 1)).body().path("discountId").isMissingNode());
+    }
+
+    @Test void onlyBookingMayTakeRooms() throws Exception {
+        String allocation = "{\"allocationId\":\"a\",\"country\":\"JP\",\"stay\":" + stay(0, 1, 5) + "}";
+        for (String key : new String[] {"", "wrong"})
+            for (String[] call : new String[][] {{"quote", stay(0, 1, 1)}, {"hold", allocation}, {"release", allocation}})
+                assertEquals(403, inventory(key, call[0], call[1]).status(), call[0]);
+        assertEquals(5, free(0, 1));
+    }
+
+    @Test void aStayOutsideTheRulesOrARoomThatIsGoneGetsNoPrice() throws Exception {
+        for (String bad : new String[] {stay(0, 0, 1), stay(0, 31, 1), stay(2, -1, 1), stay(0, 1, 0), "{}"}) {
+            assertEquals(400, inventory("property-test-booking-key", "quote", bad).status(), bad);
+            assertEquals(400, inventory("property-test-booking-key", "hold", "{\"allocationId\":\"a\",\"country\":\"JP\",\"stay\":" + bad + "}").status(), bad);
+        }
+        assertEquals(404, inventory("property-test-booking-key", "quote", stay(0, 1, 1).replace("\"owner\"", "\"other\"")).status());
+        String wanted = stay(0, 1, 1);
+        assertEquals(204, send("owner", "DELETE", "/rooms/" + room, null).status());
+        assertEquals(404, inventory("property-test-booking-key", "quote", wanted).status());
+        assertFalse(hold(UUID.randomUUID().toString(), wanted));
+    }
+
+    // ---- The addresses the web app uses: a branch is found without naming its country
+
+    private static final String PORTAL_ROOM = """
+            {"name":"Suite","description":"High floor","type":"DOUBLE_BED","count":3,"maxGuests":2,"nightlyPrice":15000,
+            "amenities":["FREE_WIFI"],"onPartnerSites":true}""";
+
+    private Answer portal(String token, String method, String path, String body) throws Exception {
+        return send(token, method, "/api" + path, "application/json", body == null ? null : body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private Answer addPhotos(String token, String path, int count) throws Exception {
+        var multipart = new ByteArrayOutputStream();
+        for (int i = 0; i < count; i++) {
+            multipart.write("--b\r\nContent-Disposition: form-data; name=\"photos\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            multipart.write(picture());
+            multipart.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        multipart.write("--b--\r\n".getBytes(StandardCharsets.UTF_8));
+        return send(token, "POST", "/api" + path, "multipart/form-data; boundary=b", multipart.toByteArray());
+    }
+
+    @Test void branchesOfBothCountriesAreOneListWithTheirRoomNumbers() throws Exception {
+        Answer seoul = portal("owner", "POST", "/branches", "{\"name\":\"Gangnam\",\"countryCode\":\"KR\",\"cityId\":\"KR-SEL\",\"address\":\"152 Teheran-ro\"}");
+        assertEquals(201, seoul.status());
+        assertEquals("KRW", seoul.text("currency"));
+        assertEquals("Seoul", seoul.body().at("/city/name").asString());
+        assertEquals(201, portal("owner", "POST", "/branches/" + branch + "/rooms", PORTAL_ROOM).status());
+        assertEquals(200, addPhotos("owner", "/branches/" + branch + "/rooms/" + room + "/photos", 1).status());
+
+        var listed = new java.util.HashMap<String, JsonNode>();
+        portal("owner", "GET", "/branches", null).body().forEach(b -> listed.put(b.path("id").asString(), b));
+        assertTrue(listed.containsKey(seoul.text("id")));
+        JsonNode namba = listed.get(branch);
+        assertEquals(2, namba.path("roomTypes").asInt());
+        assertEquals(1, namba.path("sharedRoomTypes").asInt());
+        assertEquals(8, namba.path("roomCount").asInt());
+        assertTrue(namba.path("coverPhotoUrl").asString().contains("/api/catalogue-media/JP/"));
+        assertEquals(namba, portal("owner", "GET", "/branches/" + branch, null).body());
+    }
+
+    @Test void aBranchIsChangedButStaysInItsCountry() throws Exception {
+        String moved = "{\"name\":\"New name\",\"countryCode\":\"%s\",\"cityId\":\"%s\",\"address\":\"2 Street\"}";
+        assertEquals(400, portal("owner", "PUT", "/branches/" + branch, moved.formatted("KR", "KR-SEL")).status());
+        assertEquals(400, portal("owner", "PUT", "/branches/" + branch, moved.formatted("JP", "KR-SEL")).status());
+        assertEquals("Namba", portal("owner", "GET", "/branches/" + branch, null).text("name"));
+        Answer changed = portal("owner", "PUT", "/branches/" + branch, moved.formatted("JP", "JP-KYO"));
+        assertEquals(200, changed.status());
+        assertEquals("New name", changed.text("name"));
+        assertEquals("JP-KYO", changed.body().at("/city/id").asString());
+        for (String bad : new String[] {moved.formatted("XX", "JP-KYO"), "{\"countryCode\":\"JP\",\"cityId\":\"JP-KYO\",\"address\":\"x\"}",
+                "{\"name\":\"A\",\"countryCode\":\"JP\",\"cityId\":\"JP-KYO\"}", "{\"name\":\"A\",\"cityId\":\"JP-KYO\",\"address\":\"x\"}"})
+            assertEquals(400, portal("owner", "POST", "/branches", bad).status(), bad);
+    }
+
+    @Test void aRoomIsAddedReadAndChanged() throws Exception {
+        String rooms = "/branches/" + branch + "/rooms";
+        Answer added = portal("owner", "POST", rooms, PORTAL_ROOM);
+        assertEquals(201, added.status());
+        String path = rooms + "/" + added.text("id");
+        assertEquals("High floor", added.text("description"));
+        assertEquals("Namba", added.text("branchName"));
+        assertEquals("JPY", added.text("currency"));
+        assertTrue(added.body().path("onPartnerSites").asBoolean());
+
+        String policy = discount("Portal", "");
+        String changed = PORTAL_ROOM.replace("15000", "18000").replace("[\"FREE_WIFI\"]", "[]").replace("\"amenities\"", "\"discountPackageId\":\"" + policy + "\",\"amenities\"");
+        assertEquals(200, portal("owner", "PUT", path, changed).status());
+        JsonNode saved = portal("owner", "GET", path, null).body();
+        assertEquals(18000, saved.path("nightlyPrice").asInt());
+        assertEquals(0, saved.path("amenities").size());
+        assertEquals(policy, saved.path("discountPackageId").asString());
+        JsonNode listed = portal("owner", "GET", rooms, null).body().path("items");
+        assertEquals(2, listed.size());
+        for (JsonNode item : listed)
+            if (item.path("id").equals(saved.path("id"))) assertTrue(item.path("discountPackageName").asString().startsWith("Portal"));
+
+        for (String bad : new String[] {changed.replace("18000", "-1"), changed.replace("\"count\":3", "\"count\":null"), changed.replace("DOUBLE_BED", "SOFA"),
+                changed.replace("\"amenities\"", "\"photos\":[null],\"amenities\""), changed.replace("\"amenities\"", "\"photos\":[{\"id\":\"\"}],\"amenities\"")})
+            assertEquals(400, portal("owner", "PUT", path, bad).status(), bad);
+        assertEquals(saved, portal("owner", "GET", path, null).body());
+    }
+
+    @Test void aRoomIsOnlyFoundInItsOwnBranch() throws Exception {
+        String otherBranch = create("/branches", "{\"name\":\"Umeda\",\"address\":\"1 Street\",\"cityCode\":\"JP-OSA\"}", "branchId");
+        String wrong = "/branches/" + otherBranch + "/rooms/" + room;
+        assertEquals(404, portal("owner", "GET", wrong, null).status());
+        assertEquals(404, portal("owner", "PUT", wrong, PORTAL_ROOM).status());
+        assertEquals(404, portal("owner", "POST", wrong + "/archive", null).status());
+        assertEquals(404, addPhotos("owner", wrong + "/photos", 1).status());
+        assertEquals(404, portal("owner", "PUT", wrong + "/photos", "{\"photos\":[]}").status());
+        assertEquals("Double", portal("owner", "GET", "/branches/" + branch + "/rooms/" + room, null).text("name"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"GET|/branches/B|", "PUT|/branches/B|{\"name\":\"Mine\",\"countryCode\":\"JP\",\"cityId\":\"JP-KYO\",\"address\":\"x\"}",
+            "GET|/branches/B/rooms|", "POST|/branches/B/rooms|ROOM", "GET|/branches/B/rooms/R|", "PUT|/branches/B/rooms/R|ROOM",
+            "POST|/branches/B/rooms/R/archive|", "PUT|/branches/B/rooms/R/photos|{\"photos\":[]}"})
+    void anotherProviderCannotUseTheWebAppsAddressesEither(String method, String path, String body) throws Exception {
+        assertEquals(200, addPhotos("owner", "/branches/" + branch + "/rooms/" + room + "/photos", 1).status());
+        send("other", "POST", "/branches", "{\"name\":\"Other\",\"address\":\"x\",\"cityCode\":\"JP-TYO\"}");
+        JsonNode before = portal("owner", "GET", "/branches/" + branch + "/rooms", null).body();
+        String target = path.replace("/B", "/" + branch).replace("/R", "/" + room);
+        assertEquals(404, portal("other", method, target, "ROOM".equals(body) ? PORTAL_ROOM : body).status());
+        assertEquals(401, portal(null, method, target, "ROOM".equals(body) ? PORTAL_ROOM : body).status());
+        assertEquals(before, portal("owner", "GET", "/branches/" + branch + "/rooms", null).body());
+        assertEquals("Namba", portal("owner", "GET", "/branches/" + branch, null).text("name"));
+    }
+
+    @Test void photosAreAddedTogetherReorderedAndRemoved() throws Exception {
+        String path = "/branches/" + branch + "/rooms/" + room;
+        JsonNode added = addPhotos("owner", path + "/photos", 3).body();
+        assertEquals(3, added.size());
+        String first = added.path(0).path("id").asString();
+        String third = added.path(2).path("id").asString();
+        // The second one is left out, so it is removed.
+        JsonNode kept = portal("owner", "PUT", path + "/photos", "{\"photos\":[{\"id\":\"" + third + "\",\"description\":\"View\"},{\"id\":\"" + first + "\"}]}").body();
+        assertEquals(java.util.List.of(third, first), java.util.List.of(kept.path(0).path("id").asString(), kept.path(1).path("id").asString()));
+        JsonNode shown = portal("owner", "GET", path, null).body();
+        assertEquals(2, shown.path("photos").size());
+        assertEquals("View", shown.at("/photos/0/description").asString());
+        assertEquals(shown.at("/photos/0/url"), shown.path("coverPhotoUrl"));
+
+        // A photo of nobody stops the whole change, also the removal of the others.
+        assertTrue(portal("owner", "PUT", path + "/photos", "{\"photos\":[{\"id\":\"unknown\"}]}").status() >= 400);
+        assertEquals(400, portal("owner", "PUT", path + "/photos", "{}").status());
+        assertEquals(400, portal("owner", "PUT", path + "/photos", "{\"photos\":[null]}").status());
+        assertEquals(shown, portal("owner", "GET", path, null).body());
+
+        assertEquals(200, portal("owner", "PUT", path + "/photos", "{\"photos\":[]}").status());
+        assertEquals(0, portal("owner", "GET", path, null).body().path("photos").size());
+    }
+
+    @Test void archivedRoomsAreListedPageByPageNewestFirst() throws Exception {
+        String provider = "archiver-" + UUID.randomUUID();
+        KNOWN_PROVIDERS.add(provider);
+        String own = send(provider, "POST", "/branches", "{\"name\":\"Old\",\"address\":\"x\",\"cityCode\":\"JP-TYO\"}").text("branchId");
+        var ids = new java.util.ArrayList<String>();
+        for (int i = 0; i < 23; i++) ids.add(portal(provider, "POST", "/branches/" + own + "/rooms", PORTAL_ROOM.replace("Suite", "Room " + i)).text("id"));
+        JsonNode active = portal(provider, "GET", "/branches/" + own + "/rooms", null).body();
+        assertEquals(20, active.path("items").size());
+        assertEquals(3, portal(provider, "GET", "/branches/" + own + "/rooms?cursor=" + active.path("nextCursor").asString(), null).body().path("items").size());
+        assertEquals(400, portal(provider, "GET", "/branches/" + own + "/rooms?cursor=unknown", null).status());
+
+        PENDING_ROOMS.add(ids.getFirst());
+        try {
+            assertEquals(409, portal(provider, "POST", "/branches/" + own + "/rooms/" + ids.getFirst() + "/archive", null).status());
+        } finally {
+            PENDING_ROOMS.remove(ids.getFirst());
+        }
+        for (String id : ids) assertEquals(204, portal(provider, "POST", "/branches/" + own + "/rooms/" + id + "/archive", null).status());
+        JsonNode firstPage = portal(provider, "GET", "/rooms/archived", null).body();
+        assertEquals(20, firstPage.path("items").size());
+        assertEquals("Room 22", firstPage.at("/items/0/name").asString());
+        assertEquals("Old", firstPage.at("/items/0/branchName").asString());
+        JsonNode lastPage = portal(provider, "GET", "/rooms/archived?cursor=" + firstPage.path("nextCursor").asString(), null).body();
+        assertEquals(java.util.List.of("Room 2", "Room 1", "Room 0"), java.util.stream.StreamSupport.stream(lastPage.path("items").spliterator(), false).map(r -> r.path("name").asString()).toList());
+        assertFalse(lastPage.path("nextCursor").isString());
+        assertEquals(400, portal(provider, "GET", "/rooms/archived?cursor=unknown", null).status());
+        assertEquals(0, portal(provider, "GET", "/branches/" + own + "/rooms", null).body().path("items").size());
+    }
+
+    // ---- The discount of a booking draft
+
+    private Answer policyLookup(String token, String path, String body) throws Exception {
+        return send(token, "POST", "/internal/room-policy" + path, "application/json", body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test void thePackageOfARoomIsReadWithTheServicesKeyOnly() throws Exception {
+        String policy = discount("Internal", "");
+        assertEquals(204, send("owner", "PUT", "/policies/" + policy + "/rooms", "{\"roomIds\":[\"" + room + "\"]}").status());
+        Thread.sleep(50); // The database's clock can be a few milliseconds ahead of Java's.
+        String now = "{\"country\":\"JP\",\"roomId\":\"" + room + "\",\"at\":\"" + java.time.Instant.now() + "\"}";
+        for (String path : new String[] {"", "/history", "/verify"})
+            for (String token : new String[] {null, "owner", "wrong"}) assertEquals(401, policyLookup(token, path, now).status());
+        Answer found = policyLookup("property-test-token", "", now);
+        assertEquals(200, found.status());
+        assertEquals(policy, found.text("policyId"));
+        assertEquals("Asia/Tokyo", found.text("timeZone"));
+        assertEquals("JPY", found.text("currency"));
+        Answer history = policyLookup("property-test-token", "/history", now);
+        assertEquals(policy, history.text("policyId"));
+
+        String evidence = "{\"country\":\"JP\",\"roomId\":\"" + room + "\",\"providerId\":\"owner\",\"policyId\":\"" + policy + "\",\"revision\":" + history.body().path("revision").asLong()
+                + ",\"percentage\":10,\"timeZone\":\"Asia/Tokyo\",\"membershipTier\":\"PREMIUM\",\"membershipValidUntil\":\"2099-01-01T00:00:00Z\",\"sentAt\":\"" + java.time.Instant.now()
+                + "\",\"subtotalMinor\":1000,\"discountMinor\":100,\"totalMinor\":%d}";
+        assertTrue(policyLookup("property-test-token", "/verify", evidence.formatted(900)).body().asBoolean());
+        assertFalse(policyLookup("property-test-token", "/verify", evidence.formatted(800)).body().asBoolean());
+
+        assertEquals(404, policyLookup("property-test-token", "", now.replace(room, "unknown")).status());
+        String tomorrow = "{\"country\":\"JP\",\"roomId\":\"" + room + "\",\"at\":\"2099-01-01T00:00:00Z\"}";
+        for (String path : new String[] {"", "/history"}) assertEquals(400, policyLookup("property-test-token", path, tomorrow).status());
     }
 }
