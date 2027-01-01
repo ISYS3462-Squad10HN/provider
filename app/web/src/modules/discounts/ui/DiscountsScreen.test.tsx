@@ -277,6 +277,8 @@ describe('W-07 new package', () => {
     [400, /Your profile isn’t complete yet/],
     [503, /not responding. Your changes are still here/],
     [429, /not responding. Your changes are still here/],
+    [403, /isn’t allowed to change discount packages/],
+    [404, /no longer there. Close this and look again/],
   ])('keeps what was typed when the save gets %i', async (status, message) => {
     const { server, router } = open('/discounts/new')
     const raw = 'Complete the provider category first.'
