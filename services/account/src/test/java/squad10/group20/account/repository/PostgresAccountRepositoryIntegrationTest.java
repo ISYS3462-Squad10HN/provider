@@ -30,8 +30,11 @@ import squad10.group20.account.config.AccountProperties;
 import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.ProviderLogo;
 import squad10.group20.account.model.RegistrationFields;
+import squad10.group20.account.model.SsoIdentity;
+import squad10.group20.account.service.AccountConflictException;
 import squad10.group20.account.service.CountryChangeCooldownException;
 import squad10.group20.account.service.LoginCircuitBreakers;
+import squad10.group20.account.service.ProviderProfileConflictException;
 import squad10.group20.account.service.ShardResolver;
 import squad10.group20.account.service.directory.AccountDirectoryServiceImpl;
 
@@ -216,6 +219,169 @@ class PostgresAccountRepositoryIntegrationTest {
 		assertEquals(route.providerId(), service.findAccountByIdentifier("PHONE", phone).orElseThrow().providerId());
 		verify(observedRepository, never()).findRoute("EMAIL", email);
 		verify(cache).put("PHONE", phone, route);
+	}
+
+	private static RegistrationFields fields(String name, String country) {
+		return new RegistrationFields(name + "@example.test", phone(name), country, "Provider", "Address");
+	}
+
+	/** Another phone number for every name, with a valid length. */
+	private static String phone(String name) {
+		return "+8210" + (10_000_000 + Math.floorMod(name.hashCode(), 90_000_000));
+	}
+
+	private static int copies(String providerId) {
+		int found = 0;
+		for (String shard : new String[] {"shard-0", "shard-1"}) {
+			found += databases.shard(shard).queryForObject(
+					"SELECT count(*) FROM provider_account WHERE provider_id = ?", Integer.class, providerId);
+		}
+		return found;
+	}
+
+	@Test
+	void aGoogleSignUpThatStoppedHalfwayIsFinishedByTheNextTry() {
+		String name = "sso-" + UUID.randomUUID();
+		SsoIdentity identity = new SsoIdentity("google", name, name + "@example.test", "Provider");
+		AccountRoute first = repository.createSsoAccount(identity, fields(name, "KR"));
+		String stopped = "UPDATE provider_account_route SET status = 'PENDING', created_at = now() - ?::interval WHERE provider_id = ?";
+
+		databases.directory().update(stopped, "9 minutes", first.providerId());
+		// The first try may still be running.
+		assertThrows(AccountConflictException.class, () -> repository.createSsoAccount(identity, fields(name, "KR")));
+
+		databases.directory().update(stopped, "11 minutes", first.providerId());
+		assertThrows(AccountConflictException.class, () -> repository.createSsoAccount(identity,
+				new RegistrationFields(name + "@example.test", phone(name), "KR", "Another company", "Address")));
+		assertTrue(repository.findSsoRoute("google", name).isEmpty());
+		assertEquals(first, repository.createSsoAccount(identity, fields(name, "KR")));
+		assertEquals(first, repository.findSsoRoute("google", name).orElseThrow());
+		assertEquals(1, copies(first.providerId()));
+	}
+
+	@Test
+	void aGoogleSignUpThatNeverReachedItsShardStartsAgain() {
+		String name = "sso-" + UUID.randomUUID();
+		SsoIdentity identity = new SsoIdentity("google", name, name + "@example.test", "Provider");
+		AccountRoute lost = repository.createSsoAccount(identity, fields(name, "KR"));
+		databases.shard("shard-1").update("DELETE FROM provider_account WHERE provider_id = ?", lost.providerId());
+		databases.directory().update("UPDATE provider_account_route SET status = 'PENDING', created_at = now() - interval '11 minutes' WHERE provider_id = ?",
+				lost.providerId());
+
+		AccountRoute second = repository.createSsoAccount(identity, fields(name, "JP"));
+		assertEquals("shard-0", second.shardId());
+		assertEquals(second, repository.findSsoRoute("google", name).orElseThrow());
+		assertEquals(second, repository.findRoute("EMAIL", name + "@example.test").orElseThrow());
+	}
+
+	@Test
+	void oneEmailMakesOneAccountEvenInTwoCountriesAtTheSameMoment() throws Exception {
+		String name = "race-" + UUID.randomUUID();
+		var made = new java.util.ArrayList<AccountRoute>();
+		int refused = 0;
+		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(6)) {
+			var start = new java.util.concurrent.CountDownLatch(1);
+			var tries = new java.util.ArrayList<java.util.concurrent.Future<AccountRoute>>();
+			for (int i = 0; i < 6; i++) {
+				String country = i % 2 == 0 ? "JP" : "KR";
+				String phone = phone(name + i);
+				String activation = name + "-" + i;
+				tries.add(pool.submit(() -> {
+					start.await();
+					return repository.createLocalAccount(new RegistrationFields(name + "@example.test", phone, country, "Provider", "Address"),
+							"password-hash", activation);
+				}));
+			}
+			start.countDown();
+			for (var tried : tries) {
+				try {
+					made.add(tried.get(30, java.util.concurrent.TimeUnit.SECONDS));
+				} catch (java.util.concurrent.ExecutionException failure) {
+					assertEquals(AccountConflictException.class, failure.getCause().getClass(), failure.toString());
+					refused++;
+				}
+			}
+		}
+		assertEquals(1, made.size());
+		assertEquals(5, refused);
+		// The refused ones leave nothing behind, so their phone numbers can still be used.
+		int accounts = 0;
+		for (String shard : new String[] {"shard-0", "shard-1"}) {
+			accounts += databases.shard(shard).queryForObject("SELECT count(*) FROM provider_account WHERE email = ?", Integer.class, name + "@example.test");
+		}
+		assertEquals(1, accounts);
+		assertEquals(1, databases.directory().queryForObject(
+				"SELECT count(*) FROM provider_account_activation WHERE activation_token_hash LIKE ?", Integer.class, name + "%"));
+	}
+
+	@Test
+	void aSignUpThatFailsHalfwayLeavesTheEmailAndPhoneFree() {
+		for (boolean google : new boolean[] {false, true}) {
+			String name = "halfway-" + UUID.randomUUID();
+			java.util.function.Supplier<AccountRoute> signUp = () -> google
+					? repository.createSsoAccount(new SsoIdentity("google", name, name + "@example.test", "Provider"), fields(name, "KR"))
+					: repository.createLocalAccount(fields(name, "KR"), "password-hash", name);
+			databases.shard("shard-1").execute("ALTER TABLE provider_account ADD CONSTRAINT test_no_sign_up CHECK (email <> '" + name + "@example.test')");
+			try {
+				assertThrows(DataIntegrityViolationException.class, signUp::get);
+			} finally {
+				databases.shard("shard-1").execute("ALTER TABLE provider_account DROP CONSTRAINT test_no_sign_up");
+			}
+			assertTrue(repository.findAccount(signUp.get()).isPresent(), google ? "Google" : "password");
+		}
+	}
+
+	@Test
+	void aMoveThatFailsLeavesTheAccountWhereItWas() {
+		String name = "stay-" + UUID.randomUUID();
+		AccountRoute route = repository.createLocalAccount(fields(name, "KR"), "password-hash", name);
+		assertTrue(repository.activateLocalAccount(name));
+		databases.shard("shard-0").execute("ALTER TABLE provider_account ADD CONSTRAINT test_no_room CHECK (provider_id <> '" + route.providerId() + "')");
+		try {
+			assertThrows(org.springframework.dao.DataAccessException.class,
+					() -> repository.changeCountry(route.providerId(), "JP", "shard-0"));
+		} finally {
+			databases.shard("shard-0").execute("ALTER TABLE provider_account DROP CONSTRAINT test_no_room");
+		}
+		assertEquals(route, repository.findRouteByProviderId(route.providerId()).orElseThrow());
+		assertEquals(route, repository.findRoute("EMAIL", name + "@example.test").orElseThrow());
+		assertEquals("KR", repository.findAccount(route).orElseThrow().countryCode());
+		// It doesn't count as a change, so the two months haven't started.
+		assertEquals("shard-0", repository.changeCountry(route.providerId(), "JP", "shard-0").shardId());
+		assertEquals(1, copies(route.providerId()));
+	}
+
+	@Test
+	void theOldCopyOfAMovedAccountIsRemovedAtTheNextVisitIfItWasLeft() {
+		String name = "copy-" + UUID.randomUUID();
+		AccountRoute route = repository.createLocalAccount(fields(name, "KR"), "password-hash", name);
+		assertTrue(repository.activateLocalAccount(name));
+		AccountRoute moved = repository.changeCountry(route.providerId(), "JP", "shard-0");
+		// As if the old shard had been down when the account moved.
+		databases.shard("shard-1").update("""
+				INSERT INTO provider_account(provider_id, email, phone, country_code, company_name, address, role, auth_method, password_hash, created_at)
+				VALUES (?, ?, ?, 'KR', 'Provider', 'Address', 'PROVIDER_RECEPTIONIST', 'LOCAL', 'password-hash', now())
+				""", route.providerId(), name + "@example.test", phone(name));
+		databases.directory().update("UPDATE provider_account_route SET relocation_from_shard = 'shard-1' WHERE provider_id = ?", route.providerId());
+
+		assertEquals(moved, repository.findRouteByProviderId(route.providerId()).orElseThrow());
+		assertEquals(1, copies(route.providerId()));
+		assertTrue(repository.findAccount(moved).isPresent());
+	}
+
+	@Test
+	void aPhoneNumberOfAnotherProviderChangesNothing() {
+		String name = "mine-" + UUID.randomUUID();
+		String other = "theirs-" + UUID.randomUUID();
+		AccountRoute mine = repository.createLocalAccount(fields(name, "KR"), "password-hash", name);
+		repository.createLocalAccount(fields(other, "JP"), "password-hash", other);
+		assertTrue(repository.activateLocalAccount(name));
+		assertThrows(ProviderProfileConflictException.class,
+				() -> repository.updateProfile(mine.providerId(), "New name", phone(other), "New address", "HOTEL"));
+		var account = repository.findAccount(mine).orElseThrow();
+		assertEquals("Provider", account.companyName());
+		assertEquals(phone(name), account.phone());
+		assertEquals(mine, repository.findRoute("PHONE", phone(name)).orElseThrow());
 	}
 
 	private static AccountProperties.Database database(String name) {

@@ -71,4 +71,17 @@ class RoomSearchHttpTest {
                 .andExpect(status().isNotFound());
         verify(repository, never()).countriesForProvider(anyString());
     }
+
+    /** The web app says "back in a moment" for an outage and shows the reason for a wrong search. */
+    @Test void anOutageAndAWrongSearchAreDifferentAnswers() throws Exception {
+        var property = mock(PropertyService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new RoomSearchController(property, mock(CatalogueService.class))).build();
+        var search = get("/api/search/rooms").param("country", "JP").param("city", "JP-TYO")
+                .param("checkIn", "2027-01-10").param("checkOut", "2027-01-12").param("rooms", "1").param("adults", "2").param("children", "0");
+        when(property.search(org.mockito.ArgumentMatchers.any())).thenReturn(
+                new SearchReply(null, "FAILURE", List.of(), null, false, new squad10.group20.providerproperty.dto.PropertyMessages.Error("ERR_SOURCE_UNAVAILABLE", "Try again later.")),
+                new SearchReply(null, "FAILURE", List.of(), null, false, new squad10.group20.providerproperty.dto.PropertyMessages.Error("ERR_INVALID_CURSOR", "Start again.")));
+        mvc.perform(search).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.errorCode").value("ERR_SOURCE_UNAVAILABLE"));
+        mvc.perform(search).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("ERR_INVALID_CURSOR"));
+    }
 }
