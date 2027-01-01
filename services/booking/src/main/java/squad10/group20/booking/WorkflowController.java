@@ -25,7 +25,8 @@ public class WorkflowController {
             SELECT booking_id, (SELECT coalesce(jsonb_object_agg(key,value),'{}') FROM jsonb_each(snapshot)
             WHERE key IN ('guestName','guestEmail','premiumMember','branchName','roomName','roomPhotoUrl',
             'roomCount','checkIn','checkOut','adults','children','cancelledBy','decidedAt','paymentStatus',
-            'refundFailureReason','nightlyPrice','discount','totalPrice','currency','history')) ||
+            'refundFailureReason','nightlyPrice','discount','totalPrice','currency','history')
+            AND (key <> 'guestEmail' OR (jsonb_typeof(value) = 'string' AND (value #>> '{}') ~ '[^[:space:]]'))) ||
             jsonb_build_object('id',booking_id,'branchId',branch_id,'status',status,'archived',archived,
             'createdAt',created_at) AS item FROM booking_workflow WHERE provider_id=:owner
             """;
