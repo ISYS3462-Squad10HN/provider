@@ -11,8 +11,29 @@ import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.ObjectMapper;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class RoomRatingsControllerTest {
+    @Test void restErrorsExposeMessagesForRatingsAndComments() throws Exception {
+        var controller = new RoomRatingsController(mock(KafkaTemplate.class), new ObjectMapper());
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new CatalogueErrors()).build();
+        var owner = new squad10.group20.providerproperty.config.ProviderAccess.Provider(
+                java.util.UUID.randomUUID().toString(), "Example", "PROVIDER_RECEPTIONIST", "HOTEL", null);
+
+        mvc.perform(get("/api/search/ratings"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("providerIds"));
+        mvc.perform(get("/api/search/ratings").param("providerIds", owner.id()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("Partner feedback unavailable."));
+        mvc.perform(get("/api/search/providers/{id}/comments", java.util.UUID.randomUUID())
+                        .requestAttr("catalogueProvider", owner))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Review scope is restricted to the signed-in provider."));
+    }
+
     @Test void exhaustedRetriesReturn503AndTheNextReadCanRecover() {
         KafkaTemplate<String,String> kafka = mock(KafkaTemplate.class);
         var controller = new RoomRatingsController(kafka, new ObjectMapper());

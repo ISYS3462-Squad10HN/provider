@@ -21,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -39,18 +40,18 @@ public class AccountExceptionHandler {
 	@ExceptionHandler({InvalidCredentialsException.class, AccountLockedException.class})
 	public ResponseEntity<ProblemDetail> invalidCredentials() {
 		return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-				.body(ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+				.body(problem(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
 	}
 
 	@ExceptionHandler(ActivationLinkGoneException.class)
 	public ResponseEntity<ProblemDetail> activationLinkGone() {
 		return ResponseEntity.status(HttpStatus.GONE)
-				.body(ProblemDetail.forStatusAndDetail(HttpStatus.GONE, "Activation link is no longer valid"));
+				.body(problem(HttpStatus.GONE, "Activation link is no longer valid"));
 	}
 
 	@ExceptionHandler(AccountConflictException.class)
 	public ResponseEntity<ProblemDetail> conflict(AccountConflictException exception) {
-		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+		ProblemDetail problem = problem(
 				HttpStatus.CONFLICT, "Registration could not be completed");
 		if (exception.getField() != null) {
 			problem.setProperty("errors", List.of(Map.of("field", exception.getField(), "message", "Already in use")));
@@ -60,7 +61,7 @@ public class AccountExceptionHandler {
 
 	@ExceptionHandler(ProviderProfileConflictException.class)
 	public ResponseEntity<ProblemDetail> profileConflict(ProviderProfileConflictException exception) {
-		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+		ProblemDetail problem = problem(
 				HttpStatus.CONFLICT, "Profile could not be updated");
 		problem.setProperty("errors", List.of(Map.of("field", exception.getField(), "message", "Already in use")));
 		return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
@@ -68,7 +69,7 @@ public class AccountExceptionHandler {
 
 	@ExceptionHandler(CountryChangeCooldownException.class)
 	public ResponseEntity<ProblemDetail> countryChangeCooldown(CountryChangeCooldownException exception) {
-		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+		ProblemDetail problem = problem(
 				HttpStatus.CONFLICT, exception.getMessage());
 		problem.setProperty("code", "COUNTRY_CHANGE_COOLDOWN");
 		problem.setProperty("nextAllowedAt", exception.nextAllowedAt());
@@ -82,7 +83,7 @@ public class AccountExceptionHandler {
 	public ResponseEntity<ProblemDetail> unavailable() {
 		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
 				.header(HttpHeaders.RETRY_AFTER, "10")
-				.body(ProblemDetail.forStatusAndDetail(
+				.body(problem(
 						HttpStatus.SERVICE_UNAVAILABLE,
 						"Authentication storage is temporarily unavailable"));
 	}
@@ -91,12 +92,12 @@ public class AccountExceptionHandler {
 	public ResponseEntity<ProblemDetail> mailUnavailable() {
 		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
 				.header(HttpHeaders.RETRY_AFTER, "10")
-				.body(ProblemDetail.forStatusAndDetail(
+				.body(problem(
 						HttpStatus.SERVICE_UNAVAILABLE,
 						"Activation email delivery is temporarily unavailable"));
 	}
 
-	@ExceptionHandler(IllegalArgumentException.class)
+	@ExceptionHandler({IllegalArgumentException.class, HttpMessageNotReadableException.class})
 	public ResponseEntity<ProblemDetail> invalidRequest() {
 		return invalidRequest("request");
 	}
@@ -113,14 +114,20 @@ public class AccountExceptionHandler {
 				.map(error -> Map.of("field", error.getField(), "message", "Invalid value"))
 				.distinct()
 				.toList();
-		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid request");
+		ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Invalid request");
 		problem.setProperty("errors", errors);
 		return ResponseEntity.badRequest().body(problem);
 	}
 
 	private static ResponseEntity<ProblemDetail> invalidRequest(String field) {
-		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid request");
+		ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Invalid request");
 		problem.setProperty("errors", List.of(Map.of("field", field, "message", "Invalid value")));
 		return ResponseEntity.badRequest().body(problem);
+	}
+
+	private static ProblemDetail problem(HttpStatus status, String message) {
+		ProblemDetail body = ProblemDetail.forStatusAndDetail(status, message);
+		body.setProperty("message", message);
+		return body;
 	}
 }

@@ -99,8 +99,8 @@ public class RoomRatingsController implements ConsumerSeekAware {
         return exchange(COMMENTS_REQUEST, COMMENTS_REPLY, owner.id(), body, raw -> {
             var page = json.readValue(raw, CommentPage.class);
             if (page == null) return null;
-            if ("FORBIDDEN".equals(page.status())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-            if ("INVALID_CURSOR".equals(page.status())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            if ("FORBIDDEN".equals(page.status())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Review scope is restricted to the signed-in provider.");
+            if ("INVALID_CURSOR".equals(page.status())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid review cursor.");
             if (!"OK".equals(page.status()) || page.items() == null || page.items().size() > 10
                     || page.items().stream().anyMatch(Objects::isNull)) return null;
             return page;

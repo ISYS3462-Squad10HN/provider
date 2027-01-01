@@ -54,7 +54,9 @@ public class BearerJweFilter extends OncePerRequestFilter {
 				SecurityContextHolder.getContext().setAuthentication(authentication);
 			} catch (InvalidCredentialsException exception) {
 				SecurityContextHolder.clearContext();
-				response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+				if (errors.resolveException(request, response, null, exception) == null) {
+					throw exception;
+				}
 				return;
 			} catch (DataAccessException exception) {
 				// The revocation list can't be read: 503 from AccountExceptionHandler, which filters don't reach by themselves.
