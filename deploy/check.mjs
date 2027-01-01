@@ -3,114 +3,22 @@
 // "node check.mjs --messages" also prints the Kafka messages of the room lookups and price quotes.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { request } from 'node:https'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
 
-import { providers } from './seed/data.mjs'
+import {
+  ask,
+  call,
+  compose,
+  dayAfter,
+  docker,
+  inDays,
+  signIn,
+  site,
+  tokenOf,
+  waitForServices,
+} from './portal.mjs'
+import { bookings, providers } from './seed/data.mjs'
 
-const folder = fileURLToPath(new URL('.', import.meta.url))
-const settings = Object.fromEntries(
-  readFileSync(new URL('.env', import.meta.url), 'utf8')
-    .split(/\r?\n/)
-    .filter((line) => /^\w+=/.test(line))
-    .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
-)
-const site = settings.PUBLIC_URL
-const password = settings.SEED_PASSWORD
-
-const docker = (args) => execFileSync('docker', args, { cwd: folder, encoding: 'utf8' }).trim()
-const compose = (...args) => docker(['compose', ...args])
-const ca = compose('exec', '-T', 'caddy', 'cat', '/data/caddy/pki/authorities/local/root.crt')
-
-/** A new connection each time, with caddy's certificate checked. */
-function call(path, { method = 'GET', json, token, cookie } = {}) {
-  const { promise, resolve, reject } = Promise.withResolvers()
-  const url = new URL(path, site)
-  const sent = request(
-    url,
-    {
-      method,
-      ca,
-      agent: false,
-      timeout: 35_000,
-      headers: {
-        // As the browser sends it: the services refuse any other address.
-        Origin: site,
-        ...(json && { 'Content-Type': 'application/json' }),
-        ...(token && { Authorization: `Bearer ${token}` }),
-        ...(cookie && { Cookie: cookie }),
-      },
-    },
-    (response) => {
-      const parts = []
-      response.on('data', (part) => parts.push(part))
-      response.on('error', reject)
-      response.on('end', () => {
-        const body = Buffer.concat(parts)
-        resolve({
-          status: response.statusCode,
-          headers: response.headers,
-          body,
-          json: () => JSON.parse(body),
-        })
-      })
-    },
-  )
-  sent.on('timeout', () => sent.destroy(new Error(`No answer from ${path}`)))
-  sent.on('error', reject)
-  sent.end(json && JSON.stringify(json))
-  return promise
-}
-const signIn = (identifier, secret = password) =>
-  call('/api/auth/login', { method: 'POST', json: { identifier, password: secret } })
-
-const tokens = {}
-/** One sign-in per account for the checks that only need a token, because the gateway limits them. */
-const tokenOf = async (email) => (tokens[email] ??= (await signIn(email)).json().accessToken)
-
-/**
- * Sends requests over Kafka as the Customer Portal does, and returns the answers in the same order.
- * `keyOf` gives a message its key: booking only takes the order's ID.
- */
-function ask(name, requests, keyOf = () => randomUUID()) {
-  const script = (command) => ['compose', 'exec', '-T', 'kafka', `/opt/kafka/bin/${command}.sh`]
-  const server = ['--bootstrap-server', 'kafka:9092']
-  const reply = `rs.pp.cp.${name}.reply`
-  const ids = requests.map(() => randomUUID())
-  const lines = requests.map((request, i) => {
-    const headers = {
-      correlationId: ids[i],
-      idempotencyKey: randomUUID(),
-      replyTo: reply,
-      sentAt: new Date().toISOString(),
-    }
-    const written = Object.entries(headers).map(([header, value]) => `${header}:${value}`)
-    return `${written.join(',')}\t${keyOf(request)}\t${JSON.stringify(request)}\n`
-  })
-  const parse = ['--property', 'parse.headers=true', '--property', 'parse.key=true']
-  const topic = ['--topic', `rs.cp.pp.${name}.request`]
-  execFileSync('docker', [...script('kafka-console-producer'), ...server, ...topic, ...parse], {
-    cwd: folder,
-    input: lines.join(''),
-    stdio: ['pipe', 'ignore', 'pipe'],
-  })
-  // Reads everything there is, also answers of earlier runs, and stops after 6 quiet seconds.
-  const read = [...script('kafka-console-consumer'), ...server, '--topic', reply]
-  const { stdout } = spawnSync(
-    'docker',
-    [...read, '--from-beginning', '--timeout-ms', '6000', '--property', 'print.headers=true'],
-    { cwd: folder, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-  )
-  const answers = stdout.split('\n')
-  return ids.map((id, i) => {
-    const line = answers.find((answer) => answer.includes(`correlationId:${id}`))
-    assert.ok(line, `no ${name} answer for ${JSON.stringify(requests[i])}`)
-    return JSON.parse(line.slice(line.indexOf('{')))
-  })
-}
 const searchRooms = (searches) =>
   ask(
     'room-search',
@@ -141,9 +49,6 @@ const expectedIn = (cityCode) =>
     )
     .map(({ companyName }) => companyName)
     .sort()
-const DAY = 86_400_000
-const inDays = (days) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10)
-const dayAfter = (date) => new Date(Date.parse(date) + DAY).toISOString().slice(0, 10)
 
 const bookingTopics = [
   'booking-quote.request',
@@ -257,16 +162,15 @@ const checks = {
     assert.equal((await signIn('office@jejuresort.example')).status, 401)
   },
 
-  'booking knows the signed-in provider': async () => {
-    const token = await tokenOf('reception@sakurastay.example')
-    const counts = await call('/api/bookings/counts', { token })
-    assert.equal(counts.status, 200)
-    assert.deepEqual(Object.keys(counts.json()).sort(), [
-      'ARCHIVED',
-      'CANCELLED',
-      'CONFIRMED',
-      'PENDING',
-    ])
+  'every provider sees their own bookings': async () => {
+    for (const [email, samples] of Object.entries(bookings)) {
+      const token = await tokenOf(email)
+      const counts = await call('/api/bookings/counts', { token })
+      assert.equal(counts.status, 200, email)
+      // Added up, because bookings change tabs when somebody tries the buttons.
+      const { PENDING, CONFIRMED, CANCELLED, ARCHIVED } = counts.json()
+      assert.ok(PENDING + CONFIRMED + CANCELLED + ARCHIVED >= samples.length, email)
+    }
   },
 
   'property and booking listen for the Customer Portal on Kafka': async () => {
@@ -381,12 +285,7 @@ if (process.argv.includes('--failover')) {
   }
 }
 
-// After a start the gateway needs a few seconds to find the services.
-const answersFrom = async (path) => (await call(path)).status < 500
-for (const path of ['/api/auth/countries', '/api/catalogue-media/JP/none'])
-  for (let tries = 0; tries < 30 && !(await answersFrom(path).catch(() => false)); tries++)
-    await sleep(2000)
-
+await waitForServices()
 for (const [name, check] of Object.entries(checks)) {
   try {
     await check()

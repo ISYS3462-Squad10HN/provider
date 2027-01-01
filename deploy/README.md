@@ -2,7 +2,7 @@
 
 The whole Provider Portal on one computer: web app, gateway, registry, account, property, booking, their databases, Kafka and HTTPS. Splitting it over the squad's machines (DEP-U01 to DEP-U05) comes next (#114).
 
-The Customer Portal isn't part of it. So no bookings arrive, and ratings and comments show as unavailable.
+The Customer Portal isn't part of it. So no bookings arrive apart from the sample ones, and ratings and comments show as unavailable.
 
 ## Start
 
@@ -12,6 +12,7 @@ You need Docker with Compose 2.24 or newer, 4 GB of memory for it, and Node.js 2
 node setup.mjs                          # once: writes .env with new passwords
 docker compose up -d --build --wait     # the first time takes several minutes
 docker compose run --rm seed            # adds the sample data
+node seed-bookings.mjs                  # adds the sample bookings
 ```
 
 On a computer with little memory, build one image at a time first: `docker compose build account`, then `property`, `booking`, `gateway`, `discovery` and `web`.
@@ -44,7 +45,17 @@ The data is in [`seed/data.mjs`](seed/data.mjs). The script adds it through the 
 - **Some rooms are nearly or fully taken** on days in the next three weeks, counted from the day the script runs. Packages are running, ended, about to end and not started yet.
 - **Provider IDs are new in every installation.** The script prints them, for data on the Customer Portal's side that has to match, such as reviews.
 - **Google accounts** can't be added this way: sign up once with a real one.
-- **Bookings, subscriptions and ratings** follow with their services.
+- **Subscriptions and ratings** follow with their services.
+
+### Sample bookings
+
+Only the Customer Portal can make a booking. So [`seed-bookings.mjs`](seed-bookings.mjs) sends the Kafka messages the Customer Portal would send, and approves or cancels through the web app's address. The bookings are at the end of [`seed/data.mjs`](seed/data.mjs).
+
+- **Every state is there:** waiting for approval, approved, cancelled by the guest or by the provider, and archived. `reception@sakurastay.example` has all of them.
+- **So is every payment state:** held, paid out, refunded, refund on its way and refund failed. No real money or payment service is involved.
+- **Running it again** adds what is missing and leaves alone what somebody has approved, cancelled or archived since.
+- **Your own approvals and cancellations** keep saying that the payment is pending, because the Customer Portal isn't there to report the result.
+- **Don't run it on a Kafka shared with the Customer Portal,** which would receive decisions on orders it doesn't know.
 
 ## Check
 
