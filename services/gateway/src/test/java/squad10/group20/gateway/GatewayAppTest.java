@@ -224,8 +224,10 @@ class GatewayAppTest {
 	@Test
 	void accountBookingRatingsAndCommentsErrorsReachTheBrowserUnchanged() {
 		String[] signedIn = Calls.signedIn(TestTokens.valid(newProvider()));
+		ACCOUNT.errorContentType = "application/problem+json";
 		assertForwardedError(ACCOUNT, "POST", "/api/auth/activate", 410,
-				"{\"message\":\"Activation link is no longer valid\",\"detail\":\"Activation link is no longer valid\"}",
+				"{\"type\":\"about:blank\",\"title\":\"Gone\",\"status\":410,"
+						+ "\"message\":\"Activation link is no longer valid\",\"detail\":\"Activation link is no longer valid\"}",
 				new String[] {"X-Forwarded-For", newAddress()});
 		assertForwardedError(BOOKING, "POST", "/api/bookings/1/cancellation", 400,
 				"{\"message\":\"Validation failed.\",\"errors\":[{\"field\":\"reason\",\"message\":\"Too long.\"}]}",
@@ -242,7 +244,7 @@ class GatewayAppTest {
 		service.errorBody = body;
 		var answer = gateway.send(method, path, headers);
 		assertThat(answer.statusCode()).isEqualTo(status);
-		assertThat(answer.headers().firstValue("Content-Type")).hasValue("application/json");
+		assertThat(answer.headers().firstValue("Content-Type")).hasValue(service.errorContentType);
 		assertThat(answer.body()).isEqualTo(body);
 	}
 

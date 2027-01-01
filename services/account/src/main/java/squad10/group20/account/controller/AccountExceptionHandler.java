@@ -27,6 +27,8 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.transaction.TransactionException;
 
 import java.util.Comparator;
@@ -100,6 +102,20 @@ public class AccountExceptionHandler {
 	@ExceptionHandler({IllegalArgumentException.class, HttpMessageNotReadableException.class})
 	public ResponseEntity<ProblemDetail> invalidRequest() {
 		return invalidRequest("request");
+	}
+
+	@ExceptionHandler(MissingServletRequestPartException.class)
+	public ResponseEntity<ProblemDetail> missingUploadPart(MissingServletRequestPartException exception) {
+		ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Missing upload part");
+		problem.setProperty("errors", List.of(Map.of(
+				"field", exception.getRequestPartName(), "message", "Required")));
+		return ResponseEntity.badRequest().body(problem);
+	}
+
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	public ResponseEntity<ProblemDetail> uploadTooLarge() {
+		return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+				.body(problem(HttpStatus.PAYLOAD_TOO_LARGE, "Logo file must be 5 MiB or smaller"));
 	}
 
 	@ExceptionHandler(FieldValidationException.class)

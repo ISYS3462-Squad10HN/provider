@@ -452,12 +452,28 @@ class AccountAppTest {
 
 		assertEquals(400, upload(provider.token(), "image/svg+xml", "<svg/>".getBytes()).status());
 		assertEquals(400, upload(provider.token(), "image/jpeg", picture(64, "png")).status());
-		assertEquals(413, upload(provider.token(), "image/png", new byte[5 * 1024 * 1024 + 1]).status());
 		assertEquals(second, send("GET", "/api/providers/me", null, provider.token()).text("logoUrl"));
 
 		assertEquals(204, send("DELETE", "/api/providers/me/logo", null, provider.token()).status());
 		assertEquals(404, send("GET", "/api/provider-logos/" + provider.id(), null, null).status());
 		assertTrue(send("GET", "/api/providers/me", null, provider.token()).body().path("logoUrl").isMissingNode());
+	}
+
+	@Test
+	void logoUploadErrorsHaveMessagesAndIdentifyTheMissingFile() throws Exception {
+		Provider provider = signedIn();
+		byte[] withoutFile = ("--b\r\nContent-Disposition: form-data; name=\"description\""
+				+ "\r\n\r\nLogo\r\n--b--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		Answer missing = send("POST", "/api/providers/me/logo", "multipart/form-data; boundary=b",
+				withoutFile, provider.token(), null);
+		assertEquals(400, missing.status());
+		assertEquals("Missing upload part", missing.text("message"));
+		assertEquals("file", missing.body().path("errors").path(0).path("field").asString());
+		assertEquals("Required", missing.body().path("errors").path(0).path("message").asString());
+
+		Answer oversized = upload(provider.token(), "image/png", new byte[5 * 1024 * 1024 + 1]);
+		assertEquals(413, oversized.status());
+		assertEquals("Logo file must be 5 MiB or smaller", oversized.text("message"));
 	}
 
 	// ---- Signing up and in with another provider's account
