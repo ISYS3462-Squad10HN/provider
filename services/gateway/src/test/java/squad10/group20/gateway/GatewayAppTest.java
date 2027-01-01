@@ -31,6 +31,8 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 /** The whole gateway over HTTP, with a real Redis and stand-ins for the services. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
 		"ACCOUNT_JWE_KEY=" + "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+		// Stopping a stand-in should test a refused new connection, not a pooled connection closing.
+		"spring.cloud.gateway.server.webflux.httpclient.pool.type=disabled",
 		"gateway.limits.public.requests=5", "gateway.limits.public.window=1s"})
 @ActiveProfiles("local")
 @EnabledIfSystemProperty(named = "redis.integration", matches = "true")
