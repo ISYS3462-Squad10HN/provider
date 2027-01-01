@@ -222,6 +222,31 @@ class GatewayAppTest {
 	}
 
 	@Test
+	void accountBookingRatingsAndCommentsErrorsReachTheBrowserUnchanged() {
+		String[] signedIn = Calls.signedIn(TestTokens.valid(newProvider()));
+		assertForwardedError(ACCOUNT, "POST", "/api/auth/activate", 410,
+				"{\"message\":\"Activation link is no longer valid\",\"detail\":\"Activation link is no longer valid\"}",
+				new String[] {"X-Forwarded-For", newAddress()});
+		assertForwardedError(BOOKING, "POST", "/api/bookings/1/cancellation", 400,
+				"{\"message\":\"Validation failed.\",\"errors\":[{\"field\":\"reason\",\"message\":\"Too long.\"}]}",
+				signedIn);
+		assertForwardedError(PROPERTY, "GET", "/api/search/ratings?providerIds=provider-1", 503,
+				"{\"message\":\"Partner feedback unavailable.\"}", signedIn);
+		assertForwardedError(PROPERTY, "GET", "/api/search/providers/00000000-0000-0000-0000-000000000001/comments", 403,
+				"{\"message\":\"Review scope is restricted to the signed-in provider.\"}", signedIn);
+	}
+
+	private void assertForwardedError(StandInService service, String method, String path, int status,
+			String body, String[] headers) {
+		service.status = status;
+		service.errorBody = body;
+		var answer = gateway.send(method, path, headers);
+		assertThat(answer.statusCode()).isEqualTo(status);
+		assertThat(answer.headers().firstValue("Content-Type")).hasValue("application/json");
+		assertThat(answer.body()).isEqualTo(body);
+	}
+
+	@Test
 	void aServiceThatBreaksOffAnswers502() {
 		PROPERTY.breakOff = true;
 		isProblem(gateway.send("PUT", "/api/catalogue/JP/branches/1", Calls.signedIn(TestTokens.valid(newProvider()))),

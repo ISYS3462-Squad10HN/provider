@@ -80,7 +80,7 @@ class GatewayOutageTest {
 		ACCOUNT.delayMillis = 1_500;
 		HttpResponse<String> answer = gateway.send("GET", "/api/provider-logos/1");
 		assertThat(answer.statusCode()).isEqualTo(504);
-		assertThat(answer.body()).contains("This is taking too long.");
+		assertThat(answer.body()).contains("\"message\":\"This is taking too long.");
 	}
 
 	@Test

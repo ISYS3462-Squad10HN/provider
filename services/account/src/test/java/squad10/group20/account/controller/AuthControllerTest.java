@@ -56,11 +56,23 @@ class AuthControllerTest {
 		mockMvc.perform(post("/api/auth/activate").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"activationToken\":\"stale-link\"}"))
 				.andExpect(status().isGone())
+				.andExpect(jsonPath("$.message").value("Activation link is no longer valid"))
 				.andExpect(jsonPath("$.detail").value("Activation link is no longer valid"));
 		mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"identifier\":\"user@example.com\",\"password\":\"WrongPassword1!\"}"))
 				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.message").value("Invalid credentials"))
 				.andExpect(jsonPath("$.detail").value("Invalid credentials"));
+	}
+
+	@Test
+	void invalidFormHasMessageAndFieldErrors() throws Exception {
+		mockMvc.perform(post("/api/auth/activate").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"activationToken\":\"\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").value("Invalid request"))
+				.andExpect(jsonPath("$.errors[0].field").value("activationToken"))
+				.andExpect(jsonPath("$.errors[0].message").value("Invalid value"));
 	}
 
 	@Test

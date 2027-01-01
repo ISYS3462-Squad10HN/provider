@@ -3,8 +3,10 @@ package squad10.group20.account.config;
 import squad10.group20.account.controller.BearerJweFilter;
 import squad10.group20.account.controller.SsoAuthenticationFailureHandler;
 import squad10.group20.account.controller.SsoAuthenticationSuccessHandler;
+import squad10.group20.account.service.InvalidCredentialsException;
 
 import java.util.List;
+import org.springframework.beans.factory.annotation.Qualifier;
 
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -18,6 +20,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import jakarta.servlet.DispatcherType;
 
@@ -56,7 +59,8 @@ public class AccountSecurityConfiguration {
 			BearerJweFilter accessTokenFilter,
 			SsoAuthenticationSuccessHandler successHandler,
 			SsoAuthenticationFailureHandler failureHandler,
-			CorsConfigurationSource corsConfigurationSource) throws Exception {
+			CorsConfigurationSource corsConfigurationSource,
+			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) throws Exception {
 		http
 				.csrf(csrf -> csrf.disable())
 				.cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -71,7 +75,10 @@ public class AccountSecurityConfiguration {
 						.failureHandler(failureHandler))
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
 				.exceptionHandling(exception -> exception.authenticationEntryPoint(
-						(request, response, cause) -> response.sendError(401)))
+						(request, response, cause) -> {
+							var invalid = new InvalidCredentialsException();
+							if (errors.resolveException(request, response, null, invalid) == null) throw invalid;
+						}))
 				.addFilterBefore(accessTokenFilter, UsernamePasswordAuthenticationFilter.class);
 		return http.build();
 	}

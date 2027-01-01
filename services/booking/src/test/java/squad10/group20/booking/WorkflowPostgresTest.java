@@ -14,6 +14,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.NONE)
 @EnabledIfEnvironmentVariable(named="PROPERTY_TEST_JDBC_URL", matches=".+")
@@ -85,6 +87,23 @@ class WorkflowPostgresTest {
                 .put("checkInDate", "2030-01-01").put("checkOutDate", "2030-02-30");
         var error = assertThrows(ResponseStatusException.class, () -> reservations.quote(request));
         assertEquals(400, error.getStatusCode().value());
+    }
+
+    @Test void restErrorsExposeMessagesAndCancellationFieldErrors() throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(workflow)
+                .setControllerAdvice(new WorkflowErrors()).build();
+        mvc.perform(get("/api/bookings"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Unauthorized"));
+        mvc.perform(get("/api/bookings/missing").header("Authorization", "Bearer demo"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Booking not found."));
+        mvc.perform(post("/api/bookings/missing/cancellation").header("Authorization", "Bearer demo")
+                        .contentType("application/json").content("{\"reason\":\"" + "x".repeat(501) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Validation failed."))
+                .andExpect(jsonPath("$.errors[0].field").value("reason"))
+                .andExpect(jsonPath("$.errors[0].message").isNotEmpty());
     }
 
     @Test void paidBookingReplaysAndShowsOnlyTheCurrentSettlementAfterCustomerCancellation() {
