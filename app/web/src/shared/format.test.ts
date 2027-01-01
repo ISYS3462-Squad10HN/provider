@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatDate, formatDateRange, formatMoney, plural } from './format'
 
 describe('formatMoney', () => {
@@ -13,8 +13,21 @@ describe('formatMoney', () => {
 })
 
 describe('dates', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
   it('writes day, short month and year', () => {
     expect(formatDate('2027-01-12T03:00:00Z')).toBe('12 Jan 2027')
+  })
+
+  it('keeps a plain date on its own day in every time zone', async () => {
+    for (const zone of ['America/Los_Angeles', 'Asia/Tokyo', 'Pacific/Auckland']) {
+      vi.stubEnv('TZ', zone)
+      vi.resetModules()
+      const format = await import('./format')
+      expect(format.formatDate('2027-01-14'), zone).toBe('14 Jan 2027')
+      const range = format.formatDateRange('2027-01-14', '2027-01-16').replace(/\s/g, ' ')
+      expect(range, zone).toBe('14 – 16 Jan 2027')
+    }
   })
 
   it('shares the month in a range within one month (en dash with spaces, DESIGN.md §10)', () => {

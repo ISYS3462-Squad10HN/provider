@@ -20,7 +20,7 @@ import {
   useStartCheckout,
 } from '../hooks/usePartnerNetwork'
 import type { PartnerNetwork, PartnerPayment } from '../services/subscriptionService'
-import { formatFee, formatPeriod, nextPeriodStart, periodEnd, yearUsed } from './format'
+import { endsIn, formatFee, formatPeriod, nextPeriodStart, periodEnd, yearUsed } from './format'
 import { PaymentStatusWord, PlanStatus, YearBar } from './parts'
 import styles from './SubscriptionScreen.module.css'
 
@@ -211,7 +211,7 @@ function PlanCard({ data, outdated, checking, onCheckAgain }: PlanCardProps) {
     return (
       <div ref={card} tabIndex={-1} className={styles.card}>
         <PlanStatus kind={renewOpen ? 'waiting' : 'done'}>
-          {renewOpen ? `Active, ends in ${days} ${days === 1 ? 'day' : 'days'}` : 'Active'}
+          {renewOpen ? `Active, ${endsIn(days)}` : 'Active'}
         </PlanStatus>
         <dl className={styles.facts}>
           <dt>Paid until</dt>

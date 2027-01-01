@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useSignOut } from '@/modules/auth'
 import { usePendingCount } from '@/modules/bookings'
 import { useProfileLogo } from '@/modules/profile'
-import { useRenewalDaysLeft } from '@/modules/subscription'
+import { endsIn, useRenewalDaysLeft } from '@/modules/subscription'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { BrandLockup, CalendarPicture, NoticeCard } from '@/shared/ui'
 import { AccountMenu } from './AccountMenu'
@@ -105,7 +105,7 @@ export function AppShell() {
           <NoticeCard
             tone="warning"
             picture={<CalendarPicture />}
-            title={`Partner network ends in ${renewalDays} ${renewalDays === 1 ? 'day' : 'days'}`}
+            title={`Partner network ${endsIn(renewalDays)}`}
             action={
               <Link className="tap-area" to="/subscription">
                 Renew

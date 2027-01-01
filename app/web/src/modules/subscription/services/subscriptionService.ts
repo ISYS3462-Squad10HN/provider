@@ -12,9 +12,9 @@ export interface PartnerNetwork {
   status: PartnerNetworkStatus
   /** True while the paid year runs: partner sites show the rooms. */
   active: boolean
-  /** Start of the current (or last) paid year; null when never subscribed. */
+  /** First paid day; null when never subscribed. This date and the ones below have no time: `2027-01-14`. */
   startedAt: string | null
-  /** End of the paid year (ERD valid_until); null when never subscribed. */
+  /** The last paid day (ERD valid_until), which counts in full; null when never subscribed. */
   endsAt: string | null
   /** The yearly fee in major units, e.g. 200 USD (ERD annual_fee_minor 20000, exponent 2). */
   annualFee: number
@@ -50,7 +50,7 @@ export interface CheckoutResult {
   status: CheckoutStatus
   amount: number
   currency: string
-  /** End of the paid year once paid. */
+  /** The last paid day once paid. */
   validUntil: string | null
 }
 

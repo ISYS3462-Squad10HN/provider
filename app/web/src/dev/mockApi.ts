@@ -45,6 +45,7 @@ import type {
   PartnerPayment,
 } from '@/modules/subscription/services/subscriptionService'
 import { API_BASE } from '@/shared/config/urls'
+import { addDays, addYears, marketToday } from '@/shared/day'
 import { formatDate } from '@/shared/format'
 import room1 from './photos/room-1.jpg'
 import room2 from './photos/room-2.jpg'
@@ -800,7 +801,7 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
           p.policyId === input.policyId &&
           p.countryCode === country &&
           p.active &&
-          (!p.startsOn || p.startsOn <= new Date().toISOString().slice(0, 10)),
+          (!p.startsOn || p.startsOn <= marketToday()),
       )
     )
       return new Reply(409, { message: 'Policy is unavailable.' })
@@ -950,7 +951,6 @@ function catalogueRoutes(method: string, path: string, body: unknown): Reply {
 // Paying leaves the app for the payment page and comes back with a full page load, which would reset
 // in-memory data, so this part lives in sessionStorage.
 
-const DAY = 86_400_000
 const PARTNER_KEY = 'mock-partner-network'
 const FEE = 200
 // Stripe takes a moment to confirm; the return page shows "Confirming your payment" meanwhile.
@@ -963,29 +963,20 @@ interface PartnerState {
   checkouts: Record<string, { status: CheckoutStatus | 'OPEN'; paidAt?: number }>
 }
 
-/** Midday UTC, so a date never moves a day in Tokyo or Seoul. */
-const midday = (ms: number) => {
-  const d = new Date(ms)
-  d.setUTCHours(12, 0, 0, 0)
-  return d.toISOString()
-}
-const yearAfter = (start: string) => {
-  const d = new Date(start)
-  d.setUTCFullYear(d.getUTCFullYear() + 1)
-  return midday(d.getTime() - DAY)
-}
+const yearAfter = (start: string) => addDays(addYears(start, 1), -1)
 
 function payment(start: string): PartnerPayment {
+  const paidAt = `${addDays(start, -2)}T03:00:00Z`
   return {
     id: `pay-${start.slice(0, 10)}`,
-    paidAt: midday(Date.parse(start) - 2 * DAY),
+    paidAt,
     periodStart: start,
     periodEnd: yearAfter(start),
     amount: FEE,
     currency: 'USD',
     status: 'PAID',
     // Stands in for Stripe's receipt page; the details ride in the address because a new tab has its own storage.
-    receiptUrl: `/dev/receipt?${new URLSearchParams({ paid: midday(Date.parse(start) - 2 * DAY), from: start, to: yearAfter(start), amount: String(FEE) })}`,
+    receiptUrl: `/dev/receipt?${new URLSearchParams({ paid: paidAt, from: start, to: yearAfter(start), amount: String(FEE) })}`,
   }
 }
 
@@ -993,9 +984,9 @@ function seedPartner(): PartnerState {
   const kind = sessionStorage.getItem('mock-partner-start') ?? 'ending'
   if (kind === 'none') return { startedAt: null, endsAt: null, payments: [], checkouts: {} }
   const endsIn = { ending: 12, active: 200, expired: -20 }[kind] ?? 12
-  const endsAt = midday(Date.now() + endsIn * DAY)
-  const thisYear = midday(Date.parse(endsAt) - 364 * DAY)
-  const lastYear = midday(Date.parse(thisYear) - 365 * DAY)
+  const endsAt = addDays(marketToday(), endsIn)
+  const thisYear = addYears(addDays(endsAt, 1), -1)
+  const lastYear = addYears(thisYear, -1)
   return {
     startedAt: lastYear,
     endsAt,
@@ -1011,26 +1002,22 @@ function loadPartner(): PartnerState {
 const savePartner = (state: PartnerState) =>
   sessionStorage.setItem(PARTNER_KEY, JSON.stringify(state))
 
-const isActive = (state: PartnerState) =>
-  Boolean(state.endsAt && Date.parse(state.endsAt) + DAY > Date.now())
+const isActive = (state: PartnerState) => Boolean(state.endsAt && state.endsAt >= marketToday())
 
 /** A confirmed payment adds a year: from the old end when still active (no lost days), else from today. */
 function settle(state: PartnerState, sessionId: string) {
   const checkout = state.checkouts[sessionId]
   if (checkout.status !== 'PENDING' || Date.now() - (checkout.paidAt ?? 0) < CONFIRM_MS) return
-  const start =
-    isActive(state) && state.endsAt ? midday(Date.parse(state.endsAt) + DAY) : midday(Date.now())
+  const start = isActive(state) && state.endsAt ? addDays(state.endsAt, 1) : marketToday()
+  const paidAt = new Date().toISOString()
   if (!isActive(state)) state.startedAt = start
   state.endsAt = yearAfter(start)
   const paid = payment(start)
   state.payments.unshift({
     ...paid,
     id: `pay-${sessionId}`,
-    paidAt: midday(Date.now()),
-    receiptUrl: paid.receiptUrl!.replace(
-      /paid=[^&]+/,
-      `paid=${encodeURIComponent(midday(Date.now()))}`,
-    ),
+    paidAt,
+    receiptUrl: paid.receiptUrl!.replace(/paid=[^&]+/, `paid=${encodeURIComponent(paidAt)}`),
   })
   checkout.status = 'PAID'
 }
@@ -1045,7 +1032,7 @@ function partnerView(state: PartnerState): PartnerNetwork {
     endsAt: state.endsAt,
     annualFee: FEE,
     currency: 'USD',
-    renewFrom: active && state.endsAt ? midday(Date.parse(state.endsAt) - 30 * DAY) : null,
+    renewFrom: active && state.endsAt ? addDays(state.endsAt, -30) : null,
   }
 }
 
@@ -1066,7 +1053,7 @@ function partnerRoutes(method: string, path: string): Reply | null {
     if (Object.values(state.checkouts).some((c) => c.status === 'PENDING'))
       return reply(409, { message: 'Your last payment is still being confirmed.' })
     const { renewFrom } = partnerView(state)
-    if (renewFrom && Date.parse(renewFrom) > Date.now())
+    if (renewFrom && renewFrom > marketToday())
       return reply(409, { message: `You can renew from ${formatDate(renewFrom)}.` })
     const id = `cs_sample_${Date.now().toString(36)}`
     state.checkouts[id] = { status: 'OPEN' }

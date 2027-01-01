@@ -3,7 +3,7 @@ import { loadFailed } from '@/shared/http/loadError'
 import { LoadError, LoadingText, PageLink, StatusMark, type StatusKind } from '@/shared/ui'
 import { daysLeft, inRenewalWindow, usePartnerNetwork } from '../hooks/usePartnerNetwork'
 import type { PartnerNetwork } from '../services/subscriptionService'
-import { formatPeriod } from './format'
+import { endsIn, formatPeriod } from './format'
 import styles from './PartnerNetworkSummary.module.css'
 
 /** The status words of W-10's plan card, for one line elsewhere (the same word everywhere, DESIGN.md §10). */
@@ -12,7 +12,7 @@ function statusOf(data: PartnerNetwork): { kind: StatusKind; words: string; when
   if (data.active && data.endsAt) {
     const days = daysLeft(data) ?? 0
     return inRenewalWindow(data)
-      ? { kind: 'waiting', words: `Active, ends in ${days} ${days === 1 ? 'day' : 'days'}` }
+      ? { kind: 'waiting', words: `Active, ${endsIn(days)}` }
       : { kind: 'done', words: 'Active' }
   }
   if (data.status === 'EXPIRED' && data.endsAt)

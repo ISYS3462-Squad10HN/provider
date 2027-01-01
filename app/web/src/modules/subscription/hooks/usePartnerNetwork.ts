@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
 import { isFinalAnswer } from '@/shared/http/temporary'
+import { daysBetween, marketToday } from '@/shared/day'
 import { subscriptionService, type PartnerNetwork } from '../services/subscriptionService'
 
 // Days before the end of the paid year when the renewal reminder starts to show.
 const REMIND_DAYS = 30
-const DAY_MS = 86_400_000
 
 // Every key starts with 'subscription', so one invalidation refreshes status, payments and the reminder.
 export const subscriptionKeys = {
@@ -26,15 +26,15 @@ export function usePartnerNetwork() {
   return useQuery(partnerNetworkQuery)
 }
 
-/** Whole days until the paid year ends (0 on the last day); null when not active. */
-export function daysLeft(data: PartnerNetwork, now = Date.now()) {
+/** Days after today until the last paid day, which counts in full (0 on that day); null when not active. */
+export function daysLeft(data: PartnerNetwork, today = marketToday()) {
   if (!data.active || !data.endsAt) return null
-  return Math.max(0, Math.ceil((Date.parse(data.endsAt) - now) / DAY_MS))
+  return Math.max(0, daysBetween(today, data.endsAt))
 }
 
 /** True from 30 days before the end: renewing is open and the reminder shows. */
-export function inRenewalWindow(data: PartnerNetwork, now = Date.now()) {
-  const days = daysLeft(data, now)
+export function inRenewalWindow(data: PartnerNetwork, today = marketToday()) {
+  const days = daysLeft(data, today)
   return days !== null && days <= REMIND_DAYS
 }
 

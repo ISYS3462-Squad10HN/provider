@@ -19,9 +19,9 @@ const active: PartnerNetwork = {
   ...none,
   active: true,
   status: 'ACTIVE',
-  startedAt: '2026-06-01T00:00:00Z',
-  endsAt: '2027-05-31T00:00:00Z',
-  renewFrom: '2027-05-01T00:00:00Z',
+  startedAt: '2026-06-01',
+  endsAt: '2027-05-31',
+  renewFrom: '2027-05-01',
 }
 const STATUS = 'GET /subscriptions/partner-network'
 const PAYMENTS = 'GET /subscriptions/partner-network/payments'
@@ -64,14 +64,34 @@ describe('W-10 the one action that fits the status', () => {
   })
 
   it('within 30 days of the end: Renew, for the year after this one', async () => {
-    open({ ...active, endsAt: '2027-01-10T03:00:00Z' })
+    open({ ...active, endsAt: '2027-01-10' })
     expect(await screen.findByText('Active, ends in 18 days')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Renew for a year' })).toBeTruthy()
     expect(screen.getByText(/Next year:/).textContent).toMatch(/11 Jan 2027.*10 Jan 2028/)
   })
 
+  // Japan and Korea are 9 hours ahead: counting in UTC changed the number at 09:00 there instead of midnight.
+  it.each([
+    ['just after midnight', '2026-12-31T15:30:00Z'],
+    ['just before 09:00', '2026-12-31T23:59:00Z'],
+    ['just after 09:00', '2027-01-01T00:01:00Z'],
+    ['in the last minute', '2027-01-01T14:59:00Z'],
+  ])('counts the days in local time: 1 January, %s', async (_, now) => {
+    vi.setSystemTime(new Date(now))
+    open({ ...active, startedAt: '2026-01-11', endsAt: '2027-01-10' })
+    expect(await screen.findByText('Active, ends in 9 days')).toBeTruthy()
+    expect(screen.getByText('356 of 365 days used, 9 days left')).toBeTruthy()
+  })
+
+  it('the last paid day counts in full', async () => {
+    vi.setSystemTime(new Date('2027-01-10T14:59:00Z'))
+    open({ ...active, startedAt: '2026-01-11', endsAt: '2027-01-10' })
+    expect(await screen.findByText('Active, ends today')).toBeTruthy()
+    expect(screen.getByText('365 of 365 days used, 0 days left')).toBeTruthy()
+  })
+
   it('ended: says when, and offers to subscribe again', async () => {
-    open({ ...active, active: false, status: 'EXPIRED', endsAt: '2026-11-30T03:00:00Z' })
+    open({ ...active, active: false, status: 'EXPIRED', endsAt: '2026-11-30' })
     expect(await screen.findByText('30 Nov 2026')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Subscribe again' })).toBeTruthy()
   })
@@ -216,11 +236,11 @@ describe('Partner network on the profile page (PP-PMS-S01)', () => {
   })
 
   it('uses the same words as the subscription page near the end, and once ended', async () => {
-    open({ ...active, endsAt: '2026-12-24T03:00:00Z' }, <PartnerNetworkSummary />)
+    open({ ...active, endsAt: '2026-12-24' }, <PartnerNetworkSummary />)
     expect(await screen.findByText('Active, ends in 1 day')).toBeTruthy()
     cleanup()
     open(
-      { ...active, active: false, status: 'EXPIRED', endsAt: '2026-11-30T03:00:00Z' },
+      { ...active, active: false, status: 'EXPIRED', endsAt: '2026-11-30' },
       <PartnerNetworkSummary />,
     )
     expect((await screen.findByText('30 Nov 2026')).parentElement?.textContent).toMatch(/^Ended/)

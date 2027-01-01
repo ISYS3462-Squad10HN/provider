@@ -1,5 +1,6 @@
 import type { CountryCode } from '@/shared/config/countries'
 import { urls } from '@/shared/config/urls'
+import { marketToday } from '@/shared/day'
 import { httpClient } from '@/shared/http/httpClient'
 
 /**
@@ -92,16 +93,13 @@ export interface BranchRoom {
   room: RoomRecord
 }
 
-/** Today in the package's country; Japan and Korea share one time zone. */
-const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })
-
 /** Ended by someone, or past its last day: the service gives no discount either way. */
 export const hasEnded = (policy: Policy) =>
-  !policy.active || (policy.endsOn !== undefined && policy.endsOn < today())
+  !policy.active || (policy.endsOn !== undefined && policy.endsOn < marketToday())
 
 /** Not over, but its first day is still to come: the service gives no discount yet. */
 const isScheduled = (policy: Policy) =>
-  !hasEnded(policy) && policy.startsOn !== undefined && policy.startsOn > today()
+  !hasEnded(policy) && policy.startsOn !== undefined && policy.startsOn > marketToday()
 
 export const toSummary = (countryCode: CountryCode, policy: Policy): PackageSummary => ({
   id: policy.policyId,
