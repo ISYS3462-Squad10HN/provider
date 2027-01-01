@@ -42,6 +42,9 @@ public class ProviderProfileController {
 		AccountRoute route = directory.findRouteByProviderId(session.providerId())
 				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
 		AccountRecord account = directory.findAccount(route)
+				.or(() -> directory.findRouteByProviderId(session.providerId())
+						.filter(current -> !current.equals(route))
+						.flatMap(directory::findAccount))
 				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
 		return new ProviderProfile(
 				account.providerId(),

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { RatingsScreen } from './RatingsScreen'
@@ -21,7 +21,6 @@ function renderRatings() {
       <RatingsScreen />
     </QueryClientProvider>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Request ratings' }))
 }
 
 it('loads the signed-in provider’s aggregate and comments and displays the reported percentages', async () => {
@@ -71,31 +70,39 @@ it('loads the signed-in provider’s aggregate and comments and displays the rep
   expect(await screen.findByText('First comment')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Show more comments' }))
   expect(await screen.findByText('Second comment')).toBeTruthy()
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-    '/api/search/ratings?providerIds=own-provider',
+  expect(fetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/comments'))).toEqual([
     '/api/search/providers/own-provider/comments',
     '/api/search/providers/own-provider/comments?cursor=next',
   ])
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh ratings' }))
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.filter(([url]) => url === '/api/search/ratings?providerIds=own-provider'),
+    ).toHaveLength(2),
+  )
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.filter(([url]) => url === '/api/search/providers/own-provider/comments'),
+    ).toHaveLength(2),
+  )
 })
 
 it('distinguishes unavailable ratings from zero reviews and can request them again', async () => {
-  const fetch = vi
-    .fn()
-    .mockImplementationOnce(async () => json({ message: 'Unavailable' }, 503))
-    .mockImplementationOnce(async () =>
-      json([
-        {
-          providerId: provider.id,
-          overallRatingCount: 0,
-          subcategories: [],
-        },
-      ]),
-    )
-    .mockImplementationOnce(async () => json({ items: [], nextCursor: null }))
+  let attempts = 0
+  const fetch = vi.fn(async (url: string) => {
+    if (url.includes('/comments'))
+      return json({
+        items: [{ comment: 'Comments still load', createdAt: '2026-12-21' }],
+        nextCursor: null,
+      })
+    if (++attempts === 1) return json({ message: 'Unavailable' }, 503)
+    return json([{ providerId: provider.id, overallRatingCount: 0, subcategories: [] }])
+  })
   vi.stubGlobal('fetch', fetch)
   renderRatings()
 
   expect(await screen.findByText('Ratings are temporarily unavailable.')).toBeTruthy()
+  expect(await screen.findByText('Comments still load')).toBeTruthy()
   expect(screen.queryByText('No ratings yet.')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByText('No ratings yet.')).toBeTruthy()

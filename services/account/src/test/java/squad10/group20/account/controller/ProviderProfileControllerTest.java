@@ -43,6 +43,25 @@ class ProviderProfileControllerTest {
 	}
 
 	@Test
+	void readsTheNewShardIfRelocationRemovesTheAccountDuringTheRead() {
+		AccountDirectoryService directory = Mockito.mock(AccountDirectoryService.class);
+		AccountRoute source = new AccountRoute("provider-1", "shard-1");
+		AccountRoute target = new AccountRoute("provider-1", "shard-0");
+		AccountRecord moved = new AccountRecord(
+				"provider-1", "provider@example.com", "+821012345678", "JP", "Hotel", "Address",
+				"PROVIDER_RECEPTIONIST", "LOCAL", "password-hash", null, null, null, null,
+				"HOTEL", null, Instant.now());
+		when(directory.findRouteByProviderId("provider-1")).thenReturn(Optional.of(source), Optional.of(target));
+		when(directory.findAccount(source)).thenReturn(Optional.empty());
+		when(directory.findAccount(target)).thenReturn(Optional.of(moved));
+		var controller = new ProviderProfileController(directory, properties());
+		var session = new AccountSession(
+				"provider-1", "PROVIDER_RECEPTIONIST", "provider@example.com", "local", null, null, null);
+
+		assertEquals("JP", controller.me(session).countryCode());
+	}
+
+	@Test
 	void updatesOnlyEditableFieldsAndCountrySeparately() {
 		AccountDirectoryService directory = Mockito.mock(AccountDirectoryService.class);
 		AccountRoute route = new AccountRoute("provider-1", "shard-0");

@@ -32,6 +32,8 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     }
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_ROOM_IMAGES = 10;
+    private static final String RUNNING_POLICY = "active AND (ends_on IS NULL OR ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)";
     private final JdbcTemplate directory;
     private final Map<String, Shard> shards;
     private final String publicUrl;
@@ -302,10 +304,10 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
             String previous = id == null ? null : db(country).queryForObject(
                     "SELECT policy_id FROM property_room WHERE room_id=?", String.class, id);
             if (policy != null && !policy.equals(previous)) {
-                Integer count = db(country).queryForObject("""
-                        SELECT count(*) FROM discount_policy WHERE policy_id=? AND provider_id=? AND active
-                        """, Integer.class, policy, owner);
-                if (count == null || count == 0) throw conflict("Policy is unavailable.");
+                var exists = db(country).queryForObject("SELECT EXISTS (SELECT 1 FROM discount_policy"
+                        + " WHERE policy_id=? AND provider_id=? AND " + RUNNING_POLICY + ")",
+                        Boolean.class, policy, owner, zone(country));
+                if (!Boolean.TRUE.equals(exists)) throw conflict("Policy is unavailable.");
             }
             String key = id == null ? id() : id;
             if (id == null) {
@@ -451,10 +453,8 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     }
 
     private List<Policy> running(String country, String owner) {
-        return db(country).query("""
-                SELECT * FROM discount_policy WHERE provider_id=? AND active
-                AND (ends_on IS NULL OR ends_on >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date)
-                """, (rs, row) -> policy(rs), owner, zone(country));
+        return db(country).query("SELECT * FROM discount_policy WHERE provider_id=? AND " + RUNNING_POLICY,
+                (rs, row) -> policy(rs), owner, zone(country));
     }
 
     private Policy runningPolicy(String country, String owner, String id) {
@@ -564,6 +564,8 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
     public Image addImage(String country, String owner, String roomId, ImageUpload upload) {
         return write(country, owner, false, () -> {
             roomBranch(country, owner, roomId);
+            Long count = db(country).queryForObject("SELECT count(*) FROM room_image WHERE room_id=?", Long.class, roomId);
+            if (count >= MAX_ROOM_IMAGES) throw conflict("A room can have at most " + MAX_ROOM_IMAGES + " photos.");
             String key = id();
             String url = imageUrl(country, key);
             db(country).update("""

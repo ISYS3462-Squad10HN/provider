@@ -83,7 +83,12 @@ class RedisOutageTest {
 
 	@Test
 	void stillRefusesATokenThatIsNotOurs() throws Exception {
-		assertEquals(401, get("/api/providers/me", "not-a-token").statusCode());
+		for (String token : new String[] {null, "not-a-token"}) {
+			var response = get("/api/providers/me", token);
+			assertEquals(401, response.statusCode());
+			var body = new tools.jackson.databind.ObjectMapper().readTree(response.body());
+			assertEquals("Invalid credentials", body.path("message").asString());
+		}
 	}
 
 	@Test

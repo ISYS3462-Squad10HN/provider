@@ -22,6 +22,8 @@ final class StandInService {
 	volatile int status = 200;
 	volatile long delayMillis;
 	volatile boolean breakOff;
+	volatile String errorBody;
+	volatile String errorContentType = "application/json";
 
 	StandInService(String name) {
 		this.name = name;
@@ -48,6 +50,8 @@ final class StandInService {
 		status = 200;
 		delayMillis = 0;
 		breakOff = false;
+		errorBody = null;
+		errorContentType = "application/json";
 	}
 
 	private void start(int onPort) {
@@ -74,7 +78,9 @@ final class StandInService {
 			} catch (InterruptedException exception) {
 				Thread.currentThread().interrupt();
 			}
-			byte[] answer = name.getBytes();
+			String error = errorBody;
+			byte[] answer = (error == null ? name : error).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+			if (error != null) exchange.getResponseHeaders().add("Content-Type", errorContentType);
 			exchange.getResponseHeaders().add("Set-Cookie", "from=" + name);
 			exchange.sendResponseHeaders(status, answer.length);
 			exchange.getResponseBody().write(answer);

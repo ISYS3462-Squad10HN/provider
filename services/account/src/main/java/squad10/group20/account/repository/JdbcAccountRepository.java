@@ -56,6 +56,21 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
+	public boolean isCurrentRoute(String identifierType, String identifier, AccountRoute route) {
+		return Boolean.TRUE.equals(databases.directory().queryForObject("""
+				SELECT EXISTS (
+				  SELECT 1
+				  FROM provider_account_route account_route
+				  JOIN provider_login_identifier login ON login.provider_id = account_route.provider_id
+				    AND login.shard_id = account_route.shard_id
+				  WHERE account_route.provider_id = ? AND account_route.shard_id = ?
+				    AND account_route.status = 'ACTIVE'
+				    AND login.identifier_type = ? AND login.normalized_value = ?
+				)
+				""", Boolean.class, route.providerId(), route.shardId(), identifierType, identifier));
+	}
+
+	@Override
 	public Optional<AccountRoute> findSsoRoute(String provider, String subject) {
 		return findRoute("SSO", ssoIdentifier(provider, subject));
 	}
@@ -281,29 +296,14 @@ public class JdbcAccountRepository implements AccountRepository {
 		JdbcTemplate directory = databases.directory();
 		try {
 			databases.inDirectoryTransaction(transaction -> {
-				var routes = directory.query("""
-						SELECT provider_id, shard_id
-						FROM provider_account_route
-						WHERE provider_id = ? AND status = 'ACTIVE'
-						FOR UPDATE
-						""", (rs, rowNum) -> new AccountRoute(
-								rs.getString("provider_id"), rs.getString("shard_id")),
-						providerId);
-				if (routes.isEmpty()) {
-					throw new AccountUnavailableException("Provider account is unavailable");
-				}
-				AccountRoute route = routes.getFirst();
-				AccountRecord current = findAccount(route)
-						.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-				if (!normalizedPhone.equals(current.phone())) {
-					int identifierUpdated = directory.update("""
-							UPDATE provider_login_identifier
-							SET normalized_value = ?
-							WHERE identifier_type = 'PHONE' AND provider_id = ?
-							""", normalizedPhone, providerId);
-					if (identifierUpdated != 1) {
-						throw new AccountUnavailableException("Provider phone identifier is unavailable");
-					}
+				AccountRoute route = lockActiveRoute(providerId);
+				int identifierUpdated = directory.update("""
+						UPDATE provider_login_identifier
+						SET normalized_value = ?
+						WHERE identifier_type = 'PHONE' AND provider_id = ?
+						""", normalizedPhone, providerId);
+				if (identifierUpdated != 1) {
+					throw new AccountUnavailableException("Provider phone identifier is unavailable");
 				}
 				int accountUpdated = databases.shard(route.shardId()).update("""
 						UPDATE provider_account
@@ -321,9 +321,9 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
-	public void saveLogo(AccountRoute route, byte[] content, String contentType) {
+	public void saveLogo(String providerId, byte[] content, String contentType) {
 		databases.inDirectoryTransaction(transaction -> {
-			lockActiveRoute(route);
+			AccountRoute route = lockActiveRoute(providerId);
 			int updated = databases.shard(route.shardId()).update("""
 					UPDATE provider_account
 					SET logo_content = ?, logo_content_type = ?, logo_version = ?, logo_url = NULL
@@ -337,9 +337,9 @@ public class JdbcAccountRepository implements AccountRepository {
 	}
 
 	@Override
-	public void deleteLogo(AccountRoute route) {
+	public void deleteLogo(String providerId) {
 		databases.inDirectoryTransaction(transaction -> {
-			lockActiveRoute(route);
+			AccountRoute route = lockActiveRoute(providerId);
 			int updated = databases.shard(route.shardId()).update("""
 					UPDATE provider_account
 					SET logo_content = NULL, logo_content_type = NULL, logo_url = NULL, logo_version = NULL
@@ -363,7 +363,7 @@ public class JdbcAccountRepository implements AccountRepository {
 				route.providerId()).stream().findFirst();
 	}
 
-	private void lockActiveRoute(AccountRoute expectedRoute) {
+	private AccountRoute lockActiveRoute(String providerId) {
 		var routes = databases.directory().query("""
 				SELECT provider_id, shard_id
 				FROM provider_account_route
@@ -371,10 +371,11 @@ public class JdbcAccountRepository implements AccountRepository {
 				FOR UPDATE
 				""", (rs, rowNum) -> new AccountRoute(
 						rs.getString("provider_id"), rs.getString("shard_id")),
-				expectedRoute.providerId());
-		if (routes.isEmpty() || !routes.getFirst().equals(expectedRoute)) {
+				providerId);
+		if (routes.isEmpty()) {
 			throw new AccountUnavailableException("Provider account is unavailable");
 		}
+		return routes.getFirst();
 	}
 
 	@Override
@@ -383,7 +384,7 @@ public class JdbcAccountRepository implements AccountRepository {
 		Instant now = Instant.now();
 		MigrationResult result = databases.inDirectoryTransaction(transaction -> {
 			var routes = directory.query("""
-					SELECT provider_id, shard_id, country_code, country_changed_at
+					SELECT provider_id, shard_id, country_code, country_changed_at, relocation_from_shard
 					FROM provider_account_route
 					WHERE provider_id = ? AND status = 'ACTIVE'
 					FOR UPDATE
@@ -393,14 +394,15 @@ public class JdbcAccountRepository implements AccountRepository {
 							rs.getString("country_code").trim(),
 							rs.getTimestamp("country_changed_at") == null
 									? null
-									: rs.getTimestamp("country_changed_at").toInstant()),
+									: rs.getTimestamp("country_changed_at").toInstant(),
+							rs.getString("relocation_from_shard")),
 					providerId);
 			if (routes.isEmpty()) {
 				throw new AccountUnavailableException("Provider account is unavailable");
 			}
 			MigrationRoute current = routes.getFirst();
 			if (current.countryCode().equals(countryCode)) {
-				return new MigrationResult(new AccountRoute(providerId, current.shardId()), null);
+				return new MigrationResult(new AccountRoute(providerId, current.shardId()), current.oldShardId());
 			}
 			if (current.countryChangedAt() != null
 					&& now.isBefore(current.countryChangedAt().atZone(ZoneOffset.UTC).plusMonths(2).toInstant())) {
@@ -408,20 +410,16 @@ public class JdbcAccountRepository implements AccountRepository {
 						current.countryChangedAt().atZone(ZoneOffset.UTC).plusMonths(2).toInstant());
 			}
 
-			AccountRoute previousRoute = new AccountRoute(providerId, current.shardId());
-			AccountRecord account = findAccount(previousRoute)
-					.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-			if (!current.shardId().equals(targetShardId)) {
-				insertAccountSnapshot(databases.shard(targetShardId), account, countryCode);
-				findLogo(previousRoute).ifPresent(logo -> databases.shard(targetShardId).update("""
-						UPDATE provider_account
-						SET logo_content = ?, logo_content_type = ?
-						WHERE provider_id = ?
-						""", logo.content(), logo.contentType(), providerId));
-			} else {
-				databases.shard(targetShardId).update(
-						"UPDATE provider_account SET country_code = ? WHERE provider_id = ?",
-						countryCode, providerId);
+			boolean moving = !current.shardId().equals(targetShardId);
+			String oldShardId = moving ? current.shardId() : current.oldShardId();
+			if (moving) {
+				AccountSnapshot snapshot = databases.shard(current.shardId()).query("""
+						SELECT * FROM provider_account WHERE provider_id = ?
+						""", (rs, rowNum) -> new AccountSnapshot(mapAccount(rs, rowNum), rs.getBytes("logo_content"),
+								rs.getString("logo_content_type"), rs.getString("logo_url")),
+						providerId).stream().findFirst()
+						.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
+				insertAccountSnapshot(databases.shard(targetShardId), snapshot, countryCode);
 			}
 			int updated = directory.update("""
 					UPDATE provider_account_route
@@ -431,17 +429,21 @@ public class JdbcAccountRepository implements AccountRepository {
 					targetShardId,
 					countryCode,
 					Timestamp.from(now),
-					current.shardId().equals(targetShardId) ? null : current.shardId(),
+					oldShardId,
 					providerId);
 			if (updated != 1) {
 				throw new AccountUnavailableException("Provider route could not be updated");
 			}
-			directory.update(
-					"UPDATE provider_login_identifier SET shard_id = ? WHERE provider_id = ?",
-					targetShardId, providerId);
-			return new MigrationResult(
-					new AccountRoute(providerId, targetShardId),
-					current.shardId().equals(targetShardId) ? null : current.shardId());
+			if (moving) {
+				directory.update(
+						"UPDATE provider_login_identifier SET shard_id = ? WHERE provider_id = ?",
+						targetShardId, providerId);
+			} else if (databases.shard(targetShardId).update(
+					"UPDATE provider_account SET country_code = ? WHERE provider_id = ?",
+					countryCode, providerId) != 1) {
+				throw new AccountUnavailableException("Provider account is unavailable");
+			}
+			return new MigrationResult(new AccountRoute(providerId, targetShardId), oldShardId);
 		});
 		if (result.oldShardId() != null) {
 			finishRelocation(providerId, result.oldShardId());
@@ -455,13 +457,19 @@ public class JdbcAccountRepository implements AccountRepository {
 			return;
 		}
 		try {
-			databases.shard(oldShardId).update("DELETE FROM provider_account WHERE provider_id = ?", providerId);
-			databases.directory().update("""
-					UPDATE provider_account_route
-					SET relocation_from_shard = NULL
-					WHERE provider_id = ? AND relocation_from_shard = ?
-					""", providerId, oldShardId);
-		} catch (DataAccessException exception) {
+			databases.inDirectoryTransaction(transaction -> {
+				// Lock and recheck the route so a delayed cleanup cannot delete the active account.
+				int claimed = databases.directory().update("""
+						UPDATE provider_account_route
+						SET relocation_from_shard = NULL
+						WHERE provider_id = ? AND relocation_from_shard = ? AND shard_id <> ?
+						""", providerId, oldShardId, oldShardId);
+				if (claimed == 1) {
+					databases.shard(oldShardId).update("DELETE FROM provider_account WHERE provider_id = ?", providerId);
+				}
+				return null;
+			});
+		} catch (DataAccessException | org.springframework.transaction.TransactionException exception) {
 			LOGGER.warn("Account shard relocation cleanup will be retried");
 		}
 	}
@@ -639,13 +647,14 @@ public class JdbcAccountRepository implements AccountRepository {
 				Timestamp.from(createdAt));
 	}
 
-	private void insertAccountSnapshot(JdbcTemplate shard, AccountRecord account, String countryCode) {
+	private void insertAccountSnapshot(JdbcTemplate shard, AccountSnapshot snapshot, String countryCode) {
+		AccountRecord account = snapshot.account();
 		shard.update("""
 				INSERT INTO provider_account(
 					provider_id, email, phone, country_code, company_name, address, role,
 					auth_method, password_hash, sso_provider, sso_subject, sso_email, sso_display_name,
-					category, logo_version, created_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					category, logo_version, created_at, logo_content, logo_content_type, logo_url
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (provider_id) DO UPDATE SET
 					email = EXCLUDED.email,
 					phone = EXCLUDED.phone,
@@ -661,7 +670,10 @@ public class JdbcAccountRepository implements AccountRepository {
 					sso_display_name = EXCLUDED.sso_display_name,
 					category = EXCLUDED.category,
 					logo_version = EXCLUDED.logo_version,
-					created_at = EXCLUDED.created_at
+					created_at = EXCLUDED.created_at,
+					logo_content = EXCLUDED.logo_content,
+					logo_content_type = EXCLUDED.logo_content_type,
+					logo_url = EXCLUDED.logo_url
 				""",
 				account.providerId(),
 				account.email(),
@@ -678,7 +690,10 @@ public class JdbcAccountRepository implements AccountRepository {
 				account.ssoDisplayName(),
 				account.category(),
 				account.logoVersion(),
-				Timestamp.from(account.createdAt()));
+				Timestamp.from(account.createdAt()),
+				snapshot.logoContent(),
+				snapshot.logoContentType(),
+				snapshot.logoUrl());
 	}
 
 	private static AccountConflictException localRegistrationConflict(
@@ -750,7 +765,10 @@ record PendingAccountRoute(String providerId, String shardId, Instant createdAt)
 record ActivationRecord(String providerId, Instant expiresAt) {
 }
 
-record MigrationRoute(String providerId, String shardId, String countryCode, Instant countryChangedAt) {
+record MigrationRoute(String providerId, String shardId, String countryCode, Instant countryChangedAt, String oldShardId) {
+}
+
+record AccountSnapshot(AccountRecord account, byte[] logoContent, String logoContentType, String logoUrl) {
 }
 
 record MigrationResult(AccountRoute route, String oldShardId) {

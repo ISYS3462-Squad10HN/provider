@@ -1,3 +1,6 @@
+BEGIN;;
+SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':booking-schema', 0));;
+
 DO $$
 BEGIN
     IF EXISTS (
@@ -103,3 +106,5 @@ CREATE TABLE IF NOT EXISTS booking_draft_outbox (
     payload text NOT NULL,
     published boolean NOT NULL DEFAULT false
 );;
+
+COMMIT;;
