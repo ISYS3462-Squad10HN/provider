@@ -269,6 +269,18 @@ const checks = {
     ])
   },
 
+  'both copies of booking are in the registry': async () => {
+    const url = `http://localhost:${settings.REGISTRY_PORT || 8761}/eureka/apps/PROVIDER-BOOKING`
+    const Authorization = `Basic ${btoa(`roomscanner:${settings.EUREKA_PASSWORD}`)}`
+    let names = []
+    for (let tries = 0; tries < 20 && names.length < 2; tries++) {
+      if (tries) await sleep(2000)
+      const answer = await fetch(url, { headers: { Accept: 'application/json', Authorization } })
+      names = answer.ok ? (await answer.json()).application.instance.map((i) => i.hostName) : []
+    }
+    assert.deepEqual(names.sort(), ['booking', 'booking-standby'])
+  },
+
   'property and booking listen for the Customer Portal on Kafka': async () => {
     await listening('pp-property', ['room-search.request', 'provider-rooms.request'])
     await listening('pp-booking', bookingTopics)
@@ -372,12 +384,73 @@ if (process.argv.includes('--failover')) {
   }
 
   checks['the standby takes over when booking stops, for the web app and on Kafka'] = async () => {
-    const token = await tokenOf('reception@sakurastay.example')
-    await without(compose('ps', '-q', 'booking'), async () => {
-      for (let i = 0; i < 20; i++)
-        assert.equal((await call('/api/bookings/counts', { token })).status, 200)
-      await listening('pp-booking', bookingTopics)
+    const token = await tokenOf('desk@asakusabunks.example')
+    const read = async (path) => (await call(path, { token })).json()
+    const { id: providerId } = await read('/api/providers/me')
+    const { branchId } = (await read('/api/catalogue/JP/branches')).find(
+      (branch) => branch.name === 'Tokyo Asakusa',
+    )
+    const { roomId } = (await read(`/api/catalogue/JP/branches/${branchId}/rooms`)).find(
+      (room) => room.name === 'Small twin',
+    )
+    const byOrder = (request) => request.orderId
+    const newStay = () => ({
+      originSquadId: 'SQUAD-10',
+      orderId: randomUUID(),
+      providerId,
+      roomId,
+      checkInDate: inDays(60),
+      checkOutDate: inDays(61),
+      roomQuantity: 1,
+      adults: 2,
+      children: 0,
+      membershipTier: 'STANDARD',
     })
+
+    const stay = newStay()
+    const [quote] = ask('booking-quote', [stay], byOrder)
+    assert.equal(quote.status, 'QUOTED')
+    const { quoteId, amountMinor, currency } = quote
+    const payment = {
+      paymentId: randomUUID(),
+      status: 'CAPTURED',
+      amountMinor,
+      currency,
+      providerReference: `pi_check_${stay.orderId}`,
+      // By the clock of the services, which refuse a payment from the future.
+      capturedAt: compose('exec', '-T', 'kafka', 'date', '-u', '+%FT%TZ'),
+    }
+    const order = {
+      ...stay,
+      quoteId,
+      customerId: 'check',
+      customerFullName: 'Outage check',
+      payment,
+    }
+    const [{ bookingId, bookingStatus }] = ask('booking-create', [order], byOrder)
+    assert.equal(bookingStatus, 'PENDING_APPROVAL')
+    const booking = `/api/bookings/${bookingId}`
+    const decide = (action, json) => call(`${booking}/${action}`, { method: 'POST', token, json })
+
+    try {
+      await without(compose('ps', '-q', 'booking'), async () => {
+        assert.equal((await read(booking)).status, 'PENDING')
+        assert.equal((await decide('approval')).status, 200)
+        assert.equal((await read(booking)).status, 'CONFIRMED')
+        // Approving again changes nothing. Several times, so that some of them go to the stopped copy first.
+        for (let i = 0; i < 10; i++) {
+          assert.equal((await call('/api/bookings/counts', { token })).status, 200)
+          assert.equal((await decide('approval')).status, 200)
+        }
+        await listening('pp-booking', bookingTopics)
+        const [answer] = ask('booking-quote', [newStay()], byOrder)
+        assert.equal(answer.status, 'QUOTED')
+      })
+    } finally {
+      // Gives the room back, and keeps the booking out of the provider's lists.
+      await decide('cancellation', { reason: 'Only a check' })
+      await decide('archive')
+    }
   }
 }
 

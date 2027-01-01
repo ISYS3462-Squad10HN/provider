@@ -44,3 +44,22 @@ booking:
   draft-policy-url: ${BOOKING_DRAFT_POLICY_URL:}
   property-token: ${PROPERTY_INTERNAL_TOKEN:}
   submission-topic: ${BOOKING_SUBMISSION_TOPIC:rs.pp.pms.booking.create}
+
+eureka:
+  client:
+    # Off by default, so the service also runs without a registry. On, it needs the registry's password.
+    enabled: ${EUREKA_ENABLED:false}
+    # It only registers itself; the gateway is the one that looks services up.
+    fetch-registry: false
+    service-url:
+      # Letters and digits only in the password: it is part of an address.
+      defaultZone: http://${EUREKA_USER:roomscanner}:${EUREKA_PASSWORD:}@${EUREKA_HOST:localhost:8761}/eureka/
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
+
+logging:
+  level:
+    # At INFO it writes the registry's address, with the password in it, whenever the registry can't be reached.
+    com.netflix.discovery.shared.transport.decorator.RedirectingEurekaHttpClient: WARN

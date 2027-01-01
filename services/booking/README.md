@@ -4,7 +4,7 @@ Booking owns local reservation workflow state and payment decisions. Property ow
 
 ## Run with Customer Portal
 
-Start Property and Booking with the same private `BOOKING_INTERNAL_KEY`. Point `BOOKING_PROPERTY_URL` at Property and `BOOKING_URL` at the Booking edge. The edge forwards browser and internal Booking traffic to the primary, with the standby as backup. Both instances use the same database and Kafka consumer group. Keep the internal routes reachable only on the trusted service network.
+Start Property and Booking with the same private `BOOKING_INTERNAL_KEY`. Point `BOOKING_PROPERTY_URL` at Property, and the `BOOKING_URL` of Property and of the [gateway](../gateway/README.md) (`local` profile) at the Booking edge. The edge forwards their calls to the primary, with the standby as backup. In the [full deployment](../../deploy/README.md) the gateway finds both instances in the [registry](../discovery/README.md) instead and shares the browser's requests between them. Both instances use the same database and Kafka consumer group. Keep the internal routes reachable only on the trusted service network.
 
 Both instances can start independently. PostgreSQL serializes schema initialization, so simultaneous startup is safe. If the edge cannot reach either instance, HTTP requests return `503` with `Retry-After`. Kafka reassigns request partitions to the remaining instance on failure. If both consumers are offline, requests stay on the broker and CP follows its normal timeout and replay rules. Replay uses the same order and correlation IDs. Both instances read the same reservation and payment decisions from PostgreSQL.
 
