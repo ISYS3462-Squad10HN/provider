@@ -31,6 +31,8 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 /** The whole gateway over HTTP, with a real Redis and stand-ins for the services. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
 		"ACCOUNT_JWE_KEY=" + "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+		// Stopping a stand-in should test a refused new connection, not a pooled connection closing.
+		"spring.cloud.gateway.server.webflux.httpclient.pool.type=disabled",
 		"gateway.limits.public.requests=5", "gateway.limits.public.window=1s"})
 @ActiveProfiles("local")
 @EnabledIfSystemProperty(named = "redis.integration", matches = "true")
@@ -219,6 +221,33 @@ class GatewayAppTest {
 			assertThat(answer.headers().firstValue("Retry-After")).hasValue("10");
 		}
 		assertThat(gateway.send("GET", "/api/providers/me", signedIn).statusCode()).isEqualTo(200);
+	}
+
+	@Test
+	void accountBookingRatingsAndCommentsErrorsReachTheBrowserUnchanged() {
+		String[] signedIn = Calls.signedIn(TestTokens.valid(newProvider()));
+		ACCOUNT.errorContentType = "application/problem+json";
+		assertForwardedError(ACCOUNT, "POST", "/api/auth/activate", 410,
+				"{\"type\":\"about:blank\",\"title\":\"Gone\",\"status\":410,"
+						+ "\"message\":\"Activation link is no longer valid\",\"detail\":\"Activation link is no longer valid\"}",
+				new String[] {"X-Forwarded-For", newAddress()});
+		assertForwardedError(BOOKING, "POST", "/api/bookings/1/cancellation", 400,
+				"{\"message\":\"Validation failed.\",\"errors\":[{\"field\":\"reason\",\"message\":\"Too long.\"}]}",
+				signedIn);
+		assertForwardedError(PROPERTY, "GET", "/api/search/ratings?providerIds=provider-1", 503,
+				"{\"message\":\"Partner feedback unavailable.\"}", signedIn);
+		assertForwardedError(PROPERTY, "GET", "/api/search/providers/00000000-0000-0000-0000-000000000001/comments", 403,
+				"{\"message\":\"Review scope is restricted to the signed-in provider.\"}", signedIn);
+	}
+
+	private void assertForwardedError(StandInService service, String method, String path, int status,
+			String body, String[] headers) {
+		service.status = status;
+		service.errorBody = body;
+		var answer = gateway.send(method, path, headers);
+		assertThat(answer.statusCode()).isEqualTo(status);
+		assertThat(answer.headers().firstValue("Content-Type")).hasValue(service.errorContentType);
+		assertThat(answer.body()).isEqualTo(body);
 	}
 
 	@Test

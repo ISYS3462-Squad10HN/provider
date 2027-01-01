@@ -34,6 +34,9 @@ public class RefreshSessionServiceImpl implements RefreshSessionService {
 		if (ttl.isNegative() || ttl.isZero() || ttl.getSeconds() < 1) {
 			throw new IllegalStateException("Refresh-token TTL must be at least one second");
 		}
+		if (Duration.ofSeconds(ttl.getSeconds()).compareTo(properties.getAccessTokenTtl()) <= 0) {
+			throw new IllegalStateException("Refresh-token TTL must be longer than the access-token TTL");
+		}
 	}
 
 	@Override

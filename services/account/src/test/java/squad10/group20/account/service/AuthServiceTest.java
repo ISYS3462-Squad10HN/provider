@@ -144,6 +144,30 @@ class AuthServiceTest {
 	}
 
 	@Test
+	void retriedSsoRegistrationCachesThePersistedIdentifiers() {
+		var identity = new SsoIdentity("google", "subject-retry", "original@example.com", "Provider");
+		var ticket = new SsoTicket("REGISTER", identity, null);
+		var route = new AccountRoute("provider-retry", "shard-0");
+		var account = new AccountRecord(
+				"provider-retry", "original@example.com", "+821012345678", "KR", "Company", "Address",
+				"PROVIDER_RECEPTIONIST", "SSO", null, "google", "subject-retry",
+				"original@example.com", "Provider", null, null, Instant.now());
+		when(tickets.get("retry-ticket")).thenReturn(Optional.of(ticket));
+		when(directory.findSsoRoute("google", "subject-retry")).thenReturn(Optional.of(route));
+		when(directory.findAccount(route)).thenReturn(Optional.of(account));
+		when(tickets.consume("retry-ticket")).thenReturn(Optional.of(ticket));
+		when(refreshSessions.issue(any())).thenReturn(new IssuedAuthResult(null, "refresh"));
+
+		service.registerSso(new SsoRegistrationRequest(
+				"retry-ticket", null, "+819012345678", "JP", "Edited company", "Edited address"));
+
+		verify(directory, never()).createSsoAccount(any(), any());
+		verify(directory).cacheRoute("EMAIL", account.email(), route);
+		verify(directory).cacheRoute("PHONE", account.phone(), route);
+		verify(directory, never()).cacheRoute("PHONE", "+819012345678", route);
+	}
+
+	@Test
 	void rejectsInvalidLocalPasswordAndEmailBeforeRegistration() {
 		FieldValidationException exception = assertThrows(FieldValidationException.class, () -> service.registerLocal(
 				new LocalRegistrationRequest(

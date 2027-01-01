@@ -43,6 +43,8 @@ public class PropertyServiceImpl implements PropertyService {
     public SearchReply search(SearchRequest r) {
         String mode = r == null ? null : SearchRequest.recognizedMode(r.matchMode());
         if (!validSearch(r)) return failure(mode, "ERR_INVALID_REQUEST", "Invalid search criteria.");
+        if (!r.cityCode().startsWith(r.country() + "-"))
+            return failure(mode, "ERR_INVALID_LOCATION", "Unknown or mismatched market.");
         try {
             var market = repository.market(r.country(), r.cityCode());
             if (market.isEmpty()) return failure(mode, "ERR_INVALID_LOCATION", "Unknown or mismatched market.");
@@ -100,7 +102,8 @@ public class PropertyServiceImpl implements PropertyService {
                 Listing first = rooms.getFirst();
                 List<String> types = rooms.stream().map(Listing::roomType).distinct().sorted().toList();
                 List<String> amenities = rooms.stream().flatMap(l -> l.amenities().stream()).distinct().sorted().toList();
-                int quantity = (int) Math.min(Integer.MAX_VALUE, rooms.stream().mapToLong(Listing::availableQuantity).sum());
+                long available = rooms.stream().mapToLong(Listing::availableQuantity).sum();
+                int quantity = (int) Math.min(available, Integer.MAX_VALUE);
                 BigDecimal price = rooms.stream().map(l -> prices.convert(l.price(), l.currency()))
                         .min(BigDecimal::compareTo).orElseThrow();
                 items.add(new ProviderSummary(id, first.providerName(), first.category(), first.logoUrl(),
@@ -116,29 +119,44 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     public RoomsReply rooms(RoomsRequest r) {
+        String city = r == null ? null : r.cityCode();
+        if (city != null && !city.matches("[A-Z]{2}-[A-Z]{3}")) {
+            return new RoomsReply("FAILURE", r.providerId(), null, null, List.of(),
+                    new Error("ERR_INVALID_REQUEST", "Invalid room request."), null);
+        }
         if (r == null || r.providerId() == null || r.providerId().isBlank() || r.providerId().length() > 64
                 || (r.roomId() != null && (r.roomId().isBlank() || r.roomId().length() > 64))
                 || !validDates(r.checkInDate(), r.checkOutDate())
                 || (r.roomQuantity() != null && r.roomQuantity() < 1)) {
-            return roomsFailure(r == null ? null : r.providerId(), "FAILURE", "ERR_INVALID_REQUEST", "Invalid room request.");
+            return roomsFailure(r, "FAILURE", "ERR_INVALID_REQUEST", "Invalid room request.");
         }
         try {
-            List<String> countries = repository.countriesForProvider(r.providerId());
+            List<String> countries;
+            if (city == null) {
+                countries = repository.countriesForProvider(r.providerId());
+            } else {
+                String country = city.substring(0, 2);
+                if (repository.market(country, city).isEmpty())
+                    return roomsFailure(r, "FAILURE", "ERR_INVALID_LOCATION", "Unknown market.");
+                countries = List.of(country);
+            }
             List<Listing> listings = countries.stream()
-                    .flatMap(country -> repository.listings(country, null, r.providerId(), r.roomId(),
+                    .flatMap(country -> repository.listings(country, city, r.providerId(), r.roomId(),
                             r.checkInDate(), r.checkOutDate()).stream()).toList();
             if (listings.isEmpty()) {
-                return roomsFailure(r.providerId(), "NOT_FOUND", "ERR_ROOM_NOT_FOUND", "Provider or room not found.");
+                return roomsFailure(r, "NOT_FOUND", "ERR_ROOM_NOT_FOUND", "Provider or room not found.");
             }
             Listing first = listings.getFirst();
             int quantity = r.roomQuantity() == null ? 1 : r.roomQuantity();
-            List<Room> rooms = listings.stream().filter(l -> l.availableQuantity() >= quantity)
+            // A direct city-scoped detail can show a sold-out room with zero availability.
+            boolean detail = city != null && r.roomId() != null && r.roomQuantity() == null;
+            List<Room> rooms = listings.stream().filter(l -> detail || l.availableQuantity() >= quantity)
                     .sorted(Comparator.comparing(Listing::roomId))
                     .map(l -> new Room(l.roomId(), l.branchId(), l.address(), l.roomName(), l.roomType(),
                             l.availableQuantity(), prices.convert(l.price(), l.currency()), l.amenities(), l.photos().stream().map(Photo::url).toList(), l.policy())).toList();
-            return new RoomsReply("SUCCESS", r.providerId(), first.providerName(), first.category(), rooms, null);
+            return new RoomsReply("SUCCESS", r.providerId(), first.providerName(), first.category(), rooms, null, city);
         } catch (DataAccessException | IllegalArgumentException exception) {
-            return roomsFailure(r.providerId(), "FAILURE", "ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
+            return roomsFailure(r, "FAILURE", "ERR_SOURCE_UNAVAILABLE", "Property data is temporarily unavailable.");
         }
     }
 
@@ -270,7 +288,8 @@ public class PropertyServiceImpl implements PropertyService {
         return new SearchReply(mode, "FAILURE", List.of(), null, false, new Error(code, message));
     }
 
-    private RoomsReply roomsFailure(String id, String status, String code, String message) {
-        return new RoomsReply(status, id, null, null, List.of(), new Error(code, message));
+    private RoomsReply roomsFailure(RoomsRequest request, String status, String code, String message) {
+        return new RoomsReply(status, request == null ? null : request.providerId(), null, null, List.of(),
+                new Error(code, message), request == null ? null : request.cityCode());
     }
 }

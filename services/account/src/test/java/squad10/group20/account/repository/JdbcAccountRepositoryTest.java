@@ -31,7 +31,6 @@ import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.AccountRecord;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.model.SsoIdentity;
-import squad10.group20.account.model.ProviderLogo;
 import squad10.group20.account.service.AccountConflictException;
 import squad10.group20.account.service.ShardResolver;
 
@@ -71,6 +70,30 @@ class JdbcAccountRepositoryTest {
 	}
 
 	@Test
+	void logoWritesUseTheShardSelectedUnderTheDirectoryLock() {
+		var databases = mock(AccountDataSourceRegistry.class);
+		var directory = mock(JdbcTemplate.class);
+		var target = mock(JdbcTemplate.class);
+		var repository = new JdbcAccountRepository(databases, mock(ShardResolver.class));
+		when(databases.directory()).thenReturn(directory);
+		when(databases.shard("shard-0")).thenReturn(target);
+		doReturn(List.of(new AccountRoute("provider-1", "shard-0"))).when(directory).query(
+				ArgumentMatchers.contains("FOR UPDATE"), ArgumentMatchers.<RowMapper<AccountRoute>>any(),
+				ArgumentMatchers.eq("provider-1"));
+		doAnswer(invocation -> invocation.<TransactionCallback<?>>getArgument(0).doInTransaction(null))
+				.when(databases).inDirectoryTransaction(any());
+		when(target.update(anyString(), any(Object[].class))).thenReturn(1);
+		byte[] content = {1, 2, 3};
+
+		repository.saveLogo("provider-1", content, "image/png");
+		repository.deleteLogo("provider-1");
+
+		verify(target).update(ArgumentMatchers.contains("SET logo_content = ?"), ArgumentMatchers.eq(content),
+				ArgumentMatchers.eq("image/png"), anyString(), ArgumentMatchers.eq("provider-1"));
+		verify(target).update(ArgumentMatchers.contains("SET logo_content = NULL"), ArgumentMatchers.eq("provider-1"));
+	}
+
+	@Test
 	void countryChangeCopiesAccountSwitchesRouteAndRemovesSourceRecord() {
 		AccountDataSourceRegistry databases = mock(AccountDataSourceRegistry.class);
 		JdbcTemplate directory = mock(JdbcTemplate.class);
@@ -85,15 +108,11 @@ class JdbcAccountRepositoryTest {
 		when(databases.directory()).thenReturn(directory);
 		when(databases.shard("shard-1")).thenReturn(source);
 		when(databases.shard("shard-0")).thenReturn(target);
-		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", null)))
+		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", null, null)))
 				.when(directory).query(
 						anyString(), ArgumentMatchers.<RowMapper<MigrationRoute>>any(), any(Object[].class));
-		doReturn(List.of(account)).when(source).query(
-				anyString(), ArgumentMatchers.<RowMapper<AccountRecord>>any(), any(Object[].class));
-		doReturn(List.of()).when(source).query(
-				ArgumentMatchers.contains("SELECT logo_content"),
-				ArgumentMatchers.<RowMapper<ProviderLogo>>any(),
-				any(Object[].class));
+		doReturn(List.of(new AccountSnapshot(account, null, null, null))).when(source).query(
+				anyString(), ArgumentMatchers.<RowMapper<AccountSnapshot>>any(), any(Object[].class));
 		doAnswer(invocation -> {
 			TransactionCallback<?> callback = invocation.getArgument(0);
 			return callback.doInTransaction(null);
@@ -127,7 +146,7 @@ class JdbcAccountRepositoryTest {
 		java.time.Instant changedAt = java.time.Instant.now().minus(java.time.Duration.ofDays(30));
 
 		when(databases.directory()).thenReturn(directory);
-		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", changedAt)))
+		doReturn(List.of(new MigrationRoute("provider-1", "shard-1", "KR", changedAt, null)))
 				.when(directory).query(
 						anyString(), ArgumentMatchers.<RowMapper<MigrationRoute>>any(), any(Object[].class));
 		doAnswer(invocation -> {

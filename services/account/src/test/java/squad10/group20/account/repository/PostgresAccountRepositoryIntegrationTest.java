@@ -6,11 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
@@ -18,13 +24,16 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import squad10.group20.account.config.AccountProperties;
 import squad10.group20.account.model.AccountRoute;
 import squad10.group20.account.model.ProviderLogo;
 import squad10.group20.account.model.RegistrationFields;
 import squad10.group20.account.service.CountryChangeCooldownException;
+import squad10.group20.account.service.LoginCircuitBreakers;
 import squad10.group20.account.service.ShardResolver;
+import squad10.group20.account.service.directory.AccountDirectoryServiceImpl;
 
 @Tag("postgres-integration")
 @EnabledIfSystemProperty(named = "postgres.integration", matches = "true")
@@ -96,8 +105,7 @@ class PostgresAccountRepositoryIntegrationTest {
 		assertFalse(repository.hasPendingLocalAccount(email));
 
 		byte[] png = {(byte) 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3};
-		String logoUrl = "https://account.example.test/api/provider-logos/" + pending.providerId();
-		repository.saveLogo(pending, png, "image/png");
+		repository.saveLogo(pending.providerId(), png, "image/png");
 		assertArrayEquals(png, repository.findLogo(pending).orElseThrow().content());
 
 		repository.updateProfile(pending.providerId(), "Updated Provider", "+821099999999", "Updated address", "HOTEL");
@@ -105,6 +113,7 @@ class PostgresAccountRepositoryIntegrationTest {
 		assertEquals(new AccountRoute(pending.providerId(), "shard-0"), moved);
 		var account = repository.findAccount(moved).orElseThrow();
 		assertEquals(email, account.email());
+		assertEquals("password-hash", account.passwordHash());
 		assertEquals("JP", account.countryCode());
 		assertEquals("Updated Provider", account.companyName());
 		org.junit.jupiter.api.Assertions.assertNotNull(account.logoVersion());
@@ -116,9 +125,97 @@ class PostgresAccountRepositoryIntegrationTest {
 				() -> repository.changeCountry(pending.providerId(), "US", "shard-0"));
 		assertTrue(cooldown.nextAllowedAt().isAfter(Instant.now()));
 
-		repository.deleteLogo(moved);
+		repository.deleteLogo(moved.providerId());
 		assertTrue(repository.findLogo(moved).isEmpty());
 		assertNull(repository.findAccount(moved).orElseThrow().logoVersion());
+	}
+
+	@Test
+	void retriesInterruptedMoveAndIgnoresStaleRoutesWhileCleanupIsPending() {
+		String email = "moving-" + UUID.randomUUID() + "@example.test";
+		String phone = "+821055555555";
+		String activation = UUID.randomUUID().toString();
+		AccountRoute source = repository.createLocalAccount(
+				new RegistrationFields(email, phone, "KR", "Provider", "Address"), "password-hash", activation);
+		assertTrue(repository.activateLocalAccount(activation));
+		repository.saveLogo(source.providerId(), new byte[] {1, 2, 3}, "image/png");
+
+		var directory = databases.directory();
+		directory.execute("""
+				ALTER TABLE provider_account_route ADD CONSTRAINT test_block_country_move
+				CHECK (provider_id <> '%s' OR country_code <> 'JP')
+				""".formatted(source.providerId()));
+		try {
+			assertThrows(DataIntegrityViolationException.class,
+					() -> repository.changeCountry(source.providerId(), "JP", "shard-0"));
+			assertEquals(source, repository.findRoute("EMAIL", email).orElseThrow());
+			assertEquals(source, repository.findRoute("PHONE", phone).orElseThrow());
+			assertTrue(repository.findLogo(source).isPresent());
+		} finally {
+			directory.execute("ALTER TABLE provider_account_route DROP CONSTRAINT test_block_country_move");
+		}
+
+		repository.deleteLogo(source.providerId());
+		var sourceShard = databases.shard(source.shardId());
+		sourceShard.execute("""
+				CREATE TABLE test_hold_source_account (
+					provider_id VARCHAR(36) REFERENCES provider_account(provider_id)
+				)
+				""");
+		AccountRoute target;
+		try {
+			sourceShard.update("INSERT INTO test_hold_source_account VALUES (?)", source.providerId());
+			target = repository.changeCountry(source.providerId(), "JP", "shard-0");
+			assertEquals(new AccountRoute(source.providerId(), "shard-0"), target);
+			assertTrue(repository.findAccount(source).isPresent());
+			assertTrue(repository.findLogo(target).isEmpty());
+			assertNull(repository.findAccount(target).orElseThrow().logoVersion());
+
+			var cache = mock(AccountRouteCache.class);
+			when(cache.get("EMAIL", email)).thenReturn(Optional.of(source));
+			when(cache.get("PHONE", phone)).thenReturn(Optional.of(source));
+			var service = new AccountDirectoryServiceImpl(repository, cache,
+					new LoginCircuitBreakers(new AccountProperties()), new ShardResolver(databases));
+			assertEquals("JP", service.findAccountByIdentifier("EMAIL", email).orElseThrow().countryCode());
+			assertEquals("JP", service.findAccountByIdentifier("PHONE", phone).orElseThrow().countryCode());
+			verify(cache).put("EMAIL", email, target);
+			verify(cache).put("PHONE", phone, target);
+			assertTrue(repository.isCurrentRoute("EMAIL", email, target));
+			assertFalse(repository.isCurrentRoute("EMAIL", email, source));
+			assertFalse(repository.isCurrentRoute("EMAIL", "different-" + email, target));
+		} finally {
+			sourceShard.execute("DROP TABLE test_hold_source_account");
+		}
+		assertEquals(target, repository.changeCountry(source.providerId(), "JP", "shard-0"));
+		assertTrue(repository.findAccount(source).isEmpty());
+		repository.finishRelocation(target.providerId(), target.shardId());
+		assertTrue(repository.findAccount(target).isPresent());
+	}
+
+	@Test
+	void updatesCountryInPlaceWhenTheDestinationShardIsUnchanged() {
+		String email = "same-shard-" + UUID.randomUUID() + "@example.test";
+		String phone = "+819044444444";
+		String activation = UUID.randomUUID().toString();
+		AccountRoute route = repository.createLocalAccount(
+				new RegistrationFields(email, phone, "JP", "Provider", "Address"), "password-hash", activation);
+		assertTrue(repository.activateLocalAccount(activation));
+
+		assertEquals(route, repository.changeCountry(route.providerId(), "US", "shard-0"));
+		assertEquals("US", repository.findAccount(route).orElseThrow().countryCode());
+		assertEquals(route, repository.findRoute("EMAIL", email).orElseThrow());
+		assertEquals(route, repository.findRoute("PHONE", phone).orElseThrow());
+		assertTrue(repository.findAccount(new AccountRoute(route.providerId(), "shard-1")).isEmpty());
+
+		var cache = mock(AccountRouteCache.class);
+		when(cache.get("EMAIL", email)).thenReturn(Optional.of(route));
+		var observedRepository = spy(repository);
+		var service = new AccountDirectoryServiceImpl(observedRepository, cache,
+				new LoginCircuitBreakers(new AccountProperties()), new ShardResolver(databases));
+		assertEquals(route.providerId(), service.findAccountByIdentifier("EMAIL", email).orElseThrow().providerId());
+		assertEquals(route.providerId(), service.findAccountByIdentifier("PHONE", phone).orElseThrow().providerId());
+		verify(observedRepository, never()).findRoute("EMAIL", email);
+		verify(cache).put("PHONE", phone, route);
 	}
 
 	private static AccountProperties.Database database(String name) {

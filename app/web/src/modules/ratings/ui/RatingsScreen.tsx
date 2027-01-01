@@ -1,7 +1,9 @@
-import { useMutation } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { loadFailed } from '@/shared/http/loadError'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { Alert, Button, Card, PageHeader } from '@/shared/ui'
+import { Button, Card, LoadError, PageHeader } from '@/shared/ui'
 import { PartnerComments } from '@/modules/catalogue'
+import { searchKeys } from '@/modules/catalogue/hooks/useRoomSearch'
 import {
   catalogueService,
   type ProviderRatingStatistics,
@@ -15,7 +17,7 @@ function RatingCounts({ average, count }: { average?: number | null; count?: num
   return (
     <p className={styles.score}>
       <strong>{average == null ? 'No ratings' : `${average.toFixed(1)} / 5`}</strong>
-      {count != null && (
+      {average != null && count != null && (
         <span>
           {count.toLocaleString('en')} {count === 1 ? 'rating' : 'ratings'}
         </span>
@@ -57,49 +59,48 @@ function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
 }
 
 function RatingsRequest({ providerId }: { providerId: string }) {
-  const request = useMutation({
-    mutationFn: async () => {
+  const queryClient = useQueryClient()
+  const request = useQuery({
+    queryKey: ['own-rating-statistics', providerId],
+    queryFn: async () => {
       const rows = await catalogueService.ratingStatistics([providerId], providerId)
       const statistics = rows.find((entry) => entry.providerId === providerId)
       if (!statistics) throw new Error('Ratings unavailable')
       return statistics
     },
     retry: false,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   return (
     <>
       <PageHeader
         title="Ratings"
         actions={
-          <Button variant="primary" busy={request.isPending} onClick={() => request.mutate()}>
-            {request.isSuccess ? 'Refresh ratings' : 'Request ratings'}
+          <Button
+            variant="primary"
+            busy={request.isFetching}
+            onClick={() => {
+              void request.refetch()
+              void queryClient.invalidateQueries({ queryKey: searchKeys.comments(providerId) })
+            }}
+          >
+            Refresh ratings
           </Button>
         }
       />
       <div className={styles.content}>
-        {request.isIdle ? <Card>Request ratings to see your statistics.</Card> : null}
-        {request.isPending ? <p role="status">Requesting ratings…</p> : null}
-        {request.isError ? (
-          <Alert
-            tone="error"
-            action={
-              <Button variant="secondary" onClick={() => request.mutate()}>
-                Try again
-              </Button>
-            }
-          >
-            Ratings are temporarily unavailable.
-          </Alert>
+        {loadFailed(request) ? (
+          <LoadError query={request}>Ratings are temporarily unavailable.</LoadError>
+        ) : request.isPending ? (
+          <p role="status">Requesting ratings…</p>
         ) : null}
-        {request.isSuccess && (
-          <>
-            <Statistics statistics={request.data} />
-            <Card>
-              <h2>Comments</h2>
-              <PartnerComments providerId={providerId} />
-            </Card>
-          </>
-        )}
+        {request.data && <Statistics statistics={request.data} />}
+        <Card>
+          <h2>Comments</h2>
+          <PartnerComments providerId={providerId} />
+        </Card>
       </div>
     </>
   )

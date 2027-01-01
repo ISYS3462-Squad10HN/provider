@@ -1,6 +1,8 @@
 package squad10.group20.booking;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.*;
@@ -25,7 +27,8 @@ public class WorkflowController {
             SELECT booking_id, (SELECT coalesce(jsonb_object_agg(key,value),'{}') FROM jsonb_each(snapshot)
             WHERE key IN ('guestName','guestEmail','premiumMember','branchName','roomName','roomPhotoUrl',
             'roomCount','checkIn','checkOut','adults','children','cancelledBy','decidedAt','paymentStatus',
-            'refundFailureReason','nightlyPrice','discount','totalPrice','currency','history')) ||
+            'refundFailureReason','nightlyPrice','discount','totalPrice','currency','history')
+            AND (key <> 'guestEmail' OR (jsonb_typeof(value) = 'string' AND (value #>> '{}') ~ '[^[:space:]]'))) ||
             jsonb_build_object('id',booking_id,'branchId',branch_id,'status',status,'archived',archived,
             'createdAt',created_at) AS item FROM booking_workflow WHERE provider_id=:owner
             """;
@@ -63,7 +66,7 @@ public class WorkflowController {
             @RequestParam(defaultValue="PENDING") String tab, @RequestParam(defaultValue="") String q,
             @RequestParam(required=false) String branchId, @RequestParam(required=false) String cursor) {
         if (!Set.of("PENDING","CONFIRMED","CANCELLED","ARCHIVED").contains(tab))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid booking tab.");
         var args = new MapSqlParameterSource("owner",owner(token)).addValue("q",q).addValue("tab",tab);
         var sql = VIEW + (tab.equals("ARCHIVED") ? " AND archived" : " AND NOT archived AND status=:tab");
         if (branchId != null) { sql += " AND branch_id=:branch"; args.addValue("branch",branchId); }
@@ -94,7 +97,7 @@ public class WorkflowController {
     private JsonNode read(String id, String owner) {
         return db.query(VIEW+" AND booking_id=:id",Map.of("id",id,"owner",owner),
                 (rs,i) -> json.readTree(rs.getString("item"))).stream().findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
     }
 
     @GetMapping("/{id}")
@@ -102,7 +105,7 @@ public class WorkflowController {
         return read(id,owner(token));
     }
 
-    record Cancellation(String reason) {}
+    record Cancellation(@Size(max=500) String reason) {}
 
     @PostMapping("/{id}/approval")
     public JsonNode approve(@RequestHeader(value="Authorization",required=false) String token, @PathVariable String id) {
@@ -113,10 +116,9 @@ public class WorkflowController {
 
     @PostMapping("/{id}/cancellation")
     public JsonNode cancel(@RequestHeader(value="Authorization",required=false) String token, @PathVariable String id,
-            @RequestBody(required=false) Cancellation input) {
+            @Valid @RequestBody(required=false) Cancellation input) {
         String owner = owner(token);
         String reason = input==null ? null : input.reason();
-        if (reason!=null && reason.length()>500) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Reason is too long.");
         reservations.receptionist(owner,id,false,reason);
         return read(id,owner);
     }

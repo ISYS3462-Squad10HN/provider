@@ -14,7 +14,6 @@ import java.time.Instant;
 
 import org.springframework.stereotype.Service;
 import squad10.group20.account.service.LoginCircuitBreakers;
-import squad10.group20.account.service.AccountUnavailableException;
 import squad10.group20.account.service.FieldValidationException;
 import squad10.group20.account.service.ShardResolver;
 
@@ -39,35 +38,36 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 	@Override
 	public Optional<AccountRoute> findRoute(String identifierType, String identifier) {
 		String normalized = normalize(identifierType, identifier);
-		Optional<AccountRoute> cached = routeCache.get(identifierType, normalized);
-		if (cached.isPresent()) {
-			return cached;
-		}
-		Optional<AccountRoute> route = circuitBreakers.call(
-				"directory",
-				() -> repository.findRoute(identifierType, normalized));
-		route.ifPresent(value -> routeCache.put(identifierType, normalized, value));
-		return route;
+		return circuitBreakers.call("directory", () -> {
+			Optional<AccountRoute> cached = routeCache.get(identifierType, normalized);
+			// A retired shard can still contain an old account while relocation cleanup is pending.
+			if (cached.isPresent() && repository.isCurrentRoute(identifierType, normalized, cached.get())) {
+				return cached;
+			}
+			Optional<AccountRoute> route = repository.findRoute(identifierType, normalized);
+			if (route.isPresent()) {
+				routeCache.put(identifierType, normalized, route.get());
+			} else if (cached.isPresent()) {
+				routeCache.delete(identifierType, normalized);
+			}
+			return route;
+		});
 	}
 
 	@Override
 	public Optional<AccountRecord> findAccountByIdentifier(String identifierType, String identifier) {
-		String normalized = normalize(identifierType, identifier);
-		Optional<AccountRoute> route = findRoute(identifierType, normalized);
+		Optional<AccountRoute> route = findRoute(identifierType, identifier);
 		if (route.isEmpty()) {
 			return Optional.empty();
 		}
-		Optional<AccountRecord> account = route.flatMap(this::findAccount);
-		if (account.filter(value -> matches(value, identifierType, normalized)).isPresent()) {
+		Optional<AccountRecord> account = findAccount(route.get());
+		if (account.isPresent()) {
 			return account;
 		}
-		route.ifPresent(value -> routeCache.delete(identifierType, normalized));
-		Optional<AccountRoute> authoritative = circuitBreakers.call(
-				"directory",
-				() -> repository.findRoute(identifierType, normalized));
-		authoritative.ifPresent(value -> routeCache.put(identifierType, normalized, value));
-		return authoritative.flatMap(this::findAccount)
-				.filter(value -> matches(value, identifierType, normalized));
+		// The row may have moved between reading the route and querying the shard.
+		return findRoute(identifierType, identifier)
+				.filter(value -> !value.equals(route.get()))
+				.flatMap(this::findAccount);
 	}
 
 	@Override
@@ -113,18 +113,7 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 
 	@Override
 	public void updateProfile(String providerId, String companyName, String phone, String address, String category) {
-		AccountRoute route = findRouteByProviderId(providerId)
-				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-		AccountRecord current = findAccount(route)
-				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-		String normalizedPhone = phone.trim();
-		repository.updateProfile(providerId, companyName.trim(), normalizedPhone, address.trim(), category);
-		if (!current.phone().equals(normalizedPhone)) {
-			routeCache.delete("PHONE", current.phone());
-			AccountRoute updatedRoute = findRouteByProviderId(providerId)
-					.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-			routeCache.put("PHONE", normalizedPhone, updatedRoute);
-		}
+		repository.updateProfile(providerId, companyName.trim(), phone.trim(), address.trim(), category);
 	}
 
 	@Override
@@ -132,17 +121,13 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 		if (!validLogo(content, contentType)) {
 			throw new FieldValidationException("file");
 		}
-		AccountRoute route = findRouteByProviderId(providerId)
-				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
 		ProviderLogo logo = resizeLogo(content, contentType);
-		repository.saveLogo(route, logo.content(), logo.contentType());
+		repository.saveLogo(providerId, logo.content(), logo.contentType());
 	}
 
 	@Override
 	public void deleteLogo(String providerId) {
-		AccountRoute route = findRouteByProviderId(providerId)
-				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-		repository.deleteLogo(route);
+		repository.deleteLogo(providerId);
 	}
 
 	@Override
@@ -157,31 +142,12 @@ public class AccountDirectoryServiceImpl implements AccountDirectoryService {
 			throw new FieldValidationException("countryCode");
 		}
 		String targetShard = shardResolver.resolve(normalizedCountry);
-		AccountRoute currentRoute = findRouteByProviderId(providerId)
-				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-		AccountRecord current = findAccount(currentRoute)
-				.orElseThrow(() -> new AccountUnavailableException("Provider account is unavailable"));
-		if (current.countryCode().equals(normalizedCountry)) {
-			return;
-		}
-		AccountRoute updatedRoute = repository.changeCountry(providerId, normalizedCountry, targetShard);
-		routeCache.delete("EMAIL", current.email());
-		routeCache.delete("PHONE", current.phone());
-		routeCache.put("EMAIL", current.email(), updatedRoute);
-		routeCache.put("PHONE", current.phone(), updatedRoute);
+		repository.changeCountry(providerId, normalizedCountry, targetShard);
 	}
 
 	@Override
 	public void cacheRoute(String identifierType, String identifier, AccountRoute route) {
 		routeCache.put(identifierType, normalize(identifierType, identifier), route);
-	}
-
-	private static boolean matches(AccountRecord account, String type, String identifier) {
-		return switch (type) {
-			case "EMAIL" -> account.email().equalsIgnoreCase(identifier);
-			case "PHONE" -> account.phone().equals(identifier);
-			default -> false;
-		};
 	}
 
 	private static String normalize(String type, String value) {

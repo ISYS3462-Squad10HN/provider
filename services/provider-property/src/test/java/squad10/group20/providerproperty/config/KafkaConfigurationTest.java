@@ -6,6 +6,8 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.MessageListenerContainer;
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,12 +26,14 @@ class KafkaConfigurationTest {
 
     /** A message that keeps failing is tried four times, then set aside. It never blocks the ones behind it. */
     @SuppressWarnings("unchecked")
-    @Test void aFailingMessageIsSetAsideAfterAFewTries() {
+    @ParameterizedTest
+    @CsvSource({"rooms-in, rooms-errors", "rs.cp.pp.event-suggestion.request, events-errors"})
+    void aFailingMessageIsSetAsideAfterAFewTries(String topic, String deadLetter) {
         KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
         when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
         var handler = new KafkaConfiguration().propertyErrorHandler(kafka, "search-in", "rooms-in",
-                "search-errors", "rooms-errors");
-        var record = new ConsumerRecord<String, String>("rooms-in", 0, 7, "key", "value");
+                "search-errors", "rooms-errors", "events-errors");
+        var record = new ConsumerRecord<String, String>(topic, 0, 7, "key", "value");
         record.headers().add("correlationId", new byte[] {1});
         var container = mock(MessageListenerContainer.class);
         when(container.isRunning()).thenReturn(true);
@@ -38,7 +42,7 @@ class KafkaConfigurationTest {
         assertEquals(4, tries);
         var sent = org.mockito.ArgumentCaptor.forClass(ProducerRecord.class);
         verify(kafka).send(sent.capture());
-        assertEquals("rooms-errors", sent.getValue().topic());
+        assertEquals(deadLetter, sent.getValue().topic());
         assertEquals("value", sent.getValue().value());
         assertNotNull(sent.getValue().headers().lastHeader("correlationId"));
     }

@@ -15,9 +15,11 @@ public class KafkaConfiguration {
             @Value("${property.kafka.search-request}") String searchRequest,
             @Value("${property.kafka.rooms-request}") String roomsRequest,
             @Value("${property.kafka.search-dlq}") String searchDlq,
-            @Value("${property.kafka.rooms-dlq}") String roomsDlq) {
+            @Value("${property.kafka.rooms-dlq}") String roomsDlq,
+            @Value("${PROPERTY_EVENTS_DLQ:rs.cp.pp.event-suggestion.request.dlq}") String eventsDlq) {
         var handler = new DefaultErrorHandler((record, exception) -> {
-            String topic = deadLetterTopic(record.topic(), searchRequest, roomsRequest, searchDlq, roomsDlq);
+            String topic = "rs.cp.pp.event-suggestion.request".equals(record.topic()) ? eventsDlq
+                    : deadLetterTopic(record.topic(), searchRequest, roomsRequest, searchDlq, roomsDlq);
             var dead = new ProducerRecord<String, String>(topic, (String) record.key(), (String) record.value());
             record.headers().forEach(h -> dead.headers().add(h));
             try {

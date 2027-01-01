@@ -48,6 +48,8 @@ import squad10.group20.account.model.SsoAuthenticationRequest;
 import squad10.group20.account.model.SsoIdentity;
 import squad10.group20.account.model.SsoTicket;
 import squad10.group20.account.model.SsoTicketRequest;
+import squad10.group20.account.repository.AccountRepository;
+import squad10.group20.account.repository.AccountRouteCache;
 import squad10.group20.account.repository.LoginSecurityRepository;
 import squad10.group20.account.repository.RedisAccountRouteCache;
 import squad10.group20.account.repository.SsoTicketRepository;
@@ -55,6 +57,7 @@ import squad10.group20.account.service.auth.ActivationEmailSender;
 import squad10.group20.account.service.auth.AuthService;
 import squad10.group20.account.service.auth.AuthServiceImpl;
 import squad10.group20.account.service.directory.AccountDirectoryService;
+import squad10.group20.account.service.directory.AccountDirectoryServiceImpl;
 import squad10.group20.account.service.refresh.RefreshSessionService;
 
 /** What the parts do when something they depend on fails, or answers in an unusual way. */
@@ -64,6 +67,26 @@ class FailureHandlingTest {
 			"provider-1", "PROVIDER_RECEPTIONIST", "p@example.jp", "local", null, null, null);
 
 	private Instant now = START;
+
+	@Test
+	void usesTheCachedEmailRouteOnlyWhenItStillMatchesTheDirectory() {
+		String email = "p@example.jp";
+		AccountRoute cached = new AccountRoute("provider-1", "shard-0");
+		AccountRoute moved = new AccountRoute("provider-1", "shard-1");
+		AccountRepository repository = mock(AccountRepository.class);
+		AccountRouteCache cache = mock(AccountRouteCache.class);
+		var directory = new AccountDirectoryServiceImpl(repository, cache,
+				new LoginCircuitBreakers(new AccountProperties()), mock(ShardResolver.class));
+		when(cache.get("EMAIL", email)).thenReturn(Optional.of(cached));
+		when(repository.isCurrentRoute("EMAIL", email, cached)).thenReturn(true, false);
+
+		assertEquals(Optional.of(cached), directory.findRoute("EMAIL", " P@Example.jp "));
+		verify(repository, never()).findRoute("EMAIL", email);
+
+		when(repository.findRoute("EMAIL", email)).thenReturn(Optional.of(moved));
+		assertEquals(Optional.of(moved), directory.findRoute("EMAIL", email));
+		verify(cache).put("EMAIL", email, moved);
+	}
 	private final LoginCircuitBreakers breakers = new LoginCircuitBreakers(new AccountProperties(), new Clock() {
 		@Override
 		public java.time.ZoneId getZone() {

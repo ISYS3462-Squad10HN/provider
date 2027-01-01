@@ -40,7 +40,9 @@ class PropertyMessagesTest {
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     private final PropertyServiceImpl service = new PropertyServiceImpl(repository,
             new UsdPrices(BigDecimal.valueOf(150), BigDecimal.valueOf(1400)));
-    private final PropertyKafkaController messages = new PropertyKafkaController(service, new ObjectMapper(), kafka, "search.reply", "rooms.reply");
+    private final PropertyKafkaController messages = new PropertyKafkaController(service,
+            mock(squad10.group20.providerproperty.controller.EventSuggestions.class),
+            new ObjectMapper(), kafka, "search.reply", "rooms.reply");
 
     @BeforeEach void aWorkingDatabase() {
         when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
@@ -162,7 +164,10 @@ class PropertyMessagesTest {
         messages.search(request(SEARCH, "search.reply", Map.of()));
         assertEquals("ERR_IDEMPOTENCY_CONFLICT", reply().path("error").path("errorCode").asString());
         verify(repository, never()).listings(any(), any(), any(), any(), any(), any());
-        assertThrows(IllegalArgumentException.class, () -> messages.rooms(request("{\"providerId\":\"p\"}", "rooms.reply", Map.of())));
+        clearInvocations(kafka);
+        messages.rooms(request("{\"providerId\":\"p\"}", "rooms.reply", Map.of()));
+        assertEquals("ERR_IDEMPOTENCY_CONFLICT", reply().path("error").path("errorCode").asString());
+        verify(repository, never()).countriesForProvider(any());
     }
 
     static List<Map<String, String>> badHeaders() {

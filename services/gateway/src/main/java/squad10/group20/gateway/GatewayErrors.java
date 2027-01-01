@@ -51,6 +51,7 @@ class GatewayErrors implements ErrorWebExceptionHandler {
 					problem.status() == HttpStatus.INTERNAL_SERVER_ERROR ? failure : null);
 		}
 		ProblemDetail body = ProblemDetail.forStatusAndDetail(problem.status(), problem.getMessage());
+		body.setProperty("message", problem.getMessage());
 		body.setInstance(URI.create(exchange.getRequest().getPath().value()));
 		response.setStatusCode(problem.status());
 		HttpHeaders headers = response.getHeaders();
