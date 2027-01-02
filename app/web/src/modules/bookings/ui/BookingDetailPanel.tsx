@@ -27,7 +27,7 @@ import {
   plural,
   roomLabel,
 } from './format'
-import { allowedActions, statusSummary, type SummaryTone } from './status'
+import { allowedActions, refundReason, statusSummary, type SummaryTone } from './status'
 
 interface BookingDetailPanelProps {
   id: string
@@ -203,17 +203,14 @@ export function BookingDetailPanel({
                     <dd>{formatWhen(booking.refundUpdatedAt)}</dd>
                   </>
                 ) : null}
-                {booking.refundFailureReason ? (
+                {refundReason(booking.refundFailureReason) ? (
                   <>
                     <dt>Reason</dt>
-                    <dd>{booking.refundFailureReason.replace(/[_-]/g, ' ')}</dd>
+                    <dd>{refundReason(booking.refundFailureReason)}</dd>
                   </>
                 ) : null}
               </dl>
-              <p>
-                Ask the Customer Portal team to check the payment record, then refresh the booking
-                to see the latest status.
-              </p>
+              <p>RoomScanner handles the refund. Refresh the booking to check its latest status.</p>
               <Button
                 variant="secondary"
                 size="small"

@@ -52,6 +52,49 @@ const isTab = (value: string | null): value is BookingTab => tabs.some((t) => t.
 const SEARCH_MIN = 2
 const SEARCH_DELAY_MS = 250
 
+function validCheckIn(value: string | null): string | undefined {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.slice(0, 4) < '2000') return
+  const date = new Date(`${value}T00:00:00Z`)
+  if (!Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value) return value
+}
+
+function CheckInFilter({
+  label,
+  value,
+  error,
+  commit,
+}: {
+  label: string
+  value?: string
+  error?: string
+  commit: (value: string | null) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  // The native control owns incomplete dates, which can have an empty value while the user is typing.
+  useEffect(() => {
+    if (input.current && input.current.value !== (value ?? '')) input.current.value = value ?? ''
+  }, [value])
+  return (
+    <TextField
+      ref={input}
+      label={label}
+      type="date"
+      defaultValue={value ?? ''}
+      min="2000-01-01"
+      error={error}
+      onChange={({ currentTarget }) => {
+        const date = validCheckIn(currentTarget.value)
+        if (date && date !== value) commit(date)
+      }}
+      onBlur={({ currentTarget }) => {
+        const date = validCheckIn(currentTarget.value)
+        if (date !== value) commit(date ?? null)
+        if (!date && currentTarget.value) currentTarget.value = ''
+      }}
+    />
+  )
+}
+
 export function BookingWorkflowPage() {
   const { bookingId } = useParams()
   const [params, setParams] = useSearchParams()
@@ -64,8 +107,8 @@ export function BookingWorkflowPage() {
   const search = params.get('q') ?? ''
   const branchId = params.get('branch')
   const country = countries.find((option) => option.code === params.get('country'))?.code
-  const from = tab === 'CONFIRMED' ? params.get('from') || undefined : undefined
-  const to = tab === 'CONFIRMED' ? params.get('to') || undefined : undefined
+  const from = tab === 'CONFIRMED' ? validCheckIn(params.get('from')) : undefined
+  const to = tab === 'CONFIRMED' ? validCheckIn(params.get('to')) : undefined
   const datesInvalid = !!(from && to && from > to)
   const selectedSort = params.get('sort')
   const sort: BookingSort | undefined =
@@ -74,10 +117,9 @@ export function BookingWorkflowPage() {
     selectedSort === 'requested-asc' ||
     selectedSort === 'requested-desc'
       ? selectedSort
-      : tab === 'CONFIRMED'
-        ? 'check-in-asc'
-        : undefined
+      : undefined
   const shownSort = sort ?? 'requested-desc'
+  const hasFilters = Boolean(branchId || country || from || to)
   const filter = useMemo<BookingListFilter>(
     () => ({
       tab,
@@ -116,7 +158,7 @@ export function BookingWorkflowPage() {
   }, [bookingId])
 
   // Keeps tab, search and branch in the URL so Back, refresh and shared links keep the same view.
-  const update = (changes: Record<string, string | null>) => {
+  const update = (changes: Record<string, string | null>, replace = false) => {
     clearTimeout(searchTimer.current)
     const next = new URLSearchParams(params)
     const term = draft.trim()
@@ -126,7 +168,7 @@ export function BookingWorkflowPage() {
       if (value) next.set(key, value)
       else next.delete(key)
     }
-    navigate({ pathname: '/bookings', search: next.toString() })
+    navigate({ pathname: '/bookings', search: next.toString() }, { replace })
   }
 
   useEffect(() => {
@@ -403,17 +445,15 @@ export function BookingWorkflowPage() {
         </SelectField>
         {tab === 'CONFIRMED' ? (
           <div className={styles.checkInFilters}>
-            <TextField
+            <CheckInFilter
               label="Check-in from"
-              type="date"
-              value={from ?? ''}
-              onChange={(e) => update({ from: e.target.value || null })}
+              value={from}
+              commit={(date) => update({ from: date }, true)}
             />
-            <TextField
+            <CheckInFilter
               label="Check-in through"
-              type="date"
-              value={to ?? ''}
-              onChange={(e) => update({ to: e.target.value || null })}
+              value={to}
+              commit={(date) => update({ to: date }, true)}
               error={datesInvalid ? 'Choose an end date on or after the start date.' : undefined}
             />
           </div>
@@ -438,7 +478,21 @@ export function BookingWorkflowPage() {
             isSelected={(b) => b.id === bookingId}
             onRowClick={open}
             empty={
-              search ? (
+              hasFilters ? (
+                <div className={styles.noMatch}>
+                  <p>No bookings match these filters.</p>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    onClick={() => {
+                      setDraft('')
+                      update({ q: null, branch: null, country: null, from: null, to: null })
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                </div>
+              ) : search ? (
                 <div className={styles.noMatch}>
                   <p>No bookings match ‘{search}’.</p>
                   <Button

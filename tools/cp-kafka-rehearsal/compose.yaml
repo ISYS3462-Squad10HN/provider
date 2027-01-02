@@ -1,0 +1,5 @@
+services:
+  mock-cp:
+    image: pp-cp-kafka-rehearsal:local
+    build: .
+    env_file: .env

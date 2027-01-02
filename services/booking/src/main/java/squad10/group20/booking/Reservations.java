@@ -214,6 +214,8 @@ public class Reservations {
         var payment = payment(body.path("payment"),quote);
         if (current.payment() != null) {
             if (!current.payment().equals(payment) || !customer.equals(current.customerId())) throw invalid("Order capture changed.");
+            if (current.bookingId() != null && !matchesQuote(body, quote))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Accepted booking terms changed.");
             return createReply(order,current);
         }
 
@@ -224,7 +226,7 @@ public class Reservations {
                 Boolean.class,stay.providerId(),stay.roomId());
         bindPayment(order,payment,customer);
         String refusal = null;
-        if (!quote.quoteId().equals(required(body,"quoteId")) || !quote.terms().equals(terms(body))
+        if (!matchesQuote(body, quote)
                 || payment.amountMinor()!=quote.amountMinor() || !"USD".equals(payment.currency()))
             refusal = "ERR_PRICE_MISMATCH";
         else if (!payment.capturedAt().isBefore(quote.expiresAt())) refusal = "ERR_QUOTE_EXPIRED";
@@ -254,6 +256,10 @@ public class Reservations {
                 WHERE origin=? AND order_id=?
                 """,id,order.originSquadId(),order.orderId());
         return createReply(order,lock(order));
+    }
+
+    private boolean matchesQuote(JsonNode body, Quote quote) {
+        return quote.quoteId().equals(required(body,"quoteId")) && quote.terms().equals(terms(body));
     }
 
     private Map<String,Object> snapshot(JsonNode request, Quote quote) {
@@ -462,7 +468,7 @@ public class Reservations {
                 """,UUID.randomUUID().toString(),order.originSquadId(),order.orderId(),kind,revision,encode(payload));
     }
 
-    private record Settlement(long revision, JsonNode payload) {}
+    private record Settlement(long revision, JsonNode payload, boolean samePayload) {}
 
     @Transactional
     public void settlement(JsonNode body) {
@@ -482,20 +488,23 @@ public class Reservations {
         long rev = revision.asLong();
         var action = required(body,"action");
         var match = db.query("""
-                SELECT revision,payload FROM booking_payment_action WHERE action_id=? AND origin=? AND order_id=?
+                SELECT revision,payload,payload = ?::jsonb FROM booking_payment_action WHERE action_id=? AND origin=? AND order_id=?
                 AND booking_id IS NOT DISTINCT FROM ?::text AND action=? AND amount_minor=? AND currency=? FOR UPDATE
-                """, (rs,i)->new Settlement(rs.getLong(1),decode(rs.getString(2),JsonNode.class)),
-                actionId,order.originSquadId(),order.orderId(),optional(body,"bookingId"),action,
+                """, (rs,i)->new Settlement(rs.getLong(1),decode(rs.getString(2),JsonNode.class),rs.getBoolean(3)),
+                encode(body),actionId,order.originSquadId(),order.orderId(),optional(body,"bookingId"),action,
                 amount.asLong(),required(body,"currency")).stream().findFirst()
                 .orElseThrow(()->invalid("Settlement does not match a decision."));
+        if (rev < match.revision()) return;
         boolean release = "RELEASE".equals(action);
         boolean currentAction = current.bookingId() != null && current.decision() != null
                 && current.decision().paymentActionId().equals(actionId);
-        if (rev <= match.revision()) {
+        if (rev == match.revision()) {
+            if (!match.samePayload())
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Settlement revision was reused with a different result.");
             // The original occurrence time was missing from older snapshots. An exact replay can supply it
             // without changing the outcome, replacing an existing timestamp, or accepting an older result.
-            if (rev == match.revision() && occurredAt != null && !release && currentAction
-                    && body.equals(match.payload()) && "FAILED".equals(optional(body.path("customerRefund"), "status"))) {
+            if (occurredAt != null && !release && currentAction
+                    && "FAILED".equals(optional(body.path("customerRefund"), "status"))) {
                 db.update("""
                         UPDATE booking_workflow SET snapshot=snapshot || jsonb_build_object('refundUpdatedAt', ?::text)
                         WHERE booking_id=? AND status='CANCELLED' AND snapshot->>'paymentStatus'='FAILED'

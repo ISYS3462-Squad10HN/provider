@@ -25,11 +25,11 @@ export interface StatusSummary {
 }
 
 /** The Customer Portal passes on the payment provider's code, such as EXPIRED_CARD. Any code can come, or none. */
-function refundProblem(reason: string | null | undefined) {
+export function refundReason(reason: string | null | undefined) {
   const words = reason?.trim().replace(/\.$/, '') ?? ''
-  if (/\s/.test(words)) return `: ${words}.`
+  if (/\s/.test(words)) return words
   const plain = words.replace(/[_-]+/g, ' ').trim().toLowerCase()
-  return plain && plain !== 'unknown' ? `: ${plain}.` : '.'
+  return plain && plain !== 'unknown' ? plain : null
 }
 
 /** The booking's state and its money in one sentence pair, for the top of the panel. */
@@ -64,10 +64,11 @@ export function statusSummary(b: Booking): StatusSummary {
   const refund = b.refundAmount == null ? null : formatMoney(b.refundAmount, b.currency)
   const refundLabel = refund ? `Refund of ${refund}` : 'Refund'
   if (b.paymentStatus === 'FAILED') {
+    const reason = refundReason(b.refundFailureReason)
     return {
       tone: 'problem',
       title,
-      detail: `${refundLabel} failed${refundProblem(b.refundFailureReason)}`,
+      detail: `${refundLabel} failed${reason ? `: ${reason}` : ''}.`,
     }
   }
   if (b.paymentStatus === 'REFUND_PENDING') {

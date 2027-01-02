@@ -69,9 +69,34 @@ describe('W-01 filters', () => {
       tab: 'CONFIRMED',
       q: 'aiko',
       branchId: 'br-2',
-      sort: 'check-in-asc',
     })
     expect((screen.getByLabelText('Search bookings') as HTMLInputElement).value).toBe('aiko')
+  })
+
+  it('ignores an impossible shared-link date and replaces the URL only for a complete date', async () => {
+    const { router, server, lastList } = open('/bookings?tab=CONFIRMED&from=2027-02-31')
+    await screen.findByRole('link', { name: 'Aiko Tanaka' })
+    expect(lastList()).toEqual({ tab: 'CONFIRMED' })
+    expect(screen.getByLabelText('Sort bookings')).toHaveProperty('value', 'requested-desc')
+    const input = screen.getByLabelText('Check-in from')
+    const requests = server.calls(LIST).length
+    fireEvent.change(input, { target: { value: '0002-01-10' } })
+    fireEvent.change(input, { target: { value: '0020-01-10' } })
+    expect(server.calls(LIST)).toHaveLength(requests)
+    expect(router.state.location.search).toContain('2027-02-31')
+    fireEvent.change(input, { target: { value: '2027-01-10' } })
+    await waitFor(() => expect(lastList()).toEqual({ tab: 'CONFIRMED', from: '2027-01-10' }))
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(input).toHaveProperty('value', '2027-01-10')
+  })
+
+  it('offers to clear location and date filters when they hide bookings', async () => {
+    const { server, router } = open('/bookings?tab=CONFIRMED&country=JP&from=2027-01-15', [])
+    expect(await screen.findByText('No bookings match these filters.')).toBeTruthy()
+    server.answer(LIST, { items: [booking], nextCursor: null })
+    press('Clear filters')
+    expect(await screen.findByRole('link', { name: 'Aiko Tanaka' })).toBeTruthy()
+    expect(router.state.location.search).toBe('?tab=CONFIRMED')
   })
 
   it('opens Pending for an unknown tab in the address', async () => {

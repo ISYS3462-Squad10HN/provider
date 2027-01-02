@@ -25,7 +25,6 @@ function mountRatings(client = new QueryClient()) {
 
 function renderRatings() {
   mountRatings()
-  fireEvent.click(screen.getByRole('button', { name: 'Load ratings' }))
 }
 
 it('loads the signed-in provider’s aggregate and comments and displays the reported percentages', async () => {
@@ -76,47 +75,55 @@ it('loads the signed-in provider’s aggregate and comments and displays the rep
   expect(await screen.findByText('First comment')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Show more comments' }))
   expect(await screen.findByText('Second comment')).toBeTruthy()
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-    '/api/search/ratings?providerIds=own-provider',
+  expect(fetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/comments'))).toEqual([
     '/api/search/providers/own-provider/comments',
     '/api/search/providers/own-provider/comments?cursor=next',
   ])
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh ratings' }))
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.filter(([url]) => url === '/api/search/ratings?providerIds=own-provider'),
+    ).toHaveLength(2),
+  )
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.filter(([url]) => url === '/api/search/providers/own-provider/comments'),
+    ).toHaveLength(2),
+  )
 })
 
 it('distinguishes unavailable ratings from zero reviews and can request them again', async () => {
-  const fetch = vi
-    .fn()
-    .mockImplementationOnce(async () => json({ message: 'Unavailable' }, 503))
-    .mockImplementationOnce(async () =>
-      json([
-        {
-          providerId: provider.id,
-          overallRatingCount: 0,
-          subcategories: [],
-        },
-      ]),
-    )
-    .mockImplementationOnce(async () => json({ items: [], nextCursor: null }))
+  let attempts = 0
+  const fetch = vi.fn(async (url: string) => {
+    if (url.includes('/comments'))
+      return json({
+        items: [{ comment: 'Comments still load', createdAt: '2026-12-21' }],
+        nextCursor: null,
+      })
+    if (++attempts === 1) return json({ message: 'Unavailable' }, 503)
+    return json([{ providerId: provider.id, overallRatingCount: 0, subcategories: [] }])
+  })
   vi.stubGlobal('fetch', fetch)
   renderRatings()
 
   expect(await screen.findByText('Ratings are temporarily unavailable.')).toBeTruthy()
-  expect(screen.queryByText('No ratings yet')).toBeNull()
+  expect(await screen.findByText('Comments still load')).toBeTruthy()
+  expect(screen.queryByText('No ratings yet.')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByText('No ratings yet')).toBeTruthy()
+  expect(await screen.findByText(/No ratings yet/)).toBeTruthy()
 })
 
 it('keeps the current scores and comments visible during a refresh', async () => {
   let finishRefresh: (value: Response) => void = () => undefined
   const stats = (score: number) =>
     json([{ providerId: provider.id, overallRating: score, overallRatingCount: 1 }])
-  const fetch = vi
-    .fn()
-    .mockImplementationOnce(async () => stats(4.1))
-    .mockImplementationOnce(async () =>
-      json({ items: [{ comment: 'Our first review', createdAt: '2026-12-21' }] }),
-    )
-    .mockImplementationOnce(() => new Promise((resolve) => (finishRefresh = resolve)))
+  let requests = 0
+  const fetch = vi.fn(async (url: string) => {
+    if (url.includes('/comments'))
+      return json({ items: [{ comment: 'Our first review', createdAt: '2026-12-21' }] })
+    if (++requests === 1) return stats(4.1)
+    return new Promise<Response>((resolve) => (finishRefresh = resolve))
+  })
   vi.stubGlobal('fetch', fetch)
   renderRatings()
 
@@ -131,22 +138,55 @@ it('keeps the current scores and comments visible during a refresh', async () =>
   finishRefresh(stats(4.8))
   expect(await screen.findByText('4.8 / 5')).toBeTruthy()
   expect(screen.queryByText('4.1 / 5')).toBeNull()
-  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(fetch.mock.calls.filter(([url]) => !url.includes('/comments'))).toHaveLength(2)
+})
+
+it('preserves the last ratings, timestamp and comments when a refresh fails', async () => {
+  let requests = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.includes('/comments'))
+        return json({ items: [{ comment: 'A previous guest comment', createdAt: '2026-12-21' }] })
+      if (++requests > 1) return json({ message: 'Unavailable' }, 503)
+      return json([{ providerId: provider.id, overallRating: 4.1, overallRatingCount: 1 }])
+    }),
+  )
+  mountRatings()
+  expect(await screen.findByText('4.1 / 5')).toBeTruthy()
+  expect(await screen.findByText('A previous guest comment')).toBeTruthy()
+  const timestamp = screen
+    .getByText(/Updated/)
+    .querySelector('time')
+    ?.getAttribute('datetime')
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh ratings' }))
+  expect(
+    await screen.findByText('Could not refresh ratings. Showing the last successful result.'),
+  ).toBeTruthy()
+  expect(screen.getByText('4.1 / 5')).toBeTruthy()
+  expect(screen.getByText('A previous guest comment')).toBeTruthy()
+  expect(
+    screen
+      .getByText(/Updated/)
+      .querySelector('time')
+      ?.getAttribute('datetime'),
+  ).toBe(timestamp)
 })
 
 it('keeps focus when the user retries a failed request after returning to Ratings', async () => {
   let finishRetry: (value: Response) => void = () => undefined
   const unavailable = () => json({ message: 'Unavailable' }, 503)
+  let requests = 0
   vi.stubGlobal(
     'fetch',
-    vi
-      .fn()
-      .mockResolvedValueOnce(unavailable())
-      .mockImplementationOnce(() => new Promise((resolve) => (finishRetry = resolve))),
+    vi.fn(async (url: string) => {
+      if (url.includes('/comments')) return json({ items: [] })
+      if (++requests === 1) return unavailable()
+      return new Promise<Response>((resolve) => (finishRetry = resolve))
+    }),
   )
   const client = new QueryClient()
   const first = mountRatings(client)
-  fireEvent.click(screen.getByRole('button', { name: 'Load ratings' }))
   await screen.findByRole('button', { name: 'Try again' })
   first.unmount()
 

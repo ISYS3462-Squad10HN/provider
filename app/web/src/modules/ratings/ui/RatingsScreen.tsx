@@ -1,9 +1,11 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { LOCALE } from '@/shared/format'
+import { loadFailed } from '@/shared/http/loadError'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { Button, Card, LoadError, PageHeader } from '@/shared/ui'
 import { PartnerComments } from '@/modules/catalogue'
+import { searchKeys } from '@/modules/catalogue/hooks/useRoomSearch'
 import {
   catalogueService,
   type ProviderRatingStatistics,
@@ -26,7 +28,7 @@ function RatingCounts({ average, count }: { average?: number | null; count?: num
   return (
     <p className={styles.score}>
       <strong>{average == null ? 'No ratings' : `${average.toFixed(1)} / 5`}</strong>
-      {count != null && (
+      {average != null && count != null && (
         <span>
           {count.toLocaleString('en')} {count === 1 ? 'rating' : 'ratings'}
         </span>
@@ -76,9 +78,9 @@ function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
 
 function RatingsRequest({ providerId }: { providerId: string }) {
   const [retrying, setRetrying] = useState(false)
+  const queryClient = useQueryClient()
   const request = useQuery({
-    queryKey: ['ratings', 'own-statistics', providerId],
-    enabled: false,
+    queryKey: ['own-rating-statistics', providerId],
     queryFn: async () => {
       const rows = await catalogueService.ratingStatistics([providerId], providerId)
       const statistics = rows.find((entry) => entry.providerId === providerId)
@@ -86,8 +88,12 @@ function RatingsRequest({ providerId }: { providerId: string }) {
       return statistics
     },
     retry: false,
+    retryOnMount: false,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
-  const failed = request.isError || retrying
+  const failed = loadFailed(request) || retrying
   const statistics = request.data
   const retry = async () => {
     setRetrying(true)
@@ -103,15 +109,16 @@ function RatingsRequest({ providerId }: { providerId: string }) {
       <PageHeader
         title="Ratings"
         actions={
-          failed ? undefined : (
-            <Button
-              variant="primary"
-              busy={request.isFetching}
-              onClick={() => void request.refetch({ cancelRefetch: false })}
-            >
-              {statistics ? 'Refresh ratings' : 'Load ratings'}
-            </Button>
-          )
+          <Button
+            variant="primary"
+            busy={request.isFetching}
+            onClick={() => {
+              void request.refetch()
+              void queryClient.invalidateQueries({ queryKey: searchKeys.comments(providerId) })
+            }}
+          >
+            Refresh ratings
+          </Button>
         }
       />
       <div className={styles.content}>
@@ -119,10 +126,18 @@ function RatingsRequest({ providerId }: { providerId: string }) {
           Ratings and guest comments for your provider account, across all branches.
         </p>
         {failed ? (
-          <LoadError query={{ isFetching: retrying || request.isFetching, refetch: retry }}>
-            Ratings are temporarily unavailable.
+          <LoadError
+            query={{ isFetching: retrying || request.isFetching, refetch: retry }}
+            tone={statistics ? 'warning' : 'error'}
+          >
+            {statistics
+              ? 'Could not refresh ratings. Showing the last successful result.'
+              : 'Ratings are temporarily unavailable.'}
           </LoadError>
-        ) : statistics ? (
+        ) : request.isPending ? (
+          <p role="status">Requesting ratings…</p>
+        ) : null}
+        {statistics ? (
           <>
             <p className={styles.scope} role="status">
               Updated{' '}
@@ -131,16 +146,12 @@ function RatingsRequest({ providerId }: { providerId: string }) {
               </time>
             </p>
             <Statistics statistics={statistics} />
-            <Card>
-              <h2>Comments</h2>
-              <PartnerComments providerId={providerId} />
-            </Card>
           </>
-        ) : request.isFetching ? (
-          <p role="status">Requesting ratings…</p>
-        ) : (
-          <Card>Load ratings to see your statistics</Card>
-        )}
+        ) : null}
+        <Card>
+          <h2>Comments</h2>
+          <PartnerComments providerId={providerId} />
+        </Card>
       </div>
     </>
   )

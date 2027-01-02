@@ -1,6 +1,8 @@
 package squad10.group20.booking;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -29,20 +31,21 @@ public class WorkflowController {
     private static final String CHECK_IN = "coalesce(snapshot->>'checkIn','')";
     // Legacy snapshots did not store the approved refund amount. Read only the current, matched refund action.
     private static final String LEGACY_REFUND = """
-            CASE WHEN status='CANCELLED' AND snapshot->>'paymentStatus'='FAILED'
+            CASE WHEN status='CANCELLED' AND snapshot->>'paymentStatus' IN ('REFUND_PENDING','REFUNDED','FAILED')
                 AND snapshot->>'refundAmount' IS NULL
             THEN coalesce((SELECT jsonb_build_object('refundAmount', pa.amount_minor / 100.0)
                 FROM reservation_order ro JOIN booking_payment_action pa
                     ON pa.action_id=ro.decision->>'paymentActionId' AND pa.origin=ro.origin AND pa.order_id=ro.order_id
                 WHERE ro.booking_id=booking_workflow.booking_id AND pa.booking_id=ro.booking_id
-                    AND pa.action='REFUND' AND pa.payload#>>'{customerRefund,status}'='FAILED'), '{}')
+                    AND pa.action='REFUND'), '{}')
             ELSE '{}' END
             """;
     private static final String VIEW = """
             SELECT booking_id, (SELECT coalesce(jsonb_object_agg(key,value),'{}') FROM jsonb_each(snapshot)
             WHERE key IN ('guestName','guestEmail','premiumMember','branchName','roomName','roomPhotoUrl',
             'roomCount','checkIn','checkOut','adults','children','cancelledBy','decidedAt','paymentStatus',
-            'refundFailureReason','refundAmount','refundUpdatedAt','nightlyPrice','discount','totalPrice','currency','history')) ||
+            'refundFailureReason','refundAmount','refundUpdatedAt','nightlyPrice','discount','totalPrice','currency','history')
+            AND (key <> 'guestEmail' OR (jsonb_typeof(value) = 'string' AND (value #>> '{}') ~ '[^[:space:]]'))) ||
             jsonb_build_object('id',booking_id,'branchId',branch_id,'status',status,'archived',archived,
             'createdAt',created_at,'countryCode',%s) || %s AS item FROM booking_workflow WHERE provider_id=:owner
             """.formatted(COUNTRY, LEGACY_REFUND);
@@ -81,9 +84,10 @@ public class WorkflowController {
             @RequestParam(required=false) String branchId, @RequestParam(required=false) String cursor,
             @RequestParam(required=false) String country, @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(defaultValue="requested-desc") String sort) {
-        if (!Set.of("PENDING","CONFIRMED","CANCELLED","ARCHIVED").contains(tab) ||
-                (from != null && to != null && from.isAfter(to)))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (!Set.of("PENDING","CONFIRMED","CANCELLED","ARCHIVED").contains(tab))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid booking tab.");
+        if (from != null && to != null && from.isAfter(to))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid booking date range.");
         var ordering = switch (sort) {
             case "check-in-asc" -> new Ordering(CHECK_IN, true);
             case "check-in-desc" -> new Ordering(CHECK_IN, false);
@@ -148,7 +152,7 @@ public class WorkflowController {
     private JsonNode read(String id, String owner) {
         return db.query(VIEW+" AND booking_id=:id",Map.of("id",id,"owner",owner),
                 (rs,i) -> json.readTree(rs.getString("item"))).stream().findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
     }
 
     @GetMapping("/{id}")
@@ -156,7 +160,7 @@ public class WorkflowController {
         return read(id,owner(token));
     }
 
-    record Cancellation(String reason) {}
+    record Cancellation(@Size(max=500) String reason) {}
 
     @PostMapping("/{id}/approval")
     public JsonNode approve(@RequestHeader(value="Authorization",required=false) String token, @PathVariable String id) {
@@ -167,10 +171,9 @@ public class WorkflowController {
 
     @PostMapping("/{id}/cancellation")
     public JsonNode cancel(@RequestHeader(value="Authorization",required=false) String token, @PathVariable String id,
-            @RequestBody(required=false) Cancellation input) {
+            @Valid @RequestBody(required=false) Cancellation input) {
         String owner = owner(token);
         String reason = input==null ? null : input.reason();
-        if (reason!=null && reason.length()>500) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Reason is too long.");
         reservations.receptionist(owner,id,false,reason);
         return read(id,owner);
     }

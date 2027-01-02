@@ -1,6 +1,7 @@
 package squad10.group20.account.controller;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -25,6 +26,8 @@ import squad10.group20.account.model.AuthResponse;
 import squad10.group20.account.model.IssuedAuthResult;
 import squad10.group20.account.model.SsoExchangeResponse;
 import squad10.group20.account.model.SsoExchangeResult;
+import squad10.group20.account.service.ActivationLinkGoneException;
+import squad10.group20.account.service.InvalidCredentialsException;
 import squad10.group20.account.service.auth.AuthService;
 
 @ExtendWith(MockitoExtension.class)
@@ -41,7 +44,35 @@ class AuthControllerTest {
 	void setUp() {
 		AccountProperties properties = new AccountProperties();
 		properties.setRefreshTokenTtl(REFRESH_TTL);
-		mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(authService, properties)).build();
+		mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(authService, properties))
+				.setControllerAdvice(new AccountExceptionHandler()).build();
+	}
+
+	@Test
+	void unavailableActivationLinkIsGoneWhileInvalidLoginIsUnauthorized() throws Exception {
+		doThrow(new ActivationLinkGoneException()).when(authService).activateLocal("stale-link");
+		when(authService.login(org.mockito.ArgumentMatchers.any())).thenThrow(new InvalidCredentialsException());
+
+		mockMvc.perform(post("/api/auth/activate").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"activationToken\":\"stale-link\"}"))
+				.andExpect(status().isGone())
+				.andExpect(jsonPath("$.message").value("Activation link is no longer valid"))
+				.andExpect(jsonPath("$.detail").value("Activation link is no longer valid"));
+		mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"identifier\":\"user@example.com\",\"password\":\"WrongPassword1!\"}"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.message").value("Invalid credentials"))
+				.andExpect(jsonPath("$.detail").value("Invalid credentials"));
+	}
+
+	@Test
+	void invalidFormHasMessageAndFieldErrors() throws Exception {
+		mockMvc.perform(post("/api/auth/activate").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"activationToken\":\"\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").value("Invalid request"))
+				.andExpect(jsonPath("$.errors[0].field").value("activationToken"))
+				.andExpect(jsonPath("$.errors[0].message").value("Invalid value"));
 	}
 
 	@Test

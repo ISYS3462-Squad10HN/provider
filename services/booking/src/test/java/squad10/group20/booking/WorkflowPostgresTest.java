@@ -16,6 +16,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.NONE)
 @EnabledIfEnvironmentVariable(named="PROPERTY_TEST_JDBC_URL", matches=".+")
@@ -90,6 +92,23 @@ class WorkflowPostgresTest {
         assertEquals(400, error.getStatusCode().value());
     }
 
+    @Test void restErrorsExposeMessagesAndCancellationFieldErrors() throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(workflow)
+                .setControllerAdvice(new WorkflowErrors()).build();
+        mvc.perform(get("/api/bookings"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Unauthorized"));
+        mvc.perform(get("/api/bookings/missing").header("Authorization", "Bearer demo"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Booking not found."));
+        mvc.perform(post("/api/bookings/missing/cancellation").header("Authorization", "Bearer demo")
+                        .contentType("application/json").content("{\"reason\":\"" + "x".repeat(501) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Validation failed."))
+                .andExpect(jsonPath("$.errors[0].field").value("reason"))
+                .andExpect(jsonPath("$.errors[0].message").isNotEmpty());
+    }
+
     @Test void paidBookingReplaysAndShowsOnlyTheCurrentSettlementAfterCustomerCancellation() {
         var request = quoteAndCapture("joint-approval");
         assertEquals("UNKNOWN", reservations.status(request).get("result"));
@@ -121,14 +140,44 @@ class WorkflowPostgresTest {
         refunded.putObject("providerRecovery").put("status", "SUCCEEDED");
         reservations.settlement(refunded);
         reservations.settlement(refunded);
+        var conflictingReplay = refunded.deepCopy();
+        conflictingReplay.putObject("customerRefund").put("status", "FAILED");
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> reservations.settlement(conflictingReplay)).getStatusCode().value());
         reservations.settlement(released.put("settlementRevision", 2));
         var view = workflow.detail("Bearer demo", bookingId);
         assertEquals("CANCELLED", view.get("status").asString());
         assertEquals("CUSTOMER", view.get("cancelledBy").asString());
         assertEquals("REFUNDED", view.get("paymentStatus").asString());
+        db.update("UPDATE booking_workflow SET snapshot=snapshot - 'refundAmount' WHERE booking_id=?", bookingId);
+        assertEquals(refund.amountMinor(), workflow.detail("Bearer demo", bookingId).path("refundAmount").decimalValue()
+                .movePointRight(2).longValueExact());
         assertEquals(2, db.queryForObject("""
                 SELECT count(*) FROM booking_outbox WHERE order_id='joint-approval' AND kind='BOOKING_OUTCOME'
                 """, Integer.class));
+    }
+
+    @Test void bookingResponsesOmitBlankAndMissingGuestEmails() {
+        String token = "Bearer demo";
+        String approvedId = (String) reservations.create(quoteAndCapture("email-approval")).get("bookingId");
+        String cancelledId = (String) reservations.create(quoteAndCapture("email-cancellation")).get("bookingId");
+        assertFalse(workflow.list(token, "PENDING", approvedId, null, null, null, null, null, "requested-desc").items().getFirst().has("guestEmail"));
+        assertFalse(workflow.approve(token, approvedId).has("guestEmail"));
+
+        // Older snapshots can contain whitespace, JSON null, or no email at all.
+        for (String email : List.of("{\"guestEmail\":\"  \\t\\n\"}", "{\"guestEmail\":null}", "{}")) {
+            db.update("UPDATE booking_workflow SET snapshot=(snapshot - 'guestEmail') || ?::jsonb WHERE booking_id=?",
+                    email, cancelledId);
+            assertFalse(workflow.detail(token, cancelledId).has("guestEmail"));
+        }
+        db.update("UPDATE booking_workflow SET snapshot=snapshot || ?::jsonb WHERE booking_id=?",
+                "{\"guestEmail\":\"  \\t\"}", cancelledId);
+        assertFalse(workflow.cancel(token, cancelledId, null).has("guestEmail"));
+        assertFalse(workflow.archive(token, cancelledId).has("guestEmail"));
+
+        db.update("UPDATE booking_workflow SET snapshot=snapshot || ?::jsonb WHERE booking_id=?",
+                "{\"guestEmail\":\"guest@example.test\"}", cancelledId);
+        assertEquals("guest@example.test", workflow.detail(token, cancelledId).get("guestEmail").asString());
     }
 
     @Test void receptionistRefusalKeepsOneRefundDecisionOnReplay() {
@@ -268,6 +317,9 @@ class WorkflowPostgresTest {
         String bookingId = (String) reservations.create(request).get("bookingId");
         workflow.cancel("Bearer demo", bookingId, new WorkflowController.Cancellation("Unavailable"));
         var decision = (Reservations.Decision) reservations.status(request).get("paymentDecision");
+        var pending = workflow.detail("Bearer demo", bookingId);
+        assertEquals("REFUND_PENDING", pending.path("paymentStatus").asString());
+        assertEquals(120, pending.path("refundAmount").asInt());
         var failed = settlement(request, bookingId, decision).put("settlementRevision", 2);
         failed.putObject("customerRefund").put("status", "FAILED").put("failureCode", "card_expired");
         failed.putObject("providerRecovery").put("status", "NOT_REQUIRED");
@@ -294,7 +346,8 @@ class WorkflowPostgresTest {
         replaySettlement(failed.deepCopy().put("settlementRevision", 1), "2026-12-20T02:00:00Z");
         var differentPayload = failed.deepCopy();
         differentPayload.putObject("customerRefund").put("status", "FAILED").put("failureCode", "another_code");
-        replaySettlement(differentPayload, "2026-12-20T03:00:00Z");
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> replaySettlement(differentPayload, "2026-12-20T03:00:00Z")).getStatusCode().value());
         assertFalse(workflow.detail("Bearer demo", bookingId).hasNonNull("refundUpdatedAt"));
 
         replaySettlement(failed, "2026-12-20T04:00:00Z");

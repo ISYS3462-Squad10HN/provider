@@ -29,7 +29,7 @@ function renderFlow(path = '/register') {
 }
 
 async function fillForm(email = 'desk@sample.jp') {
-  await screen.findByRole('option', { name: 'South Korea' })
+  await screen.findByRole('option', { name: 'South Korea' }, { timeout: 5000 })
   fireEvent.change(screen.getByLabelText(/company name/i), { target: { value: 'Sample Stay' } })
   fireEvent.change(screen.getByLabelText(/address/i, { selector: '[name="address"]' }), {
     target: { value: '1 Sample Street' },

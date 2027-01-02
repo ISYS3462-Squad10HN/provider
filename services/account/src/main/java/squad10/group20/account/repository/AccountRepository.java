@@ -11,6 +11,7 @@ import java.time.Instant;
 
 public interface AccountRepository {
 	Optional<AccountRoute> findRoute(String identifierType, String identifier);
+	boolean isCurrentRoute(String identifierType, String identifier, AccountRoute route);
 
 	Optional<AccountRoute> findSsoRoute(String provider, String subject);
 
@@ -30,9 +31,9 @@ public interface AccountRepository {
 
 	void updateProfile(String providerId, String companyName, String phone, String address, String category);
 
-	void saveLogo(AccountRoute route, byte[] content, String contentType);
+	void saveLogo(String providerId, byte[] content, String contentType);
 
-	void deleteLogo(AccountRoute route);
+	void deleteLogo(String providerId);
 
 	Optional<ProviderLogo> findLogo(AccountRoute route);
 
