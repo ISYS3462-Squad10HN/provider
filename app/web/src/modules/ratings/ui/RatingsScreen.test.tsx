@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
@@ -108,9 +108,11 @@ it('distinguishes unavailable ratings from zero reviews and can request them aga
 
   expect(await screen.findByText('Ratings are temporarily unavailable.')).toBeTruthy()
   expect(await screen.findByText('Comments still load')).toBeTruthy()
-  expect(screen.queryByText('No ratings yet.')).toBeNull()
+  expect(screen.queryByText('No ratings yet')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByText(/No ratings yet/)).toBeTruthy()
+  expect(screen.getByText('Ratings appear after guests stay and rate you.')).toBeTruthy()
+  expect(screen.getByText('Ratings appear after guests stay and rate you.')).toBeTruthy()
 })
 
 it('keeps the current scores and comments visible during a refresh', async () => {
@@ -159,12 +161,15 @@ it('preserves the last ratings, timestamp and comments when a refresh fails', as
     .getByText(/Updated/)
     .querySelector('time')
     ?.getAttribute('datetime')
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh ratings' }))
+  const refresh = screen.getByRole('button', { name: 'Refresh ratings' })
+  refresh.focus()
+  fireEvent.click(refresh)
   expect(
     await screen.findByText('Could not refresh ratings. Showing the last successful result.'),
   ).toBeTruthy()
   expect(screen.getByText('4.1 / 5')).toBeTruthy()
   expect(screen.getByText('A previous guest comment')).toBeTruthy()
+  expect(document.activeElement).toBe(refresh)
   expect(
     screen
       .getByText(/Updated/)
@@ -199,4 +204,16 @@ it('keeps focus when the user retries a failed request after returning to Rating
   finishRetry(unavailable())
   await waitFor(() => expect(retry.hasAttribute('aria-busy')).toBe(false))
   expect(document.activeElement).toBe(retry)
+})
+
+it('shows an error instead of pausing an offline stats request', async () => {
+  onlineManager.setOnline(false)
+  try {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Offline')))
+    mountRatings()
+    expect(await screen.findByText('Ratings are temporarily unavailable.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  } finally {
+    onlineManager.setOnline(true)
+  }
 })

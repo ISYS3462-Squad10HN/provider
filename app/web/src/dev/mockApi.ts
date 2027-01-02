@@ -1601,6 +1601,34 @@ function searchRoutes(method: string, path: string, params: URLSearchParams): Re
           subcategories: Object.entries(scores).map(([category, averageScore]) => ({
             category,
             averageScore,
+            ratingCount: count,
+            ...(id === profile.id && category === 'SERVICE'
+              ? {
+                  presetOptions: [
+                    {
+                      starGroup: '1_2_STARS',
+                      optionCode: 'SLOW',
+                      label: 'Slow service',
+                      selectionCount: 1,
+                      percentage: 25,
+                    },
+                    {
+                      starGroup: '3_STARS',
+                      optionCode: 'ADEQUATE',
+                      label: 'Adequate service',
+                      selectionCount: 2,
+                      percentage: 40,
+                    },
+                    {
+                      starGroup: '4_5_STARS',
+                      optionCode: 'ATTENTIVE',
+                      label: 'Attentive staff',
+                      selectionCount: 8,
+                      percentage: 80,
+                    },
+                  ],
+                }
+              : {}),
           })),
         }
       }),

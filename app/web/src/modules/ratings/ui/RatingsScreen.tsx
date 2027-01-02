@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { LOCALE } from '@/shared/format'
 import { loadFailed } from '@/shared/http/loadError'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { Button, Card, LoadError, PageHeader } from '@/shared/ui'
+import { Button, Card, EmptyState, LoadError, PageHeader, StarPicture } from '@/shared/ui'
 import { PartnerComments } from '@/modules/catalogue'
 import { searchKeys } from '@/modules/catalogue/hooks/useRoomSearch'
 import {
@@ -38,7 +38,14 @@ function RatingCounts({ average, count }: { average?: number | null; count?: num
 }
 
 function Statistics({ statistics }: { statistics: ProviderRatingStatistics }) {
-  if (statistics.overallRatingCount === 0) return <Card>No ratings yet</Card>
+  if (statistics.overallRatingCount === 0)
+    return (
+      <Card>
+        <EmptyState picture={<StarPicture />} title="No ratings yet">
+          Ratings appear after guests stay and rate you.
+        </EmptyState>
+      </Card>
+    )
 
   return (
     <div className={styles.grid}>
@@ -87,6 +94,7 @@ function RatingsRequest({ providerId }: { providerId: string }) {
       if (!statistics) throw new Error('Ratings unavailable')
       return statistics
     },
+    networkMode: 'always',
     retry: false,
     retryOnMount: false,
     refetchOnMount: 'always',
