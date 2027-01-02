@@ -127,7 +127,7 @@ export function PackageForm({
         confirmed,
       )
       if (result.kind === 'reconfirm') {
-        confirmTransfers(result.transfers, true)
+        confirmTransfers(result.transfers, true, result.packageAdded)
         return
       }
       onDirtyChange(false)
@@ -150,13 +150,16 @@ export function PackageForm({
     }
   }
 
-  const confirmTransfers = (current: RoomTransfer[], changed = false) => {
+  const confirmTransfers = (current: RoomTransfer[], changed = false, packageAdded = false) => {
     const names = current.map((r) => `${r.name} (${r.branchName}, currently in ${r.packageName})`)
+    const assignments = names.length
+      ? `${new Intl.ListFormat('en-GB').format(names)}. These rooms will leave their current packages. Existing bookings keep their price.`
+      : 'The selected rooms no longer need to move from another package. Review the updated selection before saving.'
     askConfirm({
       title: changed ? 'Room assignments changed' : 'Move rooms to this package?',
-      message: names.length
-        ? `${new Intl.ListFormat('en-GB').format(names)}. These rooms will leave their current packages. Existing bookings keep their price.`
-        : 'The selected rooms no longer need to move from another package. Review the updated selection before saving.',
+      message: packageAdded
+        ? `The package is added, but its rooms aren’t in it yet. ${assignments}`
+        : assignments,
       confirmLabel: names.length ? 'Move rooms and save' : 'Save with current assignments',
       cancelLabel: 'Keep editing',
       onConfirm: () => saveChanges(current),

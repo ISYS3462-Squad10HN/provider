@@ -130,6 +130,7 @@ describe('W-07 new package', () => {
 
     const second = await dialog('Room assignments changed')
     expect(second.textContent).toContain('Weekend 12%')
+    expect(second.textContent).not.toContain('The package is added')
     expect(second.textContent).not.toContain('Winter 10%')
     expect(server.calls(ADD)).toHaveLength(0)
     expect(server.calls(saveRooms('pk-10'))).toHaveLength(0)
@@ -156,6 +157,9 @@ describe('W-07 new package', () => {
 
     const confirmation = await dialog('Room assignments changed')
     expect(confirmation.textContent).toContain('Weekend 12%')
+    expect(confirmation.textContent).toContain(
+      'The package is added, but its rooms aren’t in it yet.',
+    )
     expect(server.calls(save)[0].body).toEqual({
       roomIds: ['rm-3'],
       expectedPolicies: { 'rm-3': null },

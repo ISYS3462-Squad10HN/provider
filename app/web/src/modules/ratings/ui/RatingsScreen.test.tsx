@@ -178,7 +178,7 @@ it('preserves the last ratings, timestamp and comments when a refresh fails', as
   ).toBe(timestamp)
 })
 
-it('keeps focus when the user retries a failed request after returning to Ratings', async () => {
+it('tries again on return to Ratings and retains focus when a manual retry fails', async () => {
   let finishRetry: (value: Response) => void = () => undefined
   const unavailable = () => json({ message: 'Unavailable' }, 503)
   let requests = 0
@@ -186,7 +186,7 @@ it('keeps focus when the user retries a failed request after returning to Rating
     'fetch',
     vi.fn(async (url: string) => {
       if (url.includes('/comments')) return json({ items: [] })
-      if (++requests === 1) return unavailable()
+      if (++requests <= 2) return unavailable()
       return new Promise<Response>((resolve) => (finishRetry = resolve))
     }),
   )
@@ -196,7 +196,8 @@ it('keeps focus when the user retries a failed request after returning to Rating
   first.unmount()
 
   mountRatings(client)
-  const retry = screen.getByRole('button', { name: 'Try again' })
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  expect(requests).toBe(2)
   retry.focus()
   fireEvent.click(retry)
   await waitFor(() => expect(retry.getAttribute('aria-busy')).toBe('true'))

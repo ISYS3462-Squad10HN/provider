@@ -96,7 +96,6 @@ function RatingsRequest({ providerId }: { providerId: string }) {
     },
     networkMode: 'always',
     retry: false,
-    retryOnMount: false,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
