@@ -7,6 +7,11 @@ const toDay = (date: Date) => date.toISOString().slice(0, 10)
 /** Today in Japan and Korea, which share one time zone without summer time. */
 export const marketToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })
 
+const MARKET_OFFSET_MS = 9 * 3_600_000
+
+/** Milliseconds until the next day starts in Japan and Korea. */
+export const msToMarketMidnight = (now = Date.now()) => DAY_MS - ((now + MARKET_OFFSET_MS) % DAY_MS)
+
 /** Nights from one day to the next: 0 for the same day, negative when `to` is earlier. */
 export const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS)

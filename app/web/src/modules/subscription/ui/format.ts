@@ -1,5 +1,5 @@
 // Money and periods for the Partner network screens. Pure functions, so they are unit-tested.
-import { addDays, addYears, daysBetween, marketToday } from '@/shared/day'
+import { addDays, addYears, daysBetween } from '@/shared/day'
 import { formatDate, LOCALE, plural } from '@/shared/format'
 
 /**
@@ -29,14 +29,15 @@ export const formatPeriod = (start: string, end: string) =>
  * Days of the current paid year used so far, today included, and its length (365 or 366), for the year bar
  * (round 24 C). Paid years run back from `endsAt` one year at a time; the current one is the year that holds
  * today. After an early renewal `endsAt` is a year further on, so the current year is the one before the last
- * (`aheadPaid`).
+ * (`aheadPaid`). A first year from 29 February ends on the 28th, so going back gives 1 March: then the real first paid
+ * day (`startedAt`) is its start.
  */
-export function yearUsed(endsAt: string, today = marketToday()) {
+export function yearUsed(endsAt: string, startedAt: string | null, today: string) {
   let next = nextPeriodStart(endsAt)
   let aheadPaid = false
   // A few years back at most: a provider can only renew within 30 days of the end.
   for (let step = 0; ; step++) {
-    const start = addYears(next, -1)
+    const start = startedAt && addYears(startedAt, 1) === next ? startedAt : addYears(next, -1)
     if (start <= today || step === 5) {
       const total = daysBetween(start, next)
       const used = Math.min(total, Math.max(0, daysBetween(start, today) + 1))

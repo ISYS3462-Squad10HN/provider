@@ -10,6 +10,7 @@ import type { CountryCode } from '@/shared/config/countries'
 import { BRANCH_COUNTRIES } from '@/shared/config/urls'
 import { HttpError, signedInProviderId, type Page } from '@/shared/http/httpClient'
 import { isTemporary } from '@/shared/http/temporary'
+import { useRefetchOnNewDay } from '@/shared/useMarketToday'
 import {
   discountService,
   hasEnded,
@@ -25,6 +26,7 @@ import {
 // Every key starts with 'branches': packages show rooms and rooms show packages, so a change to either refreshes both.
 export const discountKeys = {
   everything: ['branches'] as const,
+  packages: ['branches', 'packages'] as const,
   policies: (country: CountryCode) => ['branches', 'packages', 'policies', country] as const,
   rooms: (country: CountryCode) => ['branches', 'packages', 'rooms', country] as const,
   list: ['branches', 'packages', 'list'] as const,
@@ -83,6 +85,7 @@ const loadPackages = async (client: QueryClient) =>
 /** Rows for W-07's PagedTable. The service sends every package at once: one page. */
 export function usePackageList() {
   const client = useQueryClient()
+  useRefetchOnNewDay(discountKeys.packages)
   return {
     queryKey: discountKeys.list,
     loadPage: async (): Promise<Page<DiscountPackage>> => ({
@@ -110,6 +113,7 @@ export function useHasPackages() {
 /** One package for the panel. The address doesn't say its country, so it is looked up among all of them. */
 export function usePackage(packageId: string | null) {
   const client = useQueryClient()
+  useRefetchOnNewDay(discountKeys.packages)
   return useQuery({
     queryKey: discountKeys.one(packageId ?? ''),
     queryFn: async () => {
@@ -123,6 +127,7 @@ export function usePackage(packageId: string | null) {
 
 /** The country's packages, ended ones too, without their rooms (room form W-05 and the branch's room list). */
 export function usePackageSummaries(country: CountryCode | undefined) {
+  useRefetchOnNewDay(discountKeys.packages)
   return useQuery({
     ...policiesQuery(country ?? 'JP'),
     enabled: country !== undefined,
@@ -133,6 +138,7 @@ export function usePackageSummaries(country: CountryCode | undefined) {
 /** Every active room with its current package, for the package form's room list. */
 export function useRoomChoices() {
   const client = useQueryClient()
+  useRefetchOnNewDay(discountKeys.packages)
   return useQuery({
     queryKey: discountKeys.roomChoices,
     queryFn: async (): Promise<RoomChoice[]> =>

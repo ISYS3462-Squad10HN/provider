@@ -52,26 +52,39 @@ describe('days left and the renewal window', () => {
 
   it('counts the days of the current year used, for the bar', () => {
     // Year 26 Dec 2025 – 25 Dec 2026 (365 days); on 13 Dec 2026, 353 days used, 12 to go after today.
-    expect(yearUsed('2026-12-25', today)).toEqual({
+    expect(yearUsed('2026-12-25', null, today)).toEqual({
       used: 353,
       total: 365,
       aheadPaid: false,
     })
     // First day of the year.
-    expect(yearUsed('2027-12-12', today)).toEqual({ used: 1, total: 365, aheadPaid: false })
+    expect(yearUsed('2027-12-12', null, today)).toEqual({ used: 1, total: 365, aheadPaid: false })
     // A leap year has 366 days.
-    expect(yearUsed('2028-03-01', '2027-06-01').total).toBe(366)
+    expect(yearUsed('2028-03-01', null, '2027-06-01').total).toBe(366)
     // A year that starts on 1 March and ends on 29 February.
-    expect(yearUsed('2028-02-29', '2027-03-01')).toEqual({ used: 1, total: 366, aheadPaid: false })
+    expect(yearUsed('2028-02-29', null, '2027-03-01')).toEqual({
+      used: 1,
+      total: 366,
+      aheadPaid: false,
+    })
+  })
+
+  it('starts a first year on 29 February, not on 1 March', () => {
+    const leap = (day: string, endsAt = '2029-02-28') => yearUsed(endsAt, '2028-02-29', day)
+    expect(leap('2028-02-29')).toEqual({ used: 1, total: 366, aheadPaid: false })
+    expect(leap('2029-02-28')).toEqual({ used: 366, total: 366, aheadPaid: false })
+    // Renewed early: still the first year, then the second one from 1 March.
+    expect(leap('2029-02-10', '2030-02-28')).toEqual({ used: 348, total: 366, aheadPaid: true })
+    expect(leap('2029-03-01', '2030-02-28')).toEqual({ used: 1, total: 365, aheadPaid: false })
   })
 
   it('measures the year that holds today after an early renewal', () => {
     // Paid until 25 Dec 2027 on 13 Dec 2026: the current year ends 25 Dec 2026, the next is already paid.
-    expect(yearUsed('2027-12-25', today)).toEqual({
+    expect(yearUsed('2027-12-25', null, today)).toEqual({
       used: 353,
       total: 365,
       aheadPaid: true,
     })
-    expect(yearUsed('2026-12-25', today).aheadPaid).toBe(false)
+    expect(yearUsed('2026-12-25', null, today).aheadPaid).toBe(false)
   })
 })

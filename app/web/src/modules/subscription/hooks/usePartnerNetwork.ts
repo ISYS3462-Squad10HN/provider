@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
 import { isFinalAnswer } from '@/shared/http/temporary'
-import { daysBetween, marketToday } from '@/shared/day'
+import { daysBetween } from '@/shared/day'
+import { useMarketToday, useRefetchOnNewDay } from '@/shared/useMarketToday'
 import { subscriptionService, type PartnerNetwork } from '../services/subscriptionService'
 
 // Days before the end of the paid year when the renewal reminder starts to show.
@@ -22,30 +23,42 @@ const partnerNetworkQuery = {
   staleTime: 5 * 60_000,
 }
 
+/**
+ * The subscription as it is on `today`. Access ends when the day after the last paid one starts, so a page left open
+ * says so at midnight, also when the service can't be reached just then.
+ */
+function onDay(data: PartnerNetwork, today: string): PartnerNetwork {
+  if (!data.active || !data.endsAt || data.endsAt >= today) return data
+  const status = data.status === 'ACTIVE' ? 'EXPIRED' : data.status
+  return { ...data, active: false, status, renewFrom: null }
+}
+
+/** The subscription as it is today; asked for again at midnight, as it may have been renewed elsewhere. */
 export function usePartnerNetwork() {
-  return useQuery(partnerNetworkQuery)
+  const today = useRefetchOnNewDay(subscriptionKeys.partnerNetwork)
+  return useQuery({
+    ...partnerNetworkQuery,
+    select: (data: PartnerNetwork) => onDay(data, today),
+  })
 }
 
 /** Days after today until the last paid day, which counts in full (0 on that day); null when not active. */
-export function daysLeft(data: PartnerNetwork, today = marketToday()) {
+export function daysLeft(data: PartnerNetwork, today: string) {
   if (!data.active || !data.endsAt) return null
   return Math.max(0, daysBetween(today, data.endsAt))
 }
 
 /** True from 30 days before the end: renewing is open and the reminder shows. */
-export function inRenewalWindow(data: PartnerNetwork, today = marketToday()) {
+export function inRenewalWindow(data: PartnerNetwork, today: string) {
   const days = daysLeft(data, today)
   return days !== null && days <= REMIND_DAYS
 }
 
 /** Days left when the subscription ends within the reminder window; otherwise null. */
 export function useRenewalDaysLeft() {
-  return (
-    useQuery({
-      ...partnerNetworkQuery,
-      select: (data: PartnerNetwork) => (inRenewalWindow(data) ? daysLeft(data) : null),
-    }).data ?? null
-  )
+  const today = useMarketToday()
+  const { data } = usePartnerNetwork()
+  return data && inRenewalWindow(data, today) ? daysLeft(data, today) : null
 }
 
 /** Rows for W-10's payments table (one a year, so one page); the table loads it, this hook says how. */

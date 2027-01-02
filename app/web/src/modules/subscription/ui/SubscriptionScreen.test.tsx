@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { Failure, press, renderScreen, signIn, stubServer } from '@/test/screen'
+import { useRenewalDaysLeft } from '../hooks/usePartnerNetwork'
 import type { PartnerNetwork } from '../services/subscriptionService'
 import { PartnerNetworkSummary } from './PartnerNetworkSummary'
 import { SubscriptionScreen } from './SubscriptionScreen'
@@ -90,6 +91,12 @@ describe('W-10 the one action that fits the status', () => {
     expect(screen.getByText('365 of 365 days used, 0 days left')).toBeTruthy()
   })
 
+  it('a first year from 29 February starts on that day', async () => {
+    vi.setSystemTime(new Date('2028-02-29T03:00:00Z'))
+    open({ ...active, startedAt: '2028-02-29', endsAt: '2029-02-28', renewFrom: '2029-01-29' })
+    expect(await screen.findByText('1 of 366 days used, 365 days left')).toBeTruthy()
+  })
+
   it('ended: says when, and offers to subscribe again', async () => {
     open({ ...active, active: false, status: 'EXPIRED', endsAt: '2026-11-30' })
     expect(await screen.findByText('30 Nov 2026')).toBeTruthy()
@@ -112,6 +119,86 @@ describe('W-10 the one action that fits the status', () => {
     server.answer(STATUS, active)
     fireEvent.click(retry)
     expect(await screen.findByText('Active')).toBeTruthy()
+  })
+})
+
+describe('left open over midnight in Japan and Korea', () => {
+  const lastDay = { ...active, startedAt: '2026-01-11', endsAt: '2027-01-10' }
+  const ended = { ...lastDay, active: false, status: 'EXPIRED', renewFrom: null }
+  // The timer is real and the clock stands still: it goes off after 0.2 s, and the test moves the clock before that.
+  const justBefore = (midnight: string) => vi.setSystemTime(Date.parse(midnight) - 200)
+  const pass = (midnight: string) => vi.setSystemTime(Date.parse(midnight))
+  const INTO_LAST_DAY = '2027-01-09T15:00:00Z'
+  const AFTER_LAST_DAY = '2027-01-10T15:00:00Z'
+
+  const Reminder = () => <p>Reminder: {useRenewalDaysLeft() ?? 'none'}</p>
+  const everything = (
+    <>
+      <SubscriptionScreen />
+      <PartnerNetworkSummary />
+      <Reminder />
+    </>
+  )
+
+  it('counts the new day everywhere, with one new request', async () => {
+    justBefore(INTO_LAST_DAY)
+    const server = open(lastDay, everything)
+    expect(await screen.findAllByText('Active, ends in 1 day')).toHaveLength(2)
+    expect(screen.getByText('364 of 365 days used, 1 day left')).toBeTruthy()
+    expect(screen.getByText('Reminder: 1')).toBeTruthy()
+
+    pass(INTO_LAST_DAY)
+    expect(await screen.findAllByText('Active, ends today')).toHaveLength(2)
+    expect(screen.getByText('365 of 365 days used, 0 days left')).toBeTruthy()
+    expect(screen.getByText('Reminder: 0')).toBeTruthy()
+    await waitFor(() => expect(server.calls(STATUS)).toHaveLength(2))
+    await act(async () => {})
+    expect(server.calls(STATUS)).toHaveLength(2)
+  })
+
+  it('shows that it ended after the last paid day', async () => {
+    justBefore(AFTER_LAST_DAY)
+    const server = open(lastDay, everything)
+    await screen.findAllByText('Active, ends today')
+    server.answer(STATUS, ended)
+
+    pass(AFTER_LAST_DAY)
+    expect(await screen.findByRole('button', { name: 'Subscribe again' })).toBeTruthy()
+    expect(screen.queryByText(/Active, ends/)).toBeNull()
+    expect(screen.getByText('Reminder: none')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'See Partner network' })).toBeTruthy()
+    await waitFor(() => expect(server.calls(STATUS)).toHaveLength(2))
+  })
+
+  it('shows the new year when it was renewed in another tab', async () => {
+    justBefore(AFTER_LAST_DAY)
+    const server = open(lastDay)
+    await screen.findByText('Active, ends today')
+    server.answer(STATUS, { ...lastDay, endsAt: '2028-01-10', renewFrom: '2027-12-11' })
+
+    pass(AFTER_LAST_DAY)
+    expect(await screen.findByText('1 of 365 days used, 364 days left')).toBeTruthy()
+  })
+
+  it('also says it ended when the service can’t be reached then', async () => {
+    justBefore(AFTER_LAST_DAY)
+    const server = open(lastDay)
+    await screen.findByText('Active, ends today')
+    server.answer(STATUS, new Failure(503))
+
+    pass(AFTER_LAST_DAY)
+    expect(await screen.findByText(/this may be out of date/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Subscribe again' })).toBeTruthy()
+  })
+
+  it('catches up when the computer slept through midnight', async () => {
+    vi.setSystemTime(new Date('2027-01-09T03:00:00Z'))
+    const server = open(lastDay)
+    await screen.findByText('Active, ends in 1 day')
+    vi.setSystemTime(new Date('2027-01-10T01:00:00Z'))
+    fireEvent(document, new Event('visibilitychange'))
+    expect(await screen.findByText('Active, ends today')).toBeTruthy()
+    await waitFor(() => expect(server.calls(STATUS)).toHaveLength(2))
   })
 })
 

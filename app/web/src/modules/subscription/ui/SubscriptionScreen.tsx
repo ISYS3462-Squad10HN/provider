@@ -12,6 +12,7 @@ import {
   PageHeader,
   PageLink,
 } from '@/shared/ui'
+import { useMarketToday } from '@/shared/useMarketToday'
 import {
   daysLeft,
   inRenewalWindow,
@@ -150,6 +151,7 @@ interface PlanCardProps {
 
 /** The status, the paid year and the one action that fits it (subscribe, renew, subscribe again). */
 function PlanCard({ data, outdated, checking, onCheckAgain }: PlanCardProps) {
+  const today = useMarketToday()
   const checkout = useStartCheckout()
   const [failed, setFailed] = useState<{ message: string; data: PartnerNetwork } | null>(null)
   // Only for the subscription it was about: once that has changed, the card itself says what is going on.
@@ -185,8 +187,8 @@ function PlanCard({ data, outdated, checking, onCheckAgain }: PlanCardProps) {
   ) : null
 
   const fee = formatFee(data.annualFee, data.currency)
-  const days = daysLeft(data)
-  const renewOpen = inRenewalWindow(data)
+  const days = daysLeft(data, today)
+  const renewOpen = inRenewalWindow(data, today)
   const payNote = 'You’ll pay by card on Stripe’s secure page and come back here.'
 
   if (data.status === 'PROCESSING') {
@@ -207,7 +209,7 @@ function PlanCard({ data, outdated, checking, onCheckAgain }: PlanCardProps) {
 
   if (data.active && data.endsAt && days !== null) {
     const nextStart = nextPeriodStart(data.endsAt)
-    const year = yearUsed(data.endsAt)
+    const year = yearUsed(data.endsAt, data.startedAt, today)
     return (
       <div ref={card} tabIndex={-1} className={styles.card}>
         <PlanStatus kind={renewOpen ? 'waiting' : 'done'}>
