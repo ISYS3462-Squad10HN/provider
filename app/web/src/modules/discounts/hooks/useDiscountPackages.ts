@@ -267,7 +267,8 @@ const sameTransfers = (current: RoomTransfer[], confirmed: RoomTransfer[]) =>
   )
 
 type SaveResult =
-  { kind: 'saved'; package: DiscountPackage } | { kind: 'reconfirm'; transfers: RoomTransfer[] }
+  | { kind: 'saved'; package: DiscountPackage }
+  | { kind: 'reconfirm'; transfers: RoomTransfer[]; packageAdded: boolean }
 
 /** Gives the package to the chosen rooms and takes it from the others, in one guarded request. */
 async function saveRooms(
@@ -313,7 +314,7 @@ export function useSavePackage(packageId?: string) {
       const target = packageId ?? added
       const assignments = await inspectAssignments(input, target, providerId)
       if (!sameTransfers(assignments.transfers, confirmed)) {
-        return { kind: 'reconfirm', transfers: assignments.transfers }
+        return { kind: 'reconfirm', transfers: assignments.transfers, packageAdded: Boolean(added) }
       }
       const policy = await savePolicy(input, target, assignments.policies, providerId)
       if (!packageId) setAdded(policy.policyId)
@@ -328,7 +329,7 @@ export function useSavePackage(packageId?: string) {
         ) {
           try {
             const latest = await inspectAssignments(input, policy.policyId, providerId)
-            return { kind: 'reconfirm', transfers: latest.transfers }
+            return { kind: 'reconfirm', transfers: latest.transfers, packageAdded: !packageId }
           } catch (refreshError) {
             throw new RoomsNotSaved(refreshError)
           }
