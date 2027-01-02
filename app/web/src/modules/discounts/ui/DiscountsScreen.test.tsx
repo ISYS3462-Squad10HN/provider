@@ -419,6 +419,28 @@ describe('W-07 package panel', () => {
     })
   })
 
+  it('ends a package at midnight in Japan while the page is open', async () => {
+    const midnight = Date.parse('2026-12-10T15:00:00Z')
+    vi.useFakeTimers({ toFake: ['Date'], now: midnight - 200 })
+    try {
+      open('/discounts/pk-1', [{ ...winterPolicy, endsOn: '2026-12-10' }])
+      expect(await screen.findByRole('button', { name: 'Edit package' })).toBeTruthy()
+      const row = screen.getByRole('link', { name: 'Winter 10%', hidden: true }).closest('tr')!
+      expect(row.textContent).not.toContain('Ended')
+
+      vi.setSystemTime(midnight)
+      expect(await screen.findByText(/Its rooms went back to their normal price/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Edit package' })).toBeNull()
+      await waitFor(() =>
+        expect(
+          screen.getByRole('link', { name: 'Winter 10%', hidden: true }).closest('tr')!.textContent,
+        ).toContain('Ended'),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows a package past its last day as ended', async () => {
     open('/discounts/pk-1', [{ ...winterPolicy, endsOn: '2026-12-10' }])
     expect(await screen.findByText(/Its rooms went back to their normal price/)).toBeTruthy()

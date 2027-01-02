@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addDays, marketToday } from '@/shared/day'
 import { useSessionStore } from '@/shared/stores/sessionStore'
 import { Failure, press, renderScreen, signIn, stubServer } from '@/test/screen'
 import { AppShell } from './AppShell'
 
 const COUNTS = 'GET /bookings/counts'
 const NETWORK = 'GET /subscriptions/partner-network'
-const inDays = (n: number) => new Date(Date.now() + n * 86_400_000 - 60_000).toISOString()
+const inDays = (n: number) => addDays(marketToday(), n)
 
 function open(path = '/bookings', answers: Record<string, unknown> = {}) {
   const server = stubServer({
@@ -63,6 +64,11 @@ describe('AppShell', () => {
     const { server } = open('/subscription', ending)
     await answered(server, NETWORK)
     expect(screen.queryByText(/Partner network ends/)).toBeNull()
+  })
+
+  it('says "ends today" on the last paid day', async () => {
+    open('/branches', { [NETWORK]: { active: true, status: 'ACTIVE', endsAt: inDays(0) } })
+    expect(await screen.findByText('Partner network ends today')).toBeTruthy()
   })
 
   it('doesn’t remind 31 days before', async () => {

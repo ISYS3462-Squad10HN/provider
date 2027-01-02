@@ -1,18 +1,22 @@
 import { formatDate } from '@/shared/format'
 import { loadFailed } from '@/shared/http/loadError'
 import { LoadError, LoadingText, PageLink, StatusMark, type StatusKind } from '@/shared/ui'
+import { useMarketToday } from '@/shared/useMarketToday'
 import { daysLeft, inRenewalWindow, usePartnerNetwork } from '../hooks/usePartnerNetwork'
 import type { PartnerNetwork } from '../services/subscriptionService'
-import { formatPeriod } from './format'
+import { endsIn, formatPeriod } from './format'
 import styles from './PartnerNetworkSummary.module.css'
 
 /** The status words of W-10's plan card, for one line elsewhere (the same word everywhere, DESIGN.md §10). */
-function statusOf(data: PartnerNetwork): { kind: StatusKind; words: string; when?: string } {
+function statusOf(
+  data: PartnerNetwork,
+  today: string,
+): { kind: StatusKind; words: string; when?: string } {
   if (data.status === 'PROCESSING') return { kind: 'clock', words: 'Confirming your payment' }
   if (data.active && data.endsAt) {
-    const days = daysLeft(data) ?? 0
-    return inRenewalWindow(data)
-      ? { kind: 'waiting', words: `Active, ends in ${days} ${days === 1 ? 'day' : 'days'}` }
+    const days = daysLeft(data, today) ?? 0
+    return inRenewalWindow(data, today)
+      ? { kind: 'waiting', words: `Active, ${endsIn(days)}` }
       : { kind: 'done', words: 'Active' }
   }
   if (data.status === 'EXPIRED' && data.endsAt)
@@ -24,6 +28,7 @@ function statusOf(data: PartnerNetwork): { kind: StatusKind; words: string; when
  * Partner network status and active period, with a link to W-10. PP-PMS-S01 asks for both "on the profile page".
  */
 export function PartnerNetworkSummary() {
+  const today = useMarketToday()
   const partner = usePartnerNetwork()
 
   if (loadFailed(partner))
@@ -32,7 +37,7 @@ export function PartnerNetworkSummary() {
   if (!partner.data) return <LoadingText>Loading Partner network…</LoadingText>
 
   const data = partner.data
-  const status = statusOf(data)
+  const status = statusOf(data, today)
   return (
     <div className={styles.summary}>
       <p className={styles.status}>
