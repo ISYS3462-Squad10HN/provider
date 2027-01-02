@@ -37,7 +37,7 @@ export function useConfirmDialog() {
     setError(null)
     try {
       await options.onConfirm()
-      setOptions(null)
+      setOptions((current) => (current === options ? null : current))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
     } finally {

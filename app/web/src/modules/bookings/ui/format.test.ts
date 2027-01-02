@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { formatGuests, formatWhen, nightsBetween, shortBookingId } from './format'
 
 describe('booking formats', () => {
-  it('shows the last 8 characters of a booking ID in lists', () => {
-    expect(shortBookingId('bkg-88990011-2233-4455-6677-8899aabbccdd')).toBe('…aabbccdd')
+  it('shows the leading segment after the prefix of a booking ID in lists', () => {
+    expect(shortBookingId('bkg-88990011-2233-4455-6677-8899aabbccdd')).toBe('bkg-88990011…')
   })
 
   it('counts nights between check-in and check-out', () => {

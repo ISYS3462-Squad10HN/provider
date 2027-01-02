@@ -1,4 +1,10 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import {
+  useId,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type Ref,
+  type TextareaHTMLAttributes,
+} from 'react'
 import styles from './TextField.module.css'
 
 interface FieldBits {
@@ -14,6 +20,7 @@ interface FieldBits {
 }
 
 interface TextFieldProps extends FieldBits, InputHTMLAttributes<HTMLInputElement> {
+  ref?: Ref<HTMLInputElement>
   /** Shown inside the box before the value, e.g. "¥". */
   prefix?: string
   /** Shown inside the box after the value, e.g. "%". */

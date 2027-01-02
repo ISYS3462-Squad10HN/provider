@@ -121,3 +121,22 @@
     translate: 0 100%;
   }
 }
+
+@media (min-width: 1101px) {
+  .scrollWithPage {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    min-width: 0;
+  }
+}
+
+@media (min-width: 1101px) {
+  .stickyActions {
+    position: sticky;
+    bottom: calc(-1 * var(--space-6));
+    margin-inline: calc(-1 * var(--space-6));
+    padding: var(--space-3) var(--space-6) var(--space-4);
+    background: var(--surface);
+  }
+}

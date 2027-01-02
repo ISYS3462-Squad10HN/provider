@@ -52,7 +52,12 @@ export function PackagePanel({
   if (!packageId) {
     return (
       <SidePanel title="New package" onClose={onClose}>
-        <PackageForm onCancel={onClose} onSaved={onSaved} onDirtyChange={onDirtyChange} />
+        <PackageForm
+          onCancel={onClose}
+          onSaved={onSaved}
+          onDirtyChange={onDirtyChange}
+          askConfirm={askConfirm}
+        />
       </SidePanel>
     )
   }
@@ -75,6 +80,7 @@ export function PackagePanel({
           onCancel={onStopEditing}
           onSaved={onSaved}
           onDirtyChange={onDirtyChange}
+          askConfirm={askConfirm}
         />
       ) : null}
       {pkg && !editing ? (
@@ -120,7 +126,7 @@ function PackageDetails({
         <DiscountTile percentage={pkg.percentage} status={pkg.status} large />
         <p>
           {pkg.percentage}% off the nightly price for Premium customers
-          {ended ? '' : ' on the rooms below'}
+          {ended || !roomCount ? '' : ' on the rooms below'}
           {scheduled ? `, from ${formatDate(pkg.startedAt)}` : ''}.
         </p>
       </div>
@@ -185,7 +191,7 @@ function PackageDetails({
             <p className={styles.muted}>
               {scheduled
                 ? 'No rooms are in it yet. Edit the package to choose rooms.'
-                : 'No rooms use it yet, so no one gets this discount. Edit the package to choose rooms.'}
+                : 'No rooms assigned. Edit the package to choose rooms and start offering this discount.'}
             </p>
           )}
         </section>

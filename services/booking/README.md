@@ -73,3 +73,19 @@ Run `mvn test` for discount boundaries and lifecycle tests. Property's optional 
 From `services/booking`, run `./test-discount-docker.sh` with Java 25, Maven and Docker Compose. The isolated stack exposes PostgreSQL on 55439 and Redis on 56379. Booking and Property PostgreSQL tests run against the container. Redis checks a temporary Premium snapshot and TTL via `redis-cli`. Booking does not currently use Redis as a runtime dependency or eligibility authority.
 
 Stop the test stack with `docker compose -p booking-discount-test -f compose.test.yaml down`. PostgreSQL test data is stored in tmpfs.
+
+### Provider Booking workflow queries
+
+`GET /api/bookings` accepts the optional `country` (`JP` or `KR`) and inclusive `from` and
+`to` check-in dates (ISO dates). The `sort` values are `requested-desc` (default),
+`requested-asc`, `check-in-asc` and `check-in-desc`. Continue paging with the supplied
+`nextCursor` and the same filters and sort. `GET /api/bookings/counts` accepts `country`
+alongside `branchId`.
+
+The authenticated provider owns the returned bookings. Earlier records use their original
+reservation quote for `countryCode` when the snapshot has no country. Refund details
+include `refundAmount` in booking currency, `refundUpdatedAt` for the latest accepted
+refund settlement, and a failure reason when supplied. An older failed refund can read
+its amount from the currently authorized payment action. Older rows did not store the
+Kafka event time. An exact replay of that settlement can restore it from `occurredAt`.
+The timestamp is omitted when the original time is unavailable.

@@ -50,6 +50,7 @@ export function RoomSearchForm({
     () => !initial.cityId || Object.keys(validateSearch(initial, today)).length > 0,
   )
   const detailsId = useId()
+  const filterPanelId = useId()
   const filtersId = useId()
 
   const set = <K extends keyof SearchDraft>(key: K, value: SearchDraft[K]) => {
@@ -95,7 +96,7 @@ export function RoomSearchForm({
         type="button"
         className={styles.summary}
         aria-expanded={detailsOpen}
-        aria-controls={detailsId}
+        aria-controls={`${detailsId} ${filterPanelId}`}
         onClick={() => setDetailsOpen((open) => !open)}
       >
         <span className={styles.summaryText}>{searchSummary(draft, cityName)}</span>
@@ -179,7 +180,15 @@ export function RoomSearchForm({
             onChange={(e) => set('rooms', e.target.value)}
           />
         </div>
+      </div>
 
+      <div className={styles.actions}>
+        <Button type="submit" variant="accent">
+          <SearchIcon />
+          Search rooms
+        </Button>
+      </div>
+      <div id={filterPanelId} className={styles.details} data-open={detailsOpen}>
         <div className={styles.filterBar}>
           <Button
             variant="quiet"
@@ -225,14 +234,6 @@ export function RoomSearchForm({
             onChange={(value) => set('amenities', value)}
           />
         </div>
-      </div>
-
-      <div className={styles.actions}>
-        {/* The screen's one main action: indigo (round 28 2B). */}
-        <Button type="submit" variant="accent">
-          <SearchIcon />
-          Search
-        </Button>
       </div>
     </form>
   )

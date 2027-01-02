@@ -60,6 +60,7 @@ export function SignInForm() {
   const [identifier, setIdentifier] = useState('')
   const [dialCountry, setDialCountry] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [errors, setErrors] = useState<Errors>({})
   const [attempts, setAttempts] = useState(0)
   const formRef = useRef<HTMLFormElement>(null)
@@ -138,12 +139,22 @@ export function SignInForm() {
         <TextField
           label="Password"
           name="password"
-          type="password"
+          type={showPassword ? 'text' : 'password'}
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           error={errors.password}
           required
+          below={
+            <label className={styles.showPassword}>
+              <input
+                type="checkbox"
+                checked={showPassword}
+                onChange={(e) => setShowPassword(e.target.checked)}
+              />
+              Show password
+            </label>
+          }
         />
 
         {/* S-02: what was typed stays, so trying again is one press. */}

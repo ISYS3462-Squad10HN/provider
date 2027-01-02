@@ -32,7 +32,10 @@ export function MultiSelect<V extends string>({
   return (
     <fieldset className={styles.group} aria-describedby={hint ? `${id}-hint` : undefined}>
       <legend className={hideLegend ? 'sr-only' : styles.legend}>
-        {label} <span className={styles.count}>({ms.selectedCount} selected)</span>
+        {label}
+        {ms.selectedCount > 0 ? (
+          <span className={styles.count}> ({ms.selectedCount} selected)</span>
+        ) : null}
       </legend>
       {searchable ? (
         <input

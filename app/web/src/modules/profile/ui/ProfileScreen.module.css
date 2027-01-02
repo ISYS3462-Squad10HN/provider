@@ -1,4 +1,4 @@
-/* The same centred column, sections and save bar as the room form (DESIGN.md §8.14). */
+/* The profile sections and their actions share the same content column. */
 .column {
   max-width: var(--form-max);
   margin: 0 auto;
@@ -6,7 +6,6 @@
 
 .form {
   display: grid;
-  padding-bottom: 6rem; /* room for the save bar */
 }
 
 .section {
@@ -29,9 +28,9 @@
   letter-spacing: -0.01em;
 }
 
-/* A field that gets the focus is scrolled out from behind the top bar and the save bar. */
+/* Keep focused fields below the header. */
 .section :is(input, select, textarea, button) {
-  scroll-margin-block: calc(var(--topbar-height) + var(--space-6)) 6rem;
+  scroll-margin-block: calc(var(--topbar-height) + var(--space-6)) var(--space-4);
 }
 
 .card {
@@ -61,6 +60,7 @@
 }
 
 .star {
+  margin-inline-start: 0.15em;
   color: var(--error-text);
 }
 
@@ -95,39 +95,17 @@
 }
 
 .saveBar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 20;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
 }
 
 .saveInner {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  width: 100%;
-  max-width: calc(var(--form-max) + 2 * var(--page-pad-x));
-  margin: 0 auto;
-  padding: var(--space-4) var(--page-pad-x);
-}
-
-.saveError {
-  width: 100%;
-  max-width: calc(var(--form-max) + 2 * var(--page-pad-x));
-  margin: 0 auto;
-  padding: var(--space-4) var(--page-pad-x) 0;
-}
-
-/* The bar is taller with an error in it: keep the end of the form reachable. */
-.form:has(.saveError) {
-  padding-bottom: 14rem;
-}
-
-.saveInner > :last-child {
-  margin-left: auto;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: flex-end;
 }
 
 .saveState {
@@ -139,14 +117,5 @@
   .grid,
   .phone {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .saveState {
-    display: none;
-  }
-
-  .saveInner > :last-child {
-    flex: 1;
-    max-width: 12rem;
   }
 }

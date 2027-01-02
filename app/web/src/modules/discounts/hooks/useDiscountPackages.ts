@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query'
 import type { CountryCode } from '@/shared/config/countries'
 import { BRANCH_COUNTRIES } from '@/shared/config/urls'
-import { HttpError, signedInProviderId, type Page } from '@/shared/http/httpClient'
+import { fieldErrors, HttpError, signedInProviderId, type Page } from '@/shared/http/httpClient'
 import { isTemporary } from '@/shared/http/temporary'
 import {
   discountService,
@@ -20,6 +20,7 @@ import {
   type PackageInput,
   type Policy,
   type RoomChoice,
+  type RoomTransfer,
 } from '../services/discountService'
 
 // Every key starts with 'branches': packages show rooms and rooms show packages, so a change to either refreshes both.
@@ -130,6 +131,13 @@ export function usePackageSummaries(country: CountryCode | undefined) {
   })
 }
 
+function assignedPackage(id: string | undefined, policies: Policy[]) {
+  if (!id) return null
+  const policy = policies.find((p) => p.policyId === id)
+  if (policy && hasEnded(policy)) return null
+  return { id, name: policy?.packageName ?? 'another package' }
+}
+
 /** Every active room with its current package, for the package form's room list. */
 export function useRoomChoices() {
   const client = useQueryClient()
@@ -139,7 +147,7 @@ export function useRoomChoices() {
       (await loadCountries(client)).flatMap(({ country, policies, rooms }) =>
         rooms.map(({ room, branchName }) => {
           // An ended package gives no discount, so the room counts as having none.
-          const current = policies.find((p) => p.policyId === room.policyId && !hasEnded(p))
+          const current = assignedPackage(room.policyId, policies)
           return {
             id: room.roomId,
             countryCode: country,
@@ -147,8 +155,8 @@ export function useRoomChoices() {
             branchName,
             nightlyPrice: room.nightlyPrice,
             currency: room.currency,
-            packageId: current?.policyId ?? null,
-            packageName: current?.packageName ?? null,
+            packageId: current?.id ?? null,
+            packageName: current?.name ?? null,
           }
         }),
       ),
@@ -179,14 +187,27 @@ class RoomsNotSaved extends Error {
   }
 }
 
+export class UnavailableRooms extends Error {
+  readonly roomIds: string[]
+
+  constructor(roomIds: string[]) {
+    super('Remove the unavailable rooms and try again.')
+    this.roomIds = roomIds
+  }
+}
+
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /** The name and the discount. What our form doesn't show (description, dates) is sent back as it was. */
-async function savePolicy(input: PackageInput, id: string | undefined, asProvider: string | null) {
+async function savePolicy(
+  input: PackageInput,
+  id: string | undefined,
+  policies: Policy[],
+  asProvider: string | null,
+) {
   const { countryCode: country, name, percentage } = input
   // The service refuses a name already in use and a change to an ended package; asking first says so before anything
   // is sent. What the form doesn't show also comes from here.
-  const policies = await discountService.policies(country, { asProvider })
   const current = policies.find((p) => p.policyId === id)
   if (id && !current) throw new HttpError(404, { message: 'Discount package not found' })
   if (current && hasEnded(current)) throw new HttpError(409, { message: 'Package has ended' })
@@ -206,21 +227,67 @@ async function savePolicy(input: PackageInput, id: string | undefined, asProvide
   return discountService.updatePolicy(country, current.policyId, body, { asProvider })
 }
 
-/** Gives the package to the chosen rooms and takes it from the others, in one request. */
+async function inspectAssignments(
+  { countryCode: country, roomIds }: PackageInput,
+  target: string | undefined,
+  asProvider: string | null,
+) {
+  const as = { asProvider }
+  const [policies, rooms] = await Promise.all([
+    discountService.policies(country, as),
+    discountService.rooms(country, as),
+  ])
+  const selected = new Set(roomIds)
+  const chosen = rooms.filter(({ room }) => selected.has(room.roomId))
+  const available = new Set(chosen.map(({ room }) => room.roomId))
+  const unavailable = roomIds.filter((id) => !available.has(id))
+  if (unavailable.length) throw new UnavailableRooms(unavailable)
+
+  const transfers = chosen.flatMap(({ room, branchName }): RoomTransfer[] => {
+    const current = assignedPackage(room.policyId, policies)
+    return current && current.id !== target
+      ? [
+          {
+            id: room.roomId,
+            name: room.name,
+            branchName,
+            packageId: current.id,
+            packageName: current.name,
+          },
+        ]
+      : []
+  })
+  return { rooms, chosen, policies, transfers }
+}
+
+const sameTransfers = (current: RoomTransfer[], confirmed: RoomTransfer[]) =>
+  current.length === confirmed.length &&
+  current.every((room) =>
+    confirmed.some((previous) => previous.id === room.id && previous.packageId === room.packageId),
+  )
+
+type SaveResult =
+  { kind: 'saved'; package: DiscountPackage } | { kind: 'reconfirm'; transfers: RoomTransfer[] }
+
+/** Gives the package to the chosen rooms and takes it from the others, in one guarded request. */
 async function saveRooms(
   { countryCode: country, roomIds }: PackageInput,
   { policyId }: Policy,
+  { rooms, chosen }: Awaited<ReturnType<typeof inspectAssignments>>,
   asProvider: string | null,
 ): Promise<BranchRoom[]> {
-  const rooms = await discountService.rooms(country, { asProvider })
-  const isChosen = ({ room }: BranchRoom) => roomIds.includes(room.roomId)
-  if (rooms.every((r) => isChosen(r) === (r.room.policyId === policyId))) return rooms
-  // Only rooms that are still there: one may have been archived since the form opened.
-  const chosen = rooms.filter(isChosen)
+  const selected = new Set(roomIds)
+  if (rooms.every(({ room }) => selected.has(room.roomId) === (room.policyId === policyId))) {
+    return rooms
+  }
+  const expectedPolicies = Object.fromEntries(
+    chosen.map(({ room }) => [room.roomId, room.policyId ?? null]),
+  )
   await discountService.savePackageRooms(
     country,
     policyId,
     chosen.map(({ room }) => room.roomId),
+    expectedPolicies,
     { asProvider },
   )
   return chosen.map((r) => ({ ...r, room: { ...r.room, policyId } }))
@@ -237,39 +304,61 @@ export function useSavePackage(packageId?: string) {
     mutationFn: async ({
       input,
       providerId,
+      confirmed,
     }: {
       input: PackageInput
       providerId: string | null
-    }) => {
-      const policy = await savePolicy(input, packageId ?? added, providerId)
+      confirmed: RoomTransfer[]
+    }): Promise<SaveResult> => {
+      const target = packageId ?? added
+      const assignments = await inspectAssignments(input, target, providerId)
+      if (!sameTransfers(assignments.transfers, confirmed)) {
+        return { kind: 'reconfirm', transfers: assignments.transfers }
+      }
+      const policy = await savePolicy(input, target, assignments.policies, providerId)
       if (!packageId) setAdded(policy.policyId)
       try {
-        return toPackage(input.countryCode, policy, await saveRooms(input, policy, providerId))
+        const rooms = await saveRooms(input, policy, assignments, providerId)
+        return { kind: 'saved', package: toPackage(input.countryCode, policy, rooms) }
       } catch (error) {
+        if (
+          error instanceof HttpError &&
+          error.status === 409 &&
+          fieldErrors(error).expectedPolicies
+        ) {
+          try {
+            const latest = await inspectAssignments(input, policy.policyId, providerId)
+            return { kind: 'reconfirm', transfers: latest.transfers }
+          } catch (refreshError) {
+            throw new RoomsNotSaved(refreshError)
+          }
+        }
         throw new RoomsNotSaved(error)
       }
     },
-    onSuccess: (saved, { providerId }) => {
-      if (signedInProviderId() === providerId)
-        queryClient.setQueryData(discountKeys.one(saved.id), saved)
+    onSuccess: (result, { providerId }) => {
+      if (result.kind === 'saved' && signedInProviderId() === providerId)
+        queryClient.setQueryData(discountKeys.one(result.package.id), result.package)
     },
     // Also after a failure: part of it may be saved.
     onSettled: () => refresh(queryClient),
   })
   return {
-    save: async (input: PackageInput) => {
+    save: async (input: PackageInput, confirmed: RoomTransfer[]) => {
       try {
-        return await mutation.mutateAsync({ input, providerId: signedInProviderId() })
+        return await mutation.mutateAsync({ input, confirmed, providerId: signedInProviderId() })
       } catch (e) {
         if (e instanceof RoomsNotSaved) {
           // Say what is already saved, so Save again doesn't look risky.
           const saved = packageId
             ? 'The name and discount are saved, but the rooms aren’t.'
             : 'The package is added, but its rooms aren’t in it yet.'
-          throw new Error(`${saved} ${refusalMessage(e.cause)}`)
+          const message =
+            e.cause instanceof UnavailableRooms ? e.cause.message : refusalMessage(e.cause)
+          throw new Error(`${saved} ${message}`, { cause: e.cause })
         }
-        // The HttpError rides along so the form can place field errors; the message is plain words.
-        throw new Error(refusalMessage(e), { cause: e })
+        // The cause carries information the form can place next to the relevant field or room.
+        throw new Error(e instanceof UnavailableRooms ? e.message : refusalMessage(e), { cause: e })
       }
     },
     saving: mutation.isPending,

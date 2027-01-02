@@ -153,6 +153,8 @@ export function DiscountsScreen() {
       cell: (p) =>
         p.status === 'ENDED' ? (
           <span className={styles.none}>None</span>
+        ) : p.status === 'ACTIVE' && p.rooms.length === 0 ? (
+          'No rooms assigned'
         ) : (
           plural(p.rooms.length, 'room')
         ),

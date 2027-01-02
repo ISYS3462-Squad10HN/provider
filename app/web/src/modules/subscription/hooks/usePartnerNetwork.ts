@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HttpError } from '@/shared/http/httpClient'
 import { isFinalAnswer } from '@/shared/http/temporary'
 import { subscriptionService, type PartnerNetwork } from '../services/subscriptionService'
+import { calendarDaysBetween } from '../ui/format'
 
 // Days before the end of the paid year when the renewal reminder starts to show.
 const REMIND_DAYS = 30
-const DAY_MS = 86_400_000
 
 // Every key starts with 'subscription', so one invalidation refreshes status, payments and the reminder.
 export const subscriptionKeys = {
@@ -29,7 +29,7 @@ export function usePartnerNetwork() {
 /** Whole days until the paid year ends (0 on the last day); null when not active. */
 export function daysLeft(data: PartnerNetwork, now = Date.now()) {
   if (!data.active || !data.endsAt) return null
-  return Math.max(0, Math.ceil((Date.parse(data.endsAt) - now) / DAY_MS))
+  return Math.max(0, calendarDaysBetween(now, Date.parse(data.endsAt)))
 }
 
 /** True from 30 days before the end: renewing is open and the reminder shows. */
@@ -59,38 +59,50 @@ export function usePaymentList() {
 const isRefused = (error: unknown): error is HttpError =>
   error instanceof HttpError && error.status === 409
 
-/**
- * Starts checkout and sends the browser to the payment page. Throws a plain message for the screen.
- * A refusal (409) means this page is out of date, for example after paying in another tab. So the subscription is
- * loaded again first; the page leaves the app on success, so then there is nothing to update.
- */
+/** Start one checkout at a time, and unlock it when returning via browser history. */
 export function useStartCheckout() {
-  const queryClient = useQueryClient()
-  const mutation = useMutation({
+  const client = useQueryClient()
+  const locked = useRef(false)
+  const [leaving, setLeaving] = useState(false)
+  const { mutateAsync } = useMutation({
     mutationFn: subscriptionService.startCheckout,
     onError: (error) =>
-      isRefused(error)
-        ? queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-        : undefined,
+      isRefused(error) ? client.invalidateQueries({ queryKey: subscriptionKeys.all }) : undefined,
   })
+  useEffect(() => {
+    const onReturn = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      locked.current = false
+      setLeaving(false)
+      void client.invalidateQueries({ queryKey: subscriptionKeys.partnerNetwork })
+    }
+    window.addEventListener('pageshow', onReturn)
+    return () => window.removeEventListener('pageshow', onReturn)
+  }, [client])
+
   return {
     start: async () => {
+      if (locked.current) return
+      locked.current = true
+      setLeaving(true)
       try {
-        const { checkoutUrl } = await mutation.mutateAsync()
+        const { checkoutUrl } = await mutateAsync()
         window.location.assign(checkoutUrl)
       } catch (e) {
+        locked.current = false
+        setLeaving(false)
         // Too early to renew, already paid, or still being confirmed: the service says which.
-        if (isRefused(e))
+        if (isRefused(e)) {
           throw new Error(
             e.message === 'Request failed with status 409'
               ? 'You can’t pay right now. Reload the page to see your subscription.'
               : e.message,
           )
+        }
         throw new Error('Couldn’t open the payment page. Nothing was charged; try again.')
       }
     },
-    // Stays true while the browser leaves for the payment page.
-    starting: mutation.isPending || mutation.isSuccess,
+    starting: leaving,
   }
 }
 

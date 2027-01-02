@@ -5,7 +5,7 @@ import { usePendingCount } from '@/modules/bookings'
 import { useProfileLogo } from '@/modules/profile'
 import { useRenewalDaysLeft } from '@/modules/subscription'
 import { useSessionStore } from '@/shared/stores/sessionStore'
-import { BrandLockup, CalendarPicture, NoticeCard } from '@/shared/ui'
+import { BrandLockup, IconButton } from '@/shared/ui'
 import { AccountMenu } from './AccountMenu'
 import styles from './AppShell.module.css'
 import { NavIcon } from './NavIcon'
@@ -18,6 +18,7 @@ export function AppShell() {
   const signOut = useSignOut()
   const pending = usePendingCount()
   const renewalDays = useRenewalDaysLeft()
+  const [dismissedDay, setDismissedDay] = useState<number | null>(null)
   const logoUrl = useProfileLogo()
   const { pathname } = useLocation()
   const [lastPath, setLastPath] = useState(pathname)
@@ -99,22 +100,24 @@ export function AppShell() {
         ) : null}
       </header>
 
-      {/* Not on the Partner network pages themselves: they already show it, with the Renew button. */}
-      {renewalDays !== null && !pathname.startsWith('/subscription') ? (
-        <div className={styles.notices}>
-          <NoticeCard
-            tone="warning"
-            picture={<CalendarPicture />}
-            title={`Partner network ends in ${renewalDays} ${renewalDays === 1 ? 'day' : 'days'}`}
-            action={
-              <Link className="tap-area" to="/subscription">
-                Renew
-              </Link>
-            }
-          >
-            Your rooms leave partner booking sites when it ends.
-          </NoticeCard>
-        </div>
+      {renewalDays !== null &&
+      dismissedDay !== renewalDays &&
+      !pathname.startsWith('/subscription') ? (
+        <aside className={styles.renewal} aria-label="Partner network renewal">
+          <p role="status">
+            {renewalDays === 0
+              ? 'Partner network ends today'
+              : `Partner network ends in ${renewalDays} ${renewalDays === 1 ? 'day' : 'days'}`}
+          </p>
+          <Link className="tap-area" to="/subscription">
+            Renew
+          </Link>
+          <IconButton
+            icon="close"
+            label="Dismiss renewal reminder"
+            onClick={() => setDismissedDay(renewalDays)}
+          />
+        </aside>
       ) : null}
 
       <main id="main" className={styles.main} tabIndex={-1}>

@@ -357,7 +357,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
                 ? 'Saving moves your account to match its new country. You stay signed in, and branches, rooms and bookings don’t change.'
                 : countries.isError
                   ? 'Couldn’t load the list of countries. Reload the page to change it.'
-                  : 'Where your business is based. It can differ from your phone’s calling code and from where your branches are.'
+                  : 'Your account is stored by country of residence. You can change it once every two months.'
             }
             error={errors.countryCode}
             onChange={(e) => {
@@ -391,7 +391,6 @@ function ProfileForm({ profile }: { profile: Profile }) {
             <legend className={styles.label}>
               Phone
               <span aria-hidden="true" className={styles.star}>
-                {' '}
                 *
               </span>
             </legend>
@@ -484,7 +483,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
             <span className={styles.saveState}>
               {dirty ? 'Unsaved changes' : savedAt ? <InlineNote>Saved just now</InlineNote> : null}
             </span>
-            <Button type="submit" busy={saving || changing} disabled={!dirty}>
+            <Button size="small" type="submit" busy={saving || changing} disabled={!dirty}>
               Save changes
             </Button>
           </div>

@@ -99,7 +99,7 @@ it('retains the cursor for one filter and restarts pagination when going Back', 
   await screen.findByRole('link', { name: 'Aiko Tanaka' })
   fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
   await screen.findByRole('link', { name: 'Aiko Sato' })
-  expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+  expect(screen.getAllByRole('link', { name: /^Aiko/ }).map((link) => link.textContent)).toEqual([
     'Aiko Tanaka',
     'Aiko Sato',
   ])

@@ -271,6 +271,7 @@ public class Reservations {
         snapshot.put("guestEmail","");
         snapshot.put("premiumMember","PREMIUM".equals(terms.membershipTier()));
         snapshot.put("branchName",offer.branchName());
+        snapshot.put("countryCode",offer.country());
         snapshot.put("roomName",offer.roomName());
         snapshot.put("roomPhotoUrl",offer.photo());
         snapshot.put("roomCount",stay.quantity());
@@ -471,6 +472,11 @@ public class Reservations {
 
     @Transactional
     public void settlement(JsonNode body) {
+        settlement(body, null);
+    }
+
+    @Transactional
+    public void settlement(JsonNode body, Instant occurredAt) {
         var order = order(body);
         var current = find(order,true);
         String actionId = required(body,"paymentActionId");
@@ -489,12 +495,24 @@ public class Reservations {
                 amount.asLong(),required(body,"currency")).stream().findFirst()
                 .orElseThrow(()->invalid("Settlement does not match a decision."));
         if (rev < match.revision()) return;
+        boolean release = "RELEASE".equals(action);
+        boolean currentAction = current.bookingId() != null && current.decision() != null
+                && current.decision().paymentActionId().equals(actionId);
         if (rev == match.revision()) {
             if (!match.samePayload())
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Settlement revision was reused with a different result.");
+            // The original occurrence time was missing from older snapshots. An exact replay can supply it
+            // without changing the outcome, replacing an existing timestamp, or accepting an older result.
+            if (occurredAt != null && !release && currentAction
+                    && "FAILED".equals(optional(body.path("customerRefund"), "status"))) {
+                db.update("""
+                        UPDATE booking_workflow SET snapshot=snapshot || jsonb_build_object('refundUpdatedAt', ?::text)
+                        WHERE booking_id=? AND status='CANCELLED' AND snapshot->>'paymentStatus'='FAILED'
+                          AND snapshot->>'refundUpdatedAt' IS NULL
+                        """, occurredAt.toString(), current.bookingId());
+            }
             return;
         }
-        boolean release = "RELEASE".equals(action);
         if (release && (body.has("customerRefund") || body.has("providerRecovery"))
                 || !release && (body.has("releaseResult") || !Set.of("NOT_REQUIRED","PENDING","SUCCEEDED","FAILED")
                         .contains(required(body.path("providerRecovery"),"status"))))
@@ -513,10 +531,14 @@ public class Reservations {
                 throw invalid("Settlement status regressed.");
         }
         db.update("UPDATE booking_payment_action SET payload=?::jsonb,revision=? WHERE action_id=?",encode(body),rev,actionId);
-        if (current.bookingId()!=null && current.decision()!=null && current.decision().paymentActionId().equals(actionId)) {
+        if (currentAction) {
             var fields = new LinkedHashMap<String,Object>();
             fields.put("paymentStatus",status);
             fields.put("refundFailureReason","FAILED".equals(status) && !release ? optional(result,"failureCode") : null);
+            if (!release) {
+                fields.put("refundAmount", BigDecimal.valueOf(amount.asLong(), 2));
+                fields.put("refundUpdatedAt", occurredAt == null ? Instant.now() : occurredAt);
+            }
             db.update("UPDATE booking_workflow SET snapshot=snapshot || ?::jsonb WHERE booking_id=?",encode(fields),current.bookingId());
         }
     }

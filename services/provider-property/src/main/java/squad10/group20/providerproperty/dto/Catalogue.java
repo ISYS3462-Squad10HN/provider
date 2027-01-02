@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 public final class Catalogue {
     private Catalogue() {}
@@ -32,7 +33,7 @@ public final class Catalogue {
     public record PolicyInput(@NotBlank @Size(max=120) String packageName, @Size(max=4000) String description,
             @NotNull @DecimalMin(value="0", inclusive=false) @DecimalMax("100") @Digits(integer=3, fraction=4)
             BigDecimal discountPercentage, LocalDate startsOn, LocalDate endsOn, @NotNull Boolean active) {}
-    public record PolicyRooms(@NotNull List<@NotBlank String> roomIds) {}
+    public record PolicyRooms(@NotNull List<@NotBlank String> roomIds, Map<String, String> expectedPolicies) {}
     public record Policy(String policyId, String packageName, String description, BigDecimal discountPercentage,
             LocalDate startsOn, LocalDate endsOn, boolean active, Instant createdAt, Instant endedAt, long revision) {}
 

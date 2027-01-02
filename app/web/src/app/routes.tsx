@@ -19,6 +19,13 @@ const discounts = page(
 const pages: RouteObject[] = [
   { path: '/sign-in', element: <SignInPage /> },
   {
+    path: '/activate',
+    lazy: page(
+      () => import('@/pages/ActivatePage'),
+      (m) => m.ActivatePage,
+    ),
+  },
+  {
     path: '/register',
     lazy: page(
       () => import('@/pages/RegisterPage'),

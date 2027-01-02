@@ -47,7 +47,7 @@ class CatalogueHttpTest {
         var mvc = MockMvcBuilders.standaloneSetup(new CatalogueController(service)).setControllerAdvice(new CatalogueErrors()).build();
         mvc.perform(put("/api/catalogue/JP/policies/p1/rooms").requestAttr("catalogueProvider", owner)
                 .contentType("application/json").content("{\"roomIds\":[\"r1\",\"r2\"]}")).andExpect(status().isNoContent());
-        verify(service).savePolicyRooms("JP", "owner", "p1", java.util.List.of("r1", "r2"));
+        verify(service).savePolicyRooms("JP", "owner", "p1", java.util.List.of("r1", "r2"), null);
         mvc.perform(put("/api/catalogue/JP/policies/p1/rooms").requestAttr("catalogueProvider", owner)
                 .contentType("application/json").content("{}")).andExpect(status().isBadRequest());
     }

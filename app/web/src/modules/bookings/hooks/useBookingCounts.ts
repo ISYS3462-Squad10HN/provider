@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { bookingService } from '../services/bookingService'
+import { bookingService, type BookingListFilter } from '../services/bookingService'
 import { bookingKeys } from './useBookingList'
 
 /** Bookings per tab, for the tab labels and the menu badge. */
-export function useBookingCounts(branchId: string | null = null) {
+export function useBookingCounts(
+  branchId: string | null = null,
+  country?: BookingListFilter['country'],
+) {
   return useQuery({
-    queryKey: bookingKeys.counts(branchId),
-    queryFn: () => bookingService.counts(branchId),
+    queryKey: bookingKeys.counts(branchId, country),
+    queryFn: () => bookingService.counts(branchId, country),
     refetchInterval: 60_000,
   })
 }

@@ -3,7 +3,9 @@ package squad10.group20.booking;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.*;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +30,7 @@ class WorkflowPostgresTest {
     @Autowired RoomArchiveGuard guard;
     @Autowired JdbcTemplate db;
     @Autowired Reservations reservations;
+    @Autowired ReservationKafka kafka;
     @Autowired tools.jackson.databind.ObjectMapper json;
 
     @DynamicPropertySource static void settings(DynamicPropertyRegistry p) throws Exception {
@@ -146,6 +149,9 @@ class WorkflowPostgresTest {
         assertEquals("CANCELLED", view.get("status").asString());
         assertEquals("CUSTOMER", view.get("cancelledBy").asString());
         assertEquals("REFUNDED", view.get("paymentStatus").asString());
+        db.update("UPDATE booking_workflow SET snapshot=snapshot - 'refundAmount' WHERE booking_id=?", bookingId);
+        assertEquals(refund.amountMinor(), workflow.detail("Bearer demo", bookingId).path("refundAmount").decimalValue()
+                .movePointRight(2).longValueExact());
         assertEquals(2, db.queryForObject("""
                 SELECT count(*) FROM booking_outbox WHERE order_id='joint-approval' AND kind='BOOKING_OUTCOME'
                 """, Integer.class));
@@ -155,7 +161,7 @@ class WorkflowPostgresTest {
         String token = "Bearer demo";
         String approvedId = (String) reservations.create(quoteAndCapture("email-approval")).get("bookingId");
         String cancelledId = (String) reservations.create(quoteAndCapture("email-cancellation")).get("bookingId");
-        assertFalse(workflow.list(token, "PENDING", approvedId, null, null).items().getFirst().has("guestEmail"));
+        assertFalse(workflow.list(token, "PENDING", approvedId, null, null, null, null, null, "requested-desc").items().getFirst().has("guestEmail"));
         assertFalse(workflow.approve(token, approvedId).has("guestEmail"));
 
         // Older snapshots can contain whitespace, JSON null, or no email at all.
@@ -245,20 +251,119 @@ class WorkflowPostgresTest {
                 VALUES ('older','owner','b','r','PENDING',now()-interval '1 day','{"guestName":"A"}'),
                        ('newer','owner','b','r','PENDING',now(),'{"guestName":"B"}')
                 """);
-        assertEquals("newer",workflow.list("Bearer demo","PENDING","","b",null).items().getFirst().get("id").asString());
-        assertEquals(0,workflow.list("Bearer other","PENDING","",null,null).items().size());
+        assertEquals("newer",workflow.list("Bearer demo","PENDING","","b",null,null,null,null,"requested-desc").items().getFirst().get("id").asString());
+        assertEquals(0,workflow.list("Bearer other","PENDING","",null,null,null,null,null,"requested-desc").items().size());
         var scope = new RoomArchiveGuard.Scope("owner",List.of("r"));
         assertEquals(409,assertThrows(ResponseStatusException.class,()->guard.close("integration-test-key",scope)).getStatusCode().value());
         assertFalse(db.queryForObject("SELECT closed FROM booking_room WHERE room_id='r'",Boolean.class));
         assertEquals(409,assertThrows(ResponseStatusException.class,()->workflow.archive("Bearer demo","older")).getStatusCode().value());
         db.update("UPDATE booking_workflow SET status='CANCELLED' WHERE provider_id='owner' AND branch_id='b'");
         workflow.archive("Bearer demo","older");
-        assertEquals(1L,workflow.counts("Bearer demo","b").get("ARCHIVED"));
+        assertEquals(1L,workflow.counts("Bearer demo","b",null).get("ARCHIVED"));
         assertEquals("CANCELLED",workflow.detail("Bearer demo","older").get("status").asString());
         guard.close("integration-test-key",scope);
         guard.close("integration-test-key",scope);
         assertThrows(org.springframework.dao.DataAccessException.class,()->db.update("""
                 INSERT INTO booking_workflow VALUES ('late','owner','r','b','PENDING',false,now(),'{}')
                 """));
+    }
+    @Test void filtersAndPaginatesCheckInDatesForTheSignedInProvider() {
+        db.update("""
+                INSERT INTO booking_workflow(booking_id,provider_id,branch_id,room_id,status,created_at,snapshot)
+                SELECT 'bkg-sorted-' || lpad(seq::text,2,'0'),'owner','sorting','sorting-room','CONFIRMED',now(),
+                    jsonb_build_object('countryCode','JP','checkIn',
+                        CASE WHEN seq < 23 THEN '2030-01-02' ELSE '2030-01-03' END)
+                FROM generate_series(1,23) seq
+                """);
+        db.update("""
+                INSERT INTO booking_workflow(booking_id,provider_id,branch_id,room_id,status,created_at,snapshot)
+                VALUES ('bkg-other-country','owner','sorting','sorting-room','CONFIRMED',now(),
+                    '{"countryCode":"KR","checkIn":"2030-01-02"}'),
+                    ('bkg-other-provider','other','sorting','sorting-room','CONFIRMED',now(),
+                    '{"countryCode":"JP","checkIn":"2030-01-02"}'),
+                    ('bkg-historical','owner','historical','historical-room','CANCELLED',now(),
+                    '{"refundAmount":42,"refundUpdatedAt":"2030-01-01T01:00:00Z","refundFailureReason":"card_expired"}')
+                """);
+        db.update("""
+                INSERT INTO reservation_order(origin,order_id,booking_id,quote)
+                VALUES ('SQUAD-10','historical','bkg-historical','{"offer":{"country":"KR"}}')
+                """);
+
+        var date = LocalDate.of(2030, 1, 2);
+        var first = workflow.list("Bearer demo","CONFIRMED","bkg-sorted","sorting",null,"JP",date,date,"check-in-asc");
+        assertEquals(20, first.items().size());
+        assertEquals("bkg-sorted-01", first.items().getFirst().get("id").asString());
+        assertEquals("bkg-sorted-20", first.nextCursor());
+        var second = workflow.list("Bearer demo","CONFIRMED","bkg-sorted","sorting",first.nextCursor(),"JP",date,date,"check-in-asc");
+        assertEquals(List.of("bkg-sorted-21", "bkg-sorted-22"),
+                second.items().stream().map(b -> b.get("id").asString()).toList());
+        assertNull(second.nextCursor());
+
+        var descending = workflow.list("Bearer demo","CONFIRMED","","sorting",null,"JP",date,null,"check-in-desc");
+        assertEquals("bkg-sorted-23", descending.items().getFirst().get("id").asString());
+        assertEquals(1L, workflow.counts("Bearer demo","sorting","KR").get("CONFIRMED"));
+        var historical = workflow.list("Bearer demo","CANCELLED","","historical",null,"KR",null,null,"requested-desc");
+        assertEquals("KR", historical.items().getFirst().get("countryCode").asString());
+        var detail = workflow.detail("Bearer demo","bkg-historical");
+        assertEquals(42, detail.get("refundAmount").asInt());
+        assertEquals("card_expired", detail.get("refundFailureReason").asString());
+        assertEquals("2030-01-01T01:00:00Z", detail.get("refundUpdatedAt").asString());
+        assertEquals(404, assertThrows(ResponseStatusException.class,
+                () -> workflow.detail("Bearer other","bkg-historical")).getStatusCode().value());
+    }
+
+    @Test void historicalFailedRefundUsesItsAuthorizedAmountAndRecoversTheOriginalTimeOnReplay() throws Exception {
+        var request = quoteAndCapture("historical-refund");
+        String bookingId = (String) reservations.create(request).get("bookingId");
+        workflow.cancel("Bearer demo", bookingId, new WorkflowController.Cancellation("Unavailable"));
+        var decision = (Reservations.Decision) reservations.status(request).get("paymentDecision");
+        var pending = workflow.detail("Bearer demo", bookingId);
+        assertEquals("REFUND_PENDING", pending.path("paymentStatus").asString());
+        assertEquals(120, pending.path("refundAmount").asInt());
+        var failed = settlement(request, bookingId, decision).put("settlementRevision", 2);
+        failed.putObject("customerRefund").put("status", "FAILED").put("failureCode", "card_expired");
+        failed.putObject("providerRecovery").put("status", "NOT_REQUIRED");
+
+        db.update("""
+                UPDATE booking_payment_action SET revision=2,payload=?::jsonb WHERE action_id=?
+                """, failed.toString(), decision.paymentActionId());
+        db.update("""
+                UPDATE booking_workflow SET snapshot=(snapshot - 'refundAmount' - 'refundUpdatedAt') ||
+                    '{"paymentStatus":"FAILED","refundFailureReason":"card_expired","totalPrice":180}'::jsonb
+                WHERE booking_id=?
+                """, bookingId);
+
+        var detail = workflow.detail("Bearer demo", bookingId);
+        assertEquals(120, detail.path("refundAmount").asInt());
+        assertEquals(180, detail.path("totalPrice").asInt());
+        assertFalse(detail.hasNonNull("refundUpdatedAt"));
+        var row = workflow.list("Bearer demo","CANCELLED",bookingId,null,null,null,null,null,"requested-desc")
+                .items().getFirst();
+        assertEquals(120, row.path("refundAmount").asInt());
+        assertEquals(404, assertThrows(ResponseStatusException.class,
+                () -> workflow.detail("Bearer other", bookingId)).getStatusCode().value());
+
+        replaySettlement(failed.deepCopy().put("settlementRevision", 1), "2026-12-20T02:00:00Z");
+        var differentPayload = failed.deepCopy();
+        differentPayload.putObject("customerRefund").put("status", "FAILED").put("failureCode", "another_code");
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> replaySettlement(differentPayload, "2026-12-20T03:00:00Z")).getStatusCode().value());
+        assertFalse(workflow.detail("Bearer demo", bookingId).hasNonNull("refundUpdatedAt"));
+
+        replaySettlement(failed, "2026-12-20T04:00:00Z");
+        replaySettlement(failed, "2026-12-20T05:00:00Z");
+        var recovered = workflow.detail("Bearer demo", bookingId);
+        assertEquals("FAILED", recovered.path("paymentStatus").asString());
+        assertEquals("card_expired", recovered.path("refundFailureReason").asString());
+        assertEquals("2026-12-20T04:00:00Z", recovered.path("refundUpdatedAt").asString());
+        assertEquals(2L, db.queryForObject("SELECT revision FROM booking_payment_action WHERE action_id=?",
+                Long.class, decision.paymentActionId()));
+    }
+
+    private void replaySettlement(tools.jackson.databind.JsonNode body, String occurredAt) throws Exception {
+        var message = new ConsumerRecord<>(ReservationKafka.SETTLEMENT, 0, 0L,
+                body.path("orderId").asString(), body.toString());
+        message.headers().add("occurredAt", occurredAt.getBytes(StandardCharsets.UTF_8));
+        kafka.consume(message);
     }
 }

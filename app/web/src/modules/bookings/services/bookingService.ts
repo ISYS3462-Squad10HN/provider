@@ -1,3 +1,4 @@
+import type { CountryCode } from '@/shared/config/countries'
 import { BRANCH_COUNTRIES, urls } from '@/shared/config/urls'
 import { httpClient, type Page } from '@/shared/http/httpClient'
 
@@ -20,6 +21,7 @@ export interface Booking {
   premiumMember: boolean
   branchId: string
   branchName: string
+  countryCode?: CountryCode | null
   roomName: string
   /** Cover photo of the room (the first photo in Catalogue), if it has one. */
   roomPhotoUrl?: string | null
@@ -37,6 +39,8 @@ export interface Booking {
   paymentStatus: PaymentStatus
   /** Why a refund failed, when paymentStatus is FAILED: a code of the payment provider, such as EXPIRED_CARD. */
   refundFailureReason?: string | null
+  refundAmount?: number | null
+  refundUpdatedAt?: string | null
   nightlyPrice: number
   /** Premium discount applied to the stay, if any. */
   discount?: { name: string; amount: number } | null
@@ -51,34 +55,57 @@ export interface BookingListFilter {
   /** Guest name or any part of the booking ID. */
   search: string
   branchId: string | null
+  country?: CountryCode
+  from?: string
+  to?: string
+  sort?: BookingSort
 }
+
+export type BookingSort = 'requested-asc' | 'requested-desc' | 'check-in-asc' | 'check-in-desc'
 
 export type BookingCounts = Record<BookingTab, number>
 
 export interface BranchOption {
   id: string
   name: string
+  countryCode?: CountryCode
 }
 
 // The only part of the bookings module that talks to the backend.
 export const bookingService = {
   // Pending is sorted newest first by the backend (PP-ROOM-M02).
-  list: ({ tab, search, branchId }: BookingListFilter, cursor: string | null) =>
+  list: (
+    { tab, search, branchId, country, from, to, sort }: BookingListFilter,
+    cursor: string | null,
+  ) =>
     httpClient.get<Page<Booking>>(urls.bookings.list, {
-      query: { tab, q: search, branchId, cursor },
+      query: {
+        tab,
+        q: search.replace(/(?:…|\.\.\.)$/, ''),
+        branchId,
+        cursor,
+        country,
+        from,
+        to,
+        sort,
+      },
     }),
 
-  counts: (branchId: string | null) =>
-    httpClient.get<BookingCounts>(urls.bookings.counts, { query: { branchId } }),
+  counts: (branchId: string | null, country?: CountryCode) =>
+    httpClient.get<BookingCounts>(urls.bookings.counts, { query: { branchId, country } }),
 
   /** The branches of both countries; the catalogue service keeps them apart. */
   branches: async (): Promise<BranchOption[]> => {
     const found = await Promise.all(
-      BRANCH_COUNTRIES.map((country) =>
-        httpClient.get<{ branchId: string; name: string }[]>(urls.catalogue.branches(country)),
+      BRANCH_COUNTRIES.map(async (countryCode) =>
+        (
+          await httpClient.get<{ branchId: string; name: string }[]>(
+            urls.catalogue.branches(countryCode),
+          )
+        ).map((branch) => ({ id: branch.branchId, name: branch.name, countryCode })),
       ),
     )
-    return found.flat().map((b) => ({ id: b.branchId, name: b.name }))
+    return found.flat()
   },
 
   get: (id: string) => httpClient.get<Booking>(urls.bookings.one(id)),

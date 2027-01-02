@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -189,11 +190,15 @@ public class CatalogueServiceImpl implements CatalogueService {
         return catalogue.savePolicy(country, owner, id, input);
     }
 
-    public void savePolicyRooms(String country, String owner, String id, List<String> roomIds) {
+    public void savePolicyRooms(String country, String owner, String id, List<String> roomIds, Map<String, String> expectedPolicies) {
         country(country);
         if (roomIds == null || roomIds.stream().anyMatch(roomId -> roomId == null || roomId.isBlank() || roomId.length() > 64)
                 || roomIds.stream().distinct().count() != roomIds.size()) throw invalid("Invalid room selection.");
-        catalogue.savePolicyRooms(country, owner, id, roomIds);
+        if (expectedPolicies != null && (!expectedPolicies.keySet().equals(Set.copyOf(roomIds))
+                || expectedPolicies.values().stream().anyMatch(policy -> policy != null && (policy.isBlank() || policy.length() > 64)))) {
+            throw invalid("Invalid room assignment check.");
+        }
+        catalogue.savePolicyRooms(country, owner, id, roomIds, expectedPolicies);
     }
 
     public Image addImage(String country, String owner, String roomId, ImageUpload upload) {

@@ -257,7 +257,7 @@ describe('D-05 country of residence', () => {
     const server = await open()
     server.answer(COUNTRY, tooSoon)
     await saveKorea()
-    const message = await screen.findByText(/once every two months/)
+    const message = await screen.findByText(/the next change is possible on/i)
     expect(message.textContent).toMatch(/20 Feb(ruary)? 2027/)
     expect(message.textContent).not.toMatch(/other changes/)
     expect(field(/Country of residence/).getAttribute('aria-invalid')).toBe('true')
@@ -265,7 +265,8 @@ describe('D-05 country of residence', () => {
       expect(screen.queryByRole('dialog', { name: /^Change your country to/ })).toBeNull(),
     )
     type(/Country of residence/, 'JP')
-    expect(screen.queryByText(/once every two months/)).toBeNull()
+    expect(screen.queryByText(/the next change is possible on/i)).toBeNull()
+    expect(field(/Country of residence/).getAttribute('aria-invalid')).not.toBe('true')
   })
 
   it('says the other changes are saved when only the move was refused', async () => {

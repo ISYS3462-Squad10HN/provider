@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -466,11 +467,21 @@ public class JdbcCatalogueRepository implements CatalogueRepository {
 
     /** These rooms use the package and no others; a room leaves the package it had. Either every room changes or none. */
     @Override
-    public void savePolicyRooms(String country, String owner, String policy, List<String> roomIds) {
+    public void savePolicyRooms(String country, String owner, String policy, List<String> roomIds, Map<String, String> expectedPolicies) {
         write(country, owner, false, () -> {
             var db = db(country);
             runningPolicy(country, owner, policy);
-            for (String room : roomIds) roomBranch(country, owner, room);
+            for (String room : roomIds) {
+                roomBranch(country, owner, room);
+                if (expectedPolicies != null) {
+                    String assigned = db.queryForObject("SELECT policy_id FROM property_room WHERE room_id=?",
+                            String.class, room);
+                    if (!expectedPolicies.containsKey(room) || !Objects.equals(expectedPolicies.get(room), assigned)) {
+                        throw new CatalogueException(CatalogueException.Kind.CONFLICT,
+                                "Room assignments changed. Review the current packages and confirm again.", "expectedPolicies");
+                    }
+                }
+            }
             var selected = java.util.Set.copyOf(roomIds);
             var current = java.util.Set.copyOf(db.queryForList("""
                     SELECT r.room_id FROM property_room r JOIN property_branch b ON b.branch_id=r.branch_id
